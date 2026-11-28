@@ -5,11 +5,12 @@ import type { Db } from "@/db/client";
 import { activity, items, nameSections } from "@/db/schema";
 import { HlcClock, serialize } from "@/shared/hlc";
 import { opSchema, type Op, type OpType } from "@/shared/ops";
+import { prompts } from "@/prompts";
 import { SAM, createTestDb } from "@/test/db";
 import { claudeMessage, fakeClaude } from "@/test/fake-claude";
 import { bus } from "../bus";
 import { applyOps, setAutoSections } from "../ops";
-import { SECTIONS_VERSION, isValidSection } from "./catalog";
+import { SECTIONS_VERSION, isValidSection, sectionsVersion } from "./catalog";
 import {
   MODELS,
   classifyInput,
@@ -87,6 +88,26 @@ describe("the sections file", () => {
     }
     expect(keys).not.toContain("none");
     expect(keys).not.toContain("auto");
+  });
+
+  it("makes a new version for a key, a hint, or the prompt, not a label", () => {
+    const sections = [{ key: "produce", label: "Produce", hints: ["Fruit"] }];
+    const base = sectionsVersion(sections, "rules");
+    expect(sectionsVersion(sections, "new rules")).not.toBe(base);
+    expect(
+      sectionsVersion([{ ...sections[0], hints: ["Fruit", "Herbs"] }], "rules"),
+    ).not.toBe(base);
+    expect(
+      sectionsVersion([{ ...sections[0], key: "fresh" }], "rules"),
+    ).not.toBe(base);
+    expect(
+      sectionsVersion([{ ...sections[0], label: "Fresh Produce" }], "rules"),
+    ).toBe(base);
+    expect(SECTIONS_VERSION).toBe(
+      sectionsVersion(SECTIONS, prompts.sectionClassifier.template),
+    );
+    // The template has no section list: a label is not in it.
+    expect(prompts.sectionClassifier.template).not.toContain(SECTIONS[0].label);
   });
 
   it("sorts the sections by label", () => {

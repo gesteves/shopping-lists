@@ -10,7 +10,9 @@
 //   - `label` is the text that the app shows. Change it freely.
 //   - `hints` go only to the classifier (Claude), to help it select the
 //     section. A change of the keys or the hints sorts the items again,
-//     except the items where a person selected the section.
+//     except the items where a person selected the section. A change of
+//     the classifier prompt (src/prompts/index.ts) does too. A change of a
+//     label does not.
 //
 // Keep this file free of imports: the server, the client, and the scripts
 // import it.
