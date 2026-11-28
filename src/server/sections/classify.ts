@@ -31,8 +31,9 @@ export interface ClassifierConfig {
 }
 
 /**
- * Sonnet with thinking off: on the samples of `npm run try:sections`, as
- * correct as with thinking on, and faster.
+ * Sonnet with thinking off. On 216 sample names, Sonnet was more correct
+ * than Haiku, with the same latency; thinking did not change the result,
+ * and off costs less.
  */
 export const DEFAULT_CONFIG: ClassifierConfig = {
   model: MODELS.sonnet,

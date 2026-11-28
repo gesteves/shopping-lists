@@ -18,8 +18,7 @@
     "icons": "node scripts/build-icons.mjs",
     "predev": "npm run assets",
     "assets": "node scripts/build-icons.mjs && node scripts/build-wa-dark.mjs && node scripts/build-base-css.mjs",
-    "try:summaries": "tsx --conditions=react-server scripts/try-summaries.ts",
-    "try:sections": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/try-sections.ts"
+    "try:summaries": "tsx --conditions=react-server scripts/try-summaries.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

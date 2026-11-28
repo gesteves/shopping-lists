@@ -32,7 +32,6 @@ Use npm. Node 24 or later.
 - `npm run db:generate`: make a migration in `drizzle/` from `src/db/schema.ts`.
 - `npm run db:migrate`: apply the migrations to `DATABASE_PATH` (default `./data/dev.db`). It reads `.env.local` if it exists.
 - `npm run try:summaries`: print the Claude notification text for seven sample bursts, and the list summary for two sample lists. It needs `ANTHROPIC_API_KEY` and makes nine small API calls.
-- `npm run try:sections`: compare the store-section classifier on Sonnet and Haiku, with thinking on and off (accuracy and latency on `scripts/section-samples.ts`). It reads `.env.local` and makes about 1,700 small API calls (about $2). Use `--models`, `--thinking`, `--runs`, and `--set` to make fewer.
 
 Copy `.env.example` to `.env.local` and add the values.
 
@@ -85,7 +84,7 @@ This project uses Next.js 16, with Cache Components on. Your training data can b
 - Use the `cf` CLI for Cloudflare. Run each change with `--dry-run` first.
 - The MCP server follows spec 2026-07-28. Read the spec again before MCP work.
 - For Claude API code, load the `claude-api` skill first.
-- Tests never call Claude (the Anthropic API), locally or in CI. `.env.local` has a real key, and each call costs money. `vitest.config.mts` sets `ANTHROPIC_API_KEY` to `""`, and `src/test/no-claude.ts` stops each request to an Anthropic host. The e2e server gets `ANTHROPIC_API_KEY: ""`, and Playwright never uses a server that is already on the port. `src/test/no-claude.test.ts` checks these guards: do not remove them. A test that needs a Claude response gives a fake `client`. Only `npm run try:summaries` and `npm run try:sections` call Claude, on purpose.
+- Tests never call Claude (the Anthropic API), locally or in CI. `.env.local` has a real key, and each call costs money. `vitest.config.mts` sets `ANTHROPIC_API_KEY` to `""`, and `src/test/no-claude.ts` stops each request to an Anthropic host. The e2e server gets `ANTHROPIC_API_KEY: ""`, and Playwright never uses a server that is already on the port. `src/test/no-claude.test.ts` checks these guards: do not remove them. A test that needs a Claude response gives a fake `client`. Only `npm run try:summaries` calls Claude, on purpose.
 - Logging: on the server, write each line with `log` from `@/server/log`. ESLint refuses `console` there. Obey the levels and the privacy rules in "Logging" in `docs/PLAN.md`: IDs, counts, and codes only. Never log emails, names, list or item names, notes, URLs, tokens, push endpoints, or request bodies. To add a key, add it to `FieldKey` on purpose. Add each new event to the list in `docs/PLAN.md`. A browser error goes to the server through `reportError` (`src/client/report.ts`). Tests read the lines with `captureLogs()` (`src/test/logs.ts`); `src/server/log-privacy.test.ts` checks that no line has personal data.
 - Prompts: put all the prompts for Claude in `src/prompts/index.ts` (import `prompts` from `@/prompts`). This includes system prompts and the MCP server instructions. The MCP tool descriptions stay in `TOOLS`.
 - For UI work, use the `frontend-design` skill.

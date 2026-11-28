@@ -8,7 +8,7 @@
 // - `mcpInstructions`: the MCP server instructions (src/server/mcp/server.ts).
 // - `sectionClassifier`: the store section of each item name
 //   (src/server/sections/classify.ts). It gets the sections and their hints
-//   from src/copy/sections.ts. To try a change, run `npm run try:sections`.
+//   from src/copy/sections.ts.
 //
 // The MCP tool and field descriptions stay in `TOOLS`
 // (src/server/mcp/tools.ts), each next to its schema.
