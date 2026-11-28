@@ -1794,16 +1794,19 @@ describe("store sections", () => {
       ],
     });
     expect(added.isError, errorText(added)).toBeFalsy();
-    expect((await itemNamed("Sections #sections", "Oat milk")).section).toBe(
-      "dairy-eggs",
-    );
-    expect((await itemNamed("Sections #sections", "Hammer")).section).toBe(
-      "none",
-    );
+    expect(await itemNamed("Sections #sections", "Oat milk")).toMatchObject({
+      section: "dairy-eggs",
+      section_label: "Dairy, Cheese & Eggs",
+    });
+    expect(await itemNamed("Sections #sections", "Hammer")).toMatchObject({
+      section: "none",
+      section_label: "No section",
+    });
     // Not sorted yet: no classifier runs in the tests.
-    expect(
-      (await itemNamed("Sections #sections", "Mystery")).section,
-    ).toBeNull();
+    expect(await itemNamed("Sections #sections", "Mystery")).toMatchObject({
+      section: null,
+      section_label: null,
+    });
 
     await callTool(client, "check_items", {
       list: "Sections #sections",

@@ -7,7 +7,7 @@ import { useList, useLists, useReportPresence } from "@/client/hooks";
 import { splitOlder } from "@/client/queries";
 import {
   groupBySection,
-  hasSections,
+  groupCount,
   useGroupBySection,
 } from "@/client/sections";
 import { useNow } from "@/client/use-now";
@@ -67,14 +67,17 @@ export function ListView() {
   const { current: shownItems, older } = splitOlder(view?.items ?? [], now);
   const olderId = useId();
   const groupId = useId();
-  // With no section on any item, the groups are only "Other": no switch
-  // and no groups, also if the setting is on.
-  const sorted = hasSections(view?.items ?? []);
-  const grouped = useGroupBySection(id) === true && sorted;
   // The unchecked items (grouped: in sections, by label), a divider, then
   // the checked items as one list. The divider shows that the checked items
   // are not part of the last section.
   const uncheckedItems = shownItems.filter((i) => !i.checked);
+  // Groups only where they change something: 2 groups or more. The switch
+  // shows if all the items (also the checked ones) make 2 groups, thus it
+  // stays while the shopper checks off items. It is disabled, and the list
+  // shows no groups, if the unchecked items make fewer than 2.
+  const showGroup = groupCount(view?.items ?? []) >= 2;
+  const canGroup = groupCount(uncheckedItems) >= 2;
+  const grouped = useGroupBySection(id) === true && showGroup && canGroup;
   const checkedItems = shownItems.filter((i) => i.checked);
   const groups = grouped ? groupBySection(uncheckedItems) : [];
   const row = (item: ItemRecord) => (
@@ -108,8 +111,8 @@ export function ListView() {
           <ListHeader view={view} />
           <ListSwitches
             listId={view.list.id}
-            showGroup={sorted}
-            canGroup={remaining > 0}
+            showGroup={showGroup}
+            canGroup={canGroup}
           />
           {/* Keep the live region in the DOM, so that a screen reader reads the callout when it shows. */}
           <div aria-live="polite">

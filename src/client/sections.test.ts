@@ -4,7 +4,7 @@ import { opSchema, type OpType } from "@/shared/ops";
 import type { ItemRecord, ListRecord } from "@/shared/sync";
 import {
   groupBySection,
-  hasSections,
+  groupCount,
   isValidSection,
   localSection,
 } from "./sections";
@@ -104,19 +104,30 @@ describe("groupBySection", () => {
   });
 });
 
-describe("hasSections", () => {
-  it("is true only if an item, checked or not, has a section of the file", () => {
-    expect(hasSections([])).toBe(false);
+describe("groupCount", () => {
+  it("counts each section, and Other one time", () => {
+    expect(groupCount([])).toBe(0);
+    // No section, "none", and an old key are all "Other".
     expect(
-      hasSections([
+      groupCount([
         item({ section: null }),
         item({ section: "none" }),
         item({ section: "removed-key" }),
       ]),
-    ).toBe(false);
+    ).toBe(1);
+    // One section only: the groups change nothing.
     expect(
-      hasSections([item({ section: "frozen", checked: true, checkedAt: T })]),
-    ).toBe(true);
+      groupCount([item({ section: "snacks" }), item({ section: "snacks" })]),
+    ).toBe(1);
+    expect(
+      groupCount([item({ section: "snacks" }), item({ section: null })]),
+    ).toBe(2);
+    expect(
+      groupCount([
+        item({ section: "snacks" }),
+        item({ section: "frozen", checked: true, checkedAt: T }),
+      ]),
+    ).toBe(2);
   });
 });
 

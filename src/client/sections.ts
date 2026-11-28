@@ -48,13 +48,13 @@ export function localSection(
 }
 
 /**
- * True if an item (checked or not) has a section of the file. If not, the
- * groups are only "Other": the list hides "Group by section" and shows no
- * groups. The checked items count, thus the switch stays while the
- * shopper checks off the last sorted item.
+ * The number of groups that the items make: each section of the file, and
+ * "Other" (no section, "none", or a key that the file no longer has). With
+ * fewer than 2, the groups change nothing.
  */
-export function hasSections(items: readonly ItemRecord[]): boolean {
-  return items.some((item) => sectionFor(item.section) !== undefined);
+export function groupCount(items: readonly ItemRecord[]): number {
+  return new Set(items.map((item) => sectionFor(item.section)?.key ?? null))
+    .size;
 }
 
 export interface SectionGroup {

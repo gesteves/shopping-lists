@@ -10,9 +10,10 @@ import { KeepScreenOnSwitch } from "../../_components/keep-screen-on";
  * notifications of a list are only in Settings. On a narrow screen the
  * switches wrap.
  *
- * "Group by section" is disabled until the setting is known, and while
- * no item is unchecked: the checked items are not in groups. It is not
- * there if no item has a section: the groups would be only "Other".
+ * "Group by section" is there only if the items of the list (also the
+ * checked ones) make 2 groups or more (groupCount): else the groups change
+ * nothing. It is disabled until the setting is known, and while the
+ * unchecked items make fewer than 2 groups (for example, all are checked).
  */
 export function ListSwitches({
   listId,
@@ -20,9 +21,9 @@ export function ListSwitches({
   canGroup,
 }: {
   listId: string;
-  /** False if no item of the list has a section (hasSections). */
+  /** False if all the items make fewer than 2 groups. */
   showGroup: boolean;
-  /** False if no item is unchecked: then there is nothing to group. */
+  /** False if the unchecked items make fewer than 2 groups. */
   canGroup: boolean;
 }) {
   const grouped = useGroupBySection(listId);

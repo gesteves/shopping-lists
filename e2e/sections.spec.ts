@@ -32,7 +32,11 @@ function headings(page: Page) {
 
 async function add(page: Page, name: string, section?: string) {
   const bar = page.getByRole("form", { name: copy.addBar.label });
-  await bar.getByRole("combobox", { name: copy.addBar.name }).fill(name);
+  const field = bar.getByRole("combobox", { name: copy.addBar.name });
+  // After the item sheet, the focus stays in the closed sheet, and a fill
+  // with no click does not reach the field. A person taps it first.
+  await field.click();
+  await field.fill(name);
   if (section) {
     await bar.getByRole("button", { name: copy.addBar.details }).click();
     const select = bar.getByRole("combobox", { name: copy.sections.label });
@@ -95,36 +99,43 @@ test("groups the items by the selected section, by label", async ({ page }) => {
   await expect.poll(() => headings(page)).toHaveLength(3);
 });
 
-test("hides Group by section until an item has a section, and disables it when all are checked", async ({
+test("shows Group by section only for 2 groups or more, and disables it for fewer unchecked", async ({
   page,
 }) => {
   await signIn(page);
   const id = randomUUID().slice(0, 8);
-  const hammer = `Hammer ${id}`;
-  const list = `No sections ${id}`;
+  const [hammer, nails, cookies] = ["Hammer", "Nails", "Cookies"].map(
+    (n) => `${n} ${id}`,
+  );
+  const list = `Few sections ${id}`;
   await createList(page, list);
   await openList(page, list);
+  const toggle = page.getByRole("switch", { name: copy.sections.group });
 
-  // No classifier in the tests: an Auto item stays "Other".
+  // No classifier in the tests: an Auto item stays "Other". One group.
   await add(page, hammer);
   await synced(page);
-  await expect(
-    page.getByRole("switch", { name: copy.sections.group }),
-  ).toHaveCount(0);
-
+  await expect(toggle).toHaveCount(0);
+  // One section only: still one group.
   await itemAction(page, hammer, copy.item.edit);
   const sheet = dialog(page, copy.itemSheet.title);
   await sheet.getByRole("combobox", { name: copy.sections.label }).click();
   await pickOption(sheet, label("household"));
   await sheet.getByRole("button", { name: copy.common.save }).click();
+  await expect(sheet).toBeHidden();
+  await add(page, nails, label("household"));
+  await synced(page);
+  await expect(toggle).toHaveCount(0);
+
+  // A second section: two groups.
+  await add(page, cookies, label("snacks"));
   await expect(switchControl(page, copy.sections.group)).toBeVisible();
-  const toggle = page.getByRole("switch", { name: copy.sections.group });
   await expect(toggle).toBeEnabled();
 
-  // All checked: nothing to group, thus the switch is disabled.
-  await item(page, hammer).click();
-  await expect(item(page, hammer)).toHaveAttribute("aria-checked", "true");
+  // The unchecked items are in one section now: disabled, but there.
+  await item(page, cookies).click();
+  await expect(item(page, cookies)).toHaveAttribute("aria-checked", "true");
   await expect(toggle).toBeDisabled();
-  await item(page, hammer).click();
+  await item(page, cookies).click();
   await expect(toggle).toBeEnabled();
 });
