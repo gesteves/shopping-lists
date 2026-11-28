@@ -409,12 +409,13 @@ describe("log (#147)", () => {
   it("logs a pull with changes; an empty pull only at debug", async () => {
     await push([op("createList", { listId: LIST, name: "Oasis" })]);
     const logs = captureLogs();
-    await pull("?since=0");
-    await pull("?since=1");
+    const { sectionsTag } = await pull("?since=0");
+    const tag = `&sections=${sectionsTag}`;
+    await pull(`?since=1${tag}`);
     vi.stubEnv("LOG_LEVEL", "debug");
-    await pull("?since=1");
+    await pull(`?since=1${tag}`);
     expect(noMs(logs.lines)).toEqual([
-      `info [sync] pull user=${SAM.id} since=0 cursor=1 lists=1 items=0 more=false`,
+      `info [sync] pull user=${SAM.id} since=0 cursor=1 lists=1 items=0 sections=27 more=false`,
       `debug [sync] pull user=${SAM.id} since=1 cursor=1 lists=0 items=0 more=false`,
     ]);
   });
@@ -424,7 +425,7 @@ describe("log (#147)", () => {
     const logs = captureLogs();
     await pull("?since=99");
     expect(noMs(logs.lines)).toEqual([
-      `warn [sync] pull user=${SAM.id} since=99 cursor=1 lists=1 items=0 more=false reset=ahead`,
+      `warn [sync] pull user=${SAM.id} since=99 cursor=1 lists=1 items=0 sections=27 more=false reset=ahead`,
     ]);
   });
 

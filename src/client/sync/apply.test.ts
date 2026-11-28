@@ -66,6 +66,7 @@ function state(lists: ListRecord[], items: ItemRecord[] = []): LocalState {
   return {
     lists: new Map(lists.map((l) => [l.id, l])),
     items: new Map(items.map((i) => [i.id, i])),
+    sections: new Map(),
   };
 }
 

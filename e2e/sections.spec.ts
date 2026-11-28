@@ -1,5 +1,7 @@
 // Store sections: the section select in the add bar and in the item sheet,
-// and "Group by section" on the list page. The e2e server has no
+// "Group by section" on the list page, and the section editor. The sections
+// are for all lists and all tests: a test that edits them uses its own
+// sections, with unique labels. The e2e server has no
 // ANTHROPIC_API_KEY, thus no classifier: an Auto item stays in "Other".
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
@@ -15,8 +17,14 @@ import {
   synced,
 } from "./helpers";
 
-const label = (key: string) =>
-  copy.sections.all.find((s) => s.key === key)!.label;
+/** The labels of the first sections (migration 0014). Tests do not edit them. */
+const LABELS: Record<string, string> = {
+  "dairy-eggs": "Dairy, Cheese & Eggs",
+  produce: "Produce",
+  household: "Household",
+  snacks: "Snack Foods",
+};
+const label = (key: string) => LABELS[key];
 
 function item(page: Page, name: string) {
   return page.getByRole("checkbox", { name: new RegExp(`^${name}\\b`) });
@@ -144,4 +152,81 @@ test("shows Group by section only while the unchecked items make 2 groups or mor
   await item(page, cookies).click();
   await expect(toggle).toBeChecked();
   await expect.poll(() => headings(page)).toHaveLength(2);
+});
+
+test("adds, renames, deletes, and restores a section in Settings", async ({
+  page,
+}) => {
+  await signIn(page);
+  const id = randomUUID().slice(0, 8);
+  const baby = `Baby ${id}`;
+  const infant = `Infant ${id}`;
+  const [diapers, nails] = ["Diapers", "Nails"].map((n) => `${n} ${id}`);
+
+  await page.goto("/settings");
+  await page.getByRole("link", { name: copy.sections.manage }).click();
+  await expect(
+    page.getByRole("heading", { name: copy.sections.title, level: 1 }),
+  ).toBeVisible();
+
+  // Add a section with a hint.
+  await page.getByRole("button", { name: copy.sections.add }).click();
+  const sheet = dialog(page, copy.sections.addTitle);
+  await sheet.getByRole("textbox", { name: copy.sections.name }).fill(baby);
+  const hints = sheet.getByRole("textbox", { name: copy.sections.hints });
+  await hints.fill("Diapers");
+  await hints.press("Enter");
+  // A comma adds a hint too.
+  await hints.pressSequentially("Wipes,");
+  await sheet.getByRole("button", { name: copy.common.save }).click();
+  await expect(sheet).toBeHidden();
+  const row = page.getByRole("button", { name: new RegExp(`^${baby}`) });
+  await expect(row).toContainText("Diapers, Wipes");
+  await synced(page);
+
+  // Pick it in the add bar of a list, and see its group.
+  const list = `Editor ${id}`;
+  await page.goto("/");
+  await createList(page, list);
+  await openList(page, list);
+  await add(page, diapers, baby);
+  await add(page, nails);
+  await synced(page);
+  await switchControl(page, copy.sections.group).click();
+  await expect
+    .poll(() => headings(page))
+    .toEqual([baby.toUpperCase(), copy.sections.other.toUpperCase()]);
+
+  // "Edit sections…" in the select opens the editor. Rename the section.
+  const bar = page.getByRole("form", { name: copy.addBar.label });
+  await bar.getByRole("button", { name: copy.addBar.details }).click();
+  await bar.getByRole("combobox", { name: copy.sections.label }).click();
+  await pickOption(bar, copy.sections.edit);
+  await expect(page).toHaveURL(/\/settings\/sections$/);
+  await row.click();
+  const edit = dialog(page, copy.sections.editTitle(baby));
+  await edit.getByRole("textbox", { name: copy.sections.name }).fill(infant);
+  await edit.getByRole("button", { name: copy.common.save }).click();
+  await expect(edit).toBeHidden();
+  const renamed = page.getByRole("button", { name: new RegExp(`^${infant}`) });
+  await expect(renamed).toBeVisible();
+  await synced(page);
+
+  await page.goto("/");
+  await openList(page, list);
+  await expect
+    .poll(() => headings(page))
+    .toEqual([infant.toUpperCase(), copy.sections.other.toUpperCase()]);
+
+  // Delete it: its item goes to "Other". Undo brings the section back.
+  await page.goto("/settings/sections");
+  await renamed.click();
+  const del = dialog(page, copy.sections.editTitle(infant));
+  await del.getByRole("button", { name: copy.sections.delete }).click();
+  await expect(renamed).toHaveCount(0);
+  await page
+    .getByRole("button", { name: copy.common.undo, exact: true })
+    .click();
+  await expect(renamed).toBeVisible();
+  await synced(page);
 });

@@ -539,7 +539,8 @@ describe("sync", () => {
     });
     await engine.sync();
     expect(await getMeta(db, "purgedSeq")).toBe(0);
-    expect(urls.at(-1)).toBe("/api/sync/pull?since=2&seen=0");
+    // The tag of the sections of the last pull goes too.
+    expect(urls.at(-1)).toMatch(/^\/api\/sync\/pull\?since=2&seen=0&sections=/);
   });
 
   it("ends a hung request after the timeout, and tries again", async () => {

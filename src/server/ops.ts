@@ -16,6 +16,9 @@
 //   - The store section: a person selects it ("section" clock), or the
 //     classifier sets it (setAutoSections, with no clock). A section-only
 //     change writes no activity row: it sends no push.
+//   - The store sections themselves (addSection, updateSection,
+//     deleteSection, restoreSection) are for all lists. They write no
+//     activity row. A delete sets each item of the section back to Auto.
 import "server-only";
 import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { getDb, type Db, type Tx } from "@/db/client";
@@ -26,18 +29,21 @@ import {
   nameSections,
   processedOps,
   serverSeq,
+  storeSections,
   type ActivitySnapshot,
 } from "@/db/schema";
 import { DAY_MS, EXPIRE_AFTER_DAYS } from "@/shared/expiry";
 import { nameKeyOf, sectionKey } from "@/shared/section-key";
 import {
   forgetPickedSection,
-  isValidSection,
+  forgetSection,
+  loadCatalog,
   lookupSection,
   pickedSection,
-  SECTIONS_VERSION,
   savePickedSection,
+  type Catalog,
 } from "./sections/catalog";
+import { cleanHints, labelKey } from "@/shared/sections";
 import { HlcError, parse, type HlcClock } from "@/shared/hlc";
 import { nameKey } from "@/shared/names";
 import type {
@@ -45,7 +51,8 @@ import type {
   ListClocks,
   Op,
   OpOf,
-  OpType,
+  ListOpType,
+  SectionClocks,
   Via,
 } from "@/shared/ops";
 import type { OpResult, RejectReason, StoredResult } from "@/shared/sync";
@@ -85,12 +92,22 @@ interface Ctx {
   lastSeq: number | null;
   /** Items with no section after the op: the classifier sorts them. */
   unsorted: Set<string>;
+  /** The live sections, read when an op needs them (catalogOf). */
+  catalog: Catalog | null;
+  /** True if an op changed the store sections. */
+  sectionsChanged: boolean;
+}
+
+/** The live sections in the transaction. A section op reads them again. */
+function catalogOf(ctx: Ctx): Catalog {
+  ctx.catalog ??= loadCatalog(ctx.tx);
+  return ctx.catalog;
 }
 
 /** One activity row of an op. */
 interface ActivityRow {
   /** The type of the activity row, if it is not the op type. */
-  type?: OpType;
+  type?: ListOpType;
   listId: string;
   itemId?: string;
   snapshot: ActivitySnapshot;
@@ -121,7 +138,7 @@ export function applyOps(
   const clock = options.clock ?? getServerClock();
   const now = options.now ?? Date.now;
 
-  const { results, seq, unsorted } = db.transaction((tx) => {
+  const { results, seq, unsorted, sectionsChanged } = db.transaction((tx) => {
     const ctx: Ctx = {
       tx,
       actor,
@@ -129,14 +146,24 @@ export function applyOps(
       now: new Date(now()),
       lastSeq: null,
       unsorted: new Set(),
+      catalog: null,
+      sectionsChanged: false,
     };
     const results = ops.map((op) => applyOne(ctx, clock, op));
-    return { results, seq: ctx.lastSeq, unsorted: ctx.unsorted };
+    return {
+      results,
+      seq: ctx.lastSeq,
+      unsorted: ctx.unsorted,
+      sectionsChanged: ctx.sectionsChanged,
+    };
   });
 
   if (seq !== null) bus.emit("poke", { seq });
   // After the poke: the clients show the item first, then its section.
   if (unsorted.size > 0) bus.emit("unsorted", { itemIds: [...unsorted] });
+  // One event for all the section ops of the call: the worker sorts the
+  // auto items again for the new version.
+  if (sectionsChanged) bus.emit("sections", {});
   return { results, seq };
 }
 
@@ -269,22 +296,28 @@ export function setListSummary(
  * that a person selected stays. It writes no clock,
  * no activity, and no `updatedAt`: the item does not move in the list. It
  * pokes after the commit. It returns the number of items that it changed.
+ *
+ * `version` is the catalog version of the request. If the sections changed
+ * during the request, the rows keep the old version, and the sweep sorts
+ * them again. A section that was deleted in the meantime is skipped.
  */
 export function setAutoSections(
   results: readonly { key: string; section: string }[],
-  options: Pick<ApplyOptions, "db" | "now"> = {},
+  options: Pick<ApplyOptions, "db" | "now"> & { version?: string } = {},
 ): number {
   const db = options.db ?? getDb();
   const now = new Date((options.now ?? Date.now)());
   let changed = 0;
   const seq = db.transaction((tx) => {
+    const catalog = loadCatalog(tx);
+    const version = options.version ?? catalog.version;
     let last: number | null = null;
     for (const result of results) {
-      if (!isValidSection(result.section)) continue;
+      if (!catalog.isValid(result.section)) continue;
       const nameKey = nameKeyOf(result.key);
       // A person selected a section for this name during the request: it is
       // for each item of the name.
-      const picked = pickedSection(tx, nameKey);
+      const picked = pickedSection(tx, catalog, nameKey);
       const section = picked ?? result.section;
       const memo = tx
         .select({ auto: nameSections.auto })
@@ -292,12 +325,7 @@ export function setAutoSections(
         .where(eq(nameSections.nameKey, result.key))
         .get();
       if (!memo || memo.auto) {
-        const values = {
-          section,
-          auto: true,
-          version: SECTIONS_VERSION,
-          updatedAt: now,
-        };
+        const values = { section, auto: true, version, updatedAt: now };
         tx.insert(nameSections)
           .values({ nameKey: result.key, ...values })
           .onConflictDoUpdate({ target: nameSections.nameKey, set: values })
@@ -316,7 +344,7 @@ export function setAutoSections(
         .all();
       for (const row of rows) {
         if (!picked && sectionKey(row.name, row.notes) !== result.key) continue;
-        const auto = row.sectionAuto || !isValidSection(row.section);
+        const auto = row.sectionAuto || !catalog.isValid(row.section);
         if (!auto || (row.section === section && row.sectionAuto)) continue;
         last = bumpSeq(tx);
         tx.update(items)
@@ -384,7 +412,8 @@ function applyOne(ctx: Ctx, clock: HlcClock, op: Op): OpResult {
         opId: op.opId,
         actorId: ctx.actor.id,
         via: ctx.via,
-        type: row.type ?? op.type,
+        // Only list and item ops make activity rows.
+        type: row.type ?? (op.type as ListOpType),
         listId: row.listId,
         itemId: row.itemId ?? null,
         snapshot: row.snapshot,
@@ -438,6 +467,12 @@ function dispatch(ctx: Ctx, op: Op): Outcome {
     case "uncheckAll":
     case "checkAll":
       return changeAllItems(ctx, op);
+    case "addSection":
+      return addSection(ctx, op);
+    case "updateSection":
+    case "deleteSection":
+    case "restoreSection":
+      return changeSection(ctx, op);
   }
 }
 
@@ -761,7 +796,7 @@ function addItem(ctx: Ctx, op: OpOf<"addItem">): Outcome {
     const unchecked = set.checked === false;
     // A section in the add is a selection of the person (null is Auto, the
     // same as no section: it does not change the item).
-    if (isValidSection(section) && newer(op.hlc, clocks.section)) {
+    if (catalogOf(ctx).isValid(section) && newer(op.hlc, clocks.section)) {
       clocks.section = op.hlc;
       pickSection(ctx, match, set, section!);
     }
@@ -796,11 +831,12 @@ function addItem(ctx: Ctx, op: OpOf<"addItem">): Outcome {
     outOfStock: op.hlc,
     section: op.hlc,
   };
-  const picked = isValidSection(section);
+  const catalog = catalogOf(ctx);
+  const picked = catalog.isValid(section);
   const itemSection = picked
     ? section!
-    : lookupSection(ctx.tx, sectionKey(name, notes));
-  if (picked) savePickedSection(ctx.tx, key, section!, ctx.now);
+    : lookupSection(ctx.tx, catalog, sectionKey(name, notes));
+  if (picked) savePickedSection(ctx.tx, catalog, key, section!, ctx.now);
   else if (itemSection === null) ctx.unsorted.add(itemId);
   ctx.tx
     .insert(items)
@@ -837,7 +873,13 @@ function addItem(ctx: Ctx, op: OpOf<"addItem">): Outcome {
 function pickSection(ctx: Ctx, row: ItemRow, set: ItemSet, section: string) {
   if (row.section !== section) set.section = section;
   if (row.sectionAuto) set.sectionAuto = false;
-  savePickedSection(ctx.tx, set.nameKey ?? row.nameKey, section, ctx.now);
+  savePickedSection(
+    ctx.tx,
+    catalogOf(ctx),
+    set.nameKey ?? row.nameKey,
+    section,
+    ctx.now,
+  );
 }
 
 /**
@@ -847,6 +889,7 @@ function pickSection(ctx: Ctx, row: ItemRow, set: ItemSet, section: string) {
 function autoSection(ctx: Ctx, row: ItemRow, set: ItemSet) {
   const found = lookupSection(
     ctx.tx,
+    catalogOf(ctx),
     sectionKey(set.name ?? row.name, set.notes ?? row.notes),
   );
   if (row.section !== found) set.section = found;
@@ -949,7 +992,7 @@ function changeItem(
       const edited = Object.keys(set).length > 0;
       if (section !== undefined && newer(op.hlc, clocks.section)) {
         clocks.section = op.hlc;
-        if (isValidSection(section)) {
+        if (catalogOf(ctx).isValid(section)) {
           pickSection(ctx, row, set, section!);
         } else if (!row.sectionAuto) {
           forgetPickedSection(ctx.tx, set.nameKey ?? row.nameKey);
@@ -1158,4 +1201,224 @@ function changeAllItems(
 
   if (changed.length === 0) return { result: applied(op, false, 0) };
   return { result: applied(op, true, changed.length), activity: changed };
+}
+
+// Store sections
+
+type SectionRow = typeof storeSections.$inferSelect;
+type SectionSet = Partial<typeof storeSections.$inferInsert>;
+
+function getSection(ctx: Ctx, key: string): SectionRow | undefined {
+  return ctx.tx
+    .select()
+    .from(storeSections)
+    .where(eq(storeSections.key, key))
+    .get();
+}
+
+/** A live section with the same label (case-insensitive), not `except`. */
+function sectionWithLabel(
+  ctx: Ctx,
+  label: string,
+  except?: string,
+): SectionRow | undefined {
+  const key = labelKey(label);
+  return ctx.tx
+    .select()
+    .from(storeSections)
+    .where(isNull(storeSections.deletedAt))
+    .all()
+    .find((row) => row.key !== except && labelKey(row.label) === key);
+}
+
+/** True if the two lists of hints are the same, in the same order. */
+function sameHints(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((hint, i) => hint === b[i]);
+}
+
+/** Write the label and the hints of an op, each if its HLC is newer. */
+function writeSectionFields(
+  op: Op,
+  row: SectionRow | undefined,
+  set: SectionSet,
+  clocks: SectionClocks,
+  fields: { label?: string; hints?: readonly string[] },
+) {
+  if (fields.label !== undefined && newer(op.hlc, clocks.label)) {
+    clocks.label = op.hlc;
+    if (row?.label !== fields.label) set.label = fields.label;
+  }
+  if (fields.hints !== undefined && newer(op.hlc, clocks.hints)) {
+    clocks.hints = op.hlc;
+    const hints = cleanHints(fields.hints);
+    if (!row || !sameHints(row.hints, hints)) set.hints = hints;
+  }
+}
+
+/**
+ * Save the clocks, and the fields in `set` if there are any. A change gets a
+ * seq (for the poke: the pull sends the sections with a new tag), and makes
+ * the catalog of the transaction old.
+ */
+function saveSection(
+  ctx: Ctx,
+  op: Op,
+  row: SectionRow,
+  set: SectionSet,
+  clocks: SectionClocks,
+): boolean {
+  const changed = Object.keys(set).length > 0;
+  const time = opTime(op);
+  ctx.tx
+    .update(storeSections)
+    .set(
+      changed
+        ? {
+            ...set,
+            clocks,
+            updatedBy: ctx.actor.id,
+            updatedVia: ctx.via,
+            updatedAt: time > row.updatedAt ? time : row.updatedAt,
+          }
+        : { clocks },
+    )
+    .where(eq(storeSections.key, row.key))
+    .run();
+  if (changed) sectionsChanged(ctx);
+  return changed;
+}
+
+function sectionsChanged(ctx: Ctx) {
+  nextSeq(ctx);
+  ctx.catalog = null;
+  ctx.sectionsChanged = true;
+}
+
+/**
+ * Add a section. A live section with the same label gets the add
+ * ("merged", `into` is its key). The key of a deleted section brings that
+ * section back, with the label and the hints of the add. The key of a live
+ * section with a different label is "section_exists".
+ */
+function addSection(ctx: Ctx, op: OpOf<"addSection">): Outcome {
+  const { key, label, hints } = op.args;
+  const same = sectionWithLabel(ctx, label);
+  if (same && same.key !== key) {
+    return {
+      result: {
+        opId: op.opId,
+        status: "merged",
+        into: same.key,
+        changed: false,
+      },
+    };
+  }
+  const row = getSection(ctx, key);
+  if (!row) {
+    const time = opTime(op);
+    ctx.tx
+      .insert(storeSections)
+      .values({
+        key,
+        label,
+        hints: cleanHints(hints),
+        createdAt: ctx.now,
+        updatedBy: ctx.actor.id,
+        updatedAt: time,
+        updatedVia: ctx.via,
+        clocks: { label: op.hlc, hints: op.hlc, deleted: op.hlc },
+      })
+      .run();
+    sectionsChanged(ctx);
+    return { result: applied(op, true) };
+  }
+  if (!row.deletedAt && labelKey(row.label) !== labelKey(label)) {
+    return reject(op, "section_exists");
+  }
+  const set: SectionSet = {};
+  const clocks: SectionClocks = { ...row.clocks };
+  writeSectionFields(op, row, set, clocks, { label, hints });
+  markSectionAlive(row, set, clocks, op.hlc);
+  return { result: applied(op, saveSection(ctx, op, row, set, clocks)) };
+}
+
+/** Write deleted = false at `hlc`, if it is newer than the delete clock. */
+function markSectionAlive(
+  row: SectionRow,
+  set: SectionSet,
+  clocks: SectionClocks,
+  hlc: string,
+) {
+  if (!newer(hlc, clocks.deleted)) return;
+  clocks.deleted = hlc;
+  if (row.deletedAt) set.deletedAt = null;
+}
+
+function changeSection(
+  ctx: Ctx,
+  op: OpOf<"updateSection" | "deleteSection" | "restoreSection">,
+): Outcome {
+  const row = getSection(ctx, op.args.key);
+  if (!row) return reject(op, "section_not_found");
+  const set: SectionSet = {};
+  const clocks: SectionClocks = { ...row.clocks };
+  switch (op.type) {
+    case "updateSection": {
+      const { label } = op.args.fields;
+      if (
+        label !== undefined &&
+        newer(op.hlc, clocks.label) &&
+        sectionWithLabel(ctx, label, row.key)
+      ) {
+        return reject(op, "section_exists");
+      }
+      writeSectionFields(op, row, set, clocks, op.args.fields);
+      // An edit is newer than a delete: the section comes back, as an item.
+      markSectionAlive(row, set, clocks, op.hlc);
+      break;
+    }
+    case "deleteSection":
+      if (newer(op.hlc, clocks.deleted)) {
+        clocks.deleted = op.hlc;
+        if (!row.deletedAt) set.deletedAt = opTime(op);
+      }
+      break;
+    case "restoreSection":
+      if (row.deletedAt && sectionWithLabel(ctx, row.label, row.key)) {
+        return reject(op, "section_exists");
+      }
+      markSectionAlive(row, set, clocks, op.hlc);
+      break;
+  }
+  const changed = saveSection(ctx, op, row, set, clocks);
+  if (!changed) return { result: applied(op, false) };
+  if (op.type === "deleteSection") {
+    return { result: applied(op, true, resetSectionItems(ctx, row.key)) };
+  }
+  return { result: applied(op, true) };
+}
+
+/**
+ * The section was deleted: each live item with it goes back to Auto, also an
+ * item where a person selected it, and the classifier sorts it again. The
+ * rows of the section in name_sections go too. It writes no clock, no
+ * activity row, and no `updatedAt`, as setAutoSections. It returns the
+ * number of items.
+ */
+function resetSectionItems(ctx: Ctx, key: string): number {
+  const rows = ctx.tx
+    .select({ id: items.id })
+    .from(items)
+    .where(and(eq(items.section, key), isNull(items.deletedAt)))
+    .all();
+  for (const row of rows) {
+    ctx.tx
+      .update(items)
+      .set({ section: null, sectionAuto: true, seq: nextSeq(ctx) })
+      .where(eq(items.id, row.id))
+      .run();
+    ctx.unsorted.add(row.id);
+  }
+  forgetSection(ctx.tx, key);
+  return rows.length;
 }

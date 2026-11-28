@@ -31,6 +31,7 @@ declare module "react" {
       "wa-select": Hydrated<"wa-select">;
       "wa-skeleton": Hydrated<"wa-skeleton">;
       "wa-switch": Hydrated<"wa-switch">;
+      "wa-tag-input": Hydrated<"wa-tag-input">;
       "wa-textarea": Hydrated<"wa-textarea">;
       "wa-toast": Hydrated<"wa-toast">;
     }

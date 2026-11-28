@@ -3,25 +3,30 @@
 // for a short time, for example when an edit from a different device is
 // newer. The next pull and rebuildView() then correct it.
 import { parse } from "@/shared/hlc";
-import { isValidSection, localSection } from "@/client/sections";
+import { indexSections, isValidSection, localSection } from "@/client/sections";
 import { nameKey } from "@/shared/names";
 import { sectionKey } from "@/shared/section-key";
 import type { Op } from "@/shared/ops";
+import { cleanHints, labelKey, type SectionRecord } from "@/shared/sections";
 import type { ItemRecord, ListRecord } from "@/shared/sync";
 
 export interface LocalState {
   lists: Map<string, ListRecord>;
   items: Map<string, ItemRecord>;
+  /** The store sections, by key, deleted sections too. */
+  sections: Map<string, SectionRecord>;
 }
 
 /** The IDs of the rows that an op changed. */
 export interface Changed {
   lists: Set<string>;
   items: Set<string>;
+  /** Section keys. */
+  sections: Set<string>;
 }
 
 export function emptyChanged(): Changed {
-  return { lists: new Set(), items: new Set() };
+  return { lists: new Set(), items: new Set(), sections: new Set() };
 }
 
 /** The fields that a write sets, not a change of the row. */
@@ -81,6 +86,18 @@ export function applyLocal(
     [...state.items.values()].filter(
       (i) => i.listId === listId && i.deletedAt === null,
     );
+  const sections = () => indexSections(state.sections.values());
+  const putSection = (row: SectionRecord) => {
+    state.sections.set(row.key, { ...row, updatedAt: time });
+    changed.sections.add(row.key);
+  };
+  const liveWithLabel = (label: string, except?: string) =>
+    [...state.sections.values()].find(
+      (s) =>
+        s.deletedAt === null &&
+        s.key !== except &&
+        labelKey(s.label) === labelKey(label),
+    );
 
   switch (op.type) {
     case "createList": {
@@ -129,7 +146,8 @@ export function applyLocal(
     }
     case "addItem": {
       const { itemId, listId, name, quantity, notes, url, section } = op.args;
-      const picked = isValidSection(section);
+      const index = sections();
+      const picked = isValidSection(section, index);
       // The server rejects an add to a missing or deleted list.
       if (!liveList(listId) || state.items.has(itemId)) break;
       const key = nameKey(name);
@@ -162,7 +180,7 @@ export function applyLocal(
         // server does with its name_sections.
         section: picked
           ? section!
-          : localSection(state.items.values(), name, notes),
+          : localSection(state.items.values(), name, notes, index),
         sectionAuto: !picked,
         createdBy: userId,
         createdAt: time,
@@ -187,17 +205,19 @@ export function applyLocal(
       );
       const name = fields.name ?? item.name;
       const notes = fields.notes ?? item.notes;
+      const index = sections();
       const auto = () => ({
         section: localSection(
           [...state.items.values()].filter((i) => i.id !== item.id),
           name,
           notes,
+          index,
         ),
         sectionAuto: true,
       });
       const sectionChange =
         section !== undefined
-          ? isValidSection(section)
+          ? isValidSection(section, index)
             ? { section, sectionAuto: false }
             : item.sectionAuto === false
               ? auto()
@@ -301,6 +321,71 @@ export function applyLocal(
           });
         }
       }
+      break;
+    }
+    // The store sections. The server also sorts the items again: the
+    // pull brings the new sections of the items.
+    case "addSection": {
+      const { key, label } = op.args;
+      // The server merges an add into a live section with the label.
+      if (liveWithLabel(label)) break;
+      const old = state.sections.get(key);
+      // The key of a live section with a different label: the server
+      // refuses it.
+      if (
+        old &&
+        old.deletedAt === null &&
+        labelKey(old.label) !== labelKey(label)
+      ) {
+        break;
+      }
+      putSection({
+        key,
+        label,
+        hints: cleanHints(op.args.hints),
+        updatedAt: time,
+        deletedAt: null,
+      });
+      break;
+    }
+    case "updateSection": {
+      const old = state.sections.get(op.args.key);
+      if (!old) break;
+      const { label, hints } = op.args.fields;
+      if (label !== undefined && liveWithLabel(label, old.key)) break;
+      putSection({
+        ...old,
+        ...(label !== undefined && { label }),
+        ...(hints !== undefined && { hints: cleanHints(hints) }),
+        deletedAt: null,
+      });
+      break;
+    }
+    case "deleteSection": {
+      const old = state.sections.get(op.args.key);
+      if (!old || old.deletedAt !== null) break;
+      putSection({ ...old, deletedAt: time });
+      // Each item of the section goes back to Auto: "Other" until the
+      // server sorts it again.
+      // No stamp: the server does not change `updatedAt`, thus the item
+      // keeps its place in the list.
+      for (const item of state.items.values()) {
+        if (item.deletedAt === null && item.section === old.key) {
+          state.items.set(item.id, {
+            ...item,
+            section: null,
+            sectionAuto: true,
+          });
+          changed.items.add(item.id);
+        }
+      }
+      break;
+    }
+    case "restoreSection": {
+      const old = state.sections.get(op.args.key);
+      if (!old || old.deletedAt === null) break;
+      if (liveWithLabel(old.label, old.key)) break;
+      putSection({ ...old, deletedAt: null });
       break;
     }
   }

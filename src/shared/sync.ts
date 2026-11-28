@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { NODE_PATTERN } from "./hlc";
 import { opSchema, type Via } from "./ops";
+import type { SectionRecord } from "./sections";
 
 /** The most ops in one push. The client sends more in a new push. */
 export const MAX_PUSH_OPS = 200;
@@ -39,7 +40,11 @@ export type RejectReason =
   /** Only the creator of the list can change its privacy (#154). */
   | "not_owner"
   /** A move between a private list and a shared list (#154). */
-  | "privacy_mismatch";
+  | "privacy_mismatch"
+  /** No store section has the key. */
+  | "section_not_found"
+  /** A different section has the key, or (for a rename) the label. */
+  | "section_exists";
 
 /** The result of an op, as processed_ops keeps it. */
 export type StoredResult =
@@ -82,6 +87,11 @@ export interface PushResponse {
 export const pullQuerySchema = z.strictObject({
   since: z.coerce.number().int().min(0).default(0),
   seen: z.coerce.number().int().min(0).optional(),
+  /**
+   * The `sectionsTag` of the last pull. If it is the tag of the server, the
+   * response has no sections. Older clients do not send it.
+   */
+  sections: z.string().max(64).optional(),
   limit: z.coerce.number().int().min(1).max(MAX_PULL_LIMIT).default(PULL_LIMIT),
 });
 
@@ -189,4 +199,11 @@ export interface PullResponse {
    * #143). If not, the lists page never waits for one.
    */
   summaries: boolean;
+  /**
+   * All store sections, deleted sections too, or null if they did not
+   * change since the `sections` of the query. An older server sends none.
+   */
+  sections?: SectionRecord[] | null;
+  /** The tag of the sections of the server. Send it in the next pull. */
+  sectionsTag?: string;
 }

@@ -3,9 +3,15 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useMemo, useState } from "react";
-import { useList, useLists, useReportPresence } from "@/client/hooks";
+import {
+  useList,
+  useLists,
+  useReportPresence,
+  useSections,
+} from "@/client/hooks";
 import { splitOlder } from "@/client/queries";
 import {
+  NO_SECTIONS,
   groupBySection,
   groupCount,
   useGroupBySection,
@@ -75,10 +81,11 @@ export function ListView() {
   // groups or more. If not, there is no switch and no groups (owner's
   // choice: one state for "nothing to group", not a hidden and a disabled
   // one). The setting stays, and comes back with 2 groups.
-  const showGroup = groupCount(uncheckedItems) >= 2;
+  const sections = useSections() ?? NO_SECTIONS;
+  const showGroup = groupCount(uncheckedItems, sections) >= 2;
   const grouped = useGroupBySection(id) === true && showGroup;
   const checkedItems = shownItems.filter((i) => i.checked);
-  const groups = grouped ? groupBySection(uncheckedItems) : [];
+  const groups = grouped ? groupBySection(uncheckedItems, sections) : [];
   const row = (item: ItemRecord) => (
     <ItemRow
       key={item.id}

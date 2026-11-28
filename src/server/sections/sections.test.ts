@@ -1,8 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { SECTIONS, SORTED_SECTIONS } from "@/copy/sections";
 import type { Db } from "@/db/client";
-import { activity, items, nameSections } from "@/db/schema";
+import { activity, items, nameSections, storeSections } from "@/db/schema";
 import { HlcClock, serialize } from "@/shared/hlc";
 import { opSchema, type Op, type OpType } from "@/shared/ops";
 import { prompts } from "@/prompts";
@@ -10,7 +9,7 @@ import { SAM, createTestDb } from "@/test/db";
 import { claudeMessage, fakeClaude } from "@/test/fake-claude";
 import { bus } from "../bus";
 import { applyOps, setAutoSections } from "../ops";
-import { SECTIONS_VERSION, isValidSection, sectionsVersion } from "./catalog";
+import { loadCatalog, makeCatalog, sectionsVersion } from "./catalog";
 import {
   MODELS,
   classifyInput,
@@ -77,20 +76,31 @@ function seedList(listId = LIST, name = "Whole Foods") {
   apply(op("createList", { listId, name }));
 }
 
-describe("the sections file", () => {
-  it("has unique kebab-case keys and labels, and no reserved key", () => {
-    const keys = SECTIONS.map((s) => s.key);
-    expect(new Set(keys).size).toBe(keys.length);
-    for (const s of SECTIONS) {
-      expect(s.key).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-      expect(s.key.length).toBeLessThanOrEqual(40);
-      expect(s.label.trim()).not.toBe("");
+/** The version of the live sections now. */
+function version() {
+  return loadCatalog(db).version;
+}
+
+describe("the catalog", () => {
+  it("starts with the sections of the first migration, by label", () => {
+    const catalog = loadCatalog(db);
+    expect(catalog.keys).toHaveLength(27);
+    expect(new Set(catalog.keys).size).toBe(27);
+    for (const key of catalog.keys) {
+      expect(key).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
     }
-    expect(keys).not.toContain("none");
-    expect(keys).not.toContain("auto");
+    expect(catalog.keys).not.toContain("none");
+    const labels = catalog.sections.map((s) => s.label);
+    expect(labels).toEqual(
+      [...labels].sort((a, b) => a.localeCompare(b, "en")),
+    );
+    expect(catalog.isValid("none")).toBe(true);
+    expect(catalog.isValid("produce")).toBe(true);
+    expect(catalog.isValid("nope")).toBe(false);
+    expect(catalog.label("produce")).toBe("Produce");
   });
 
-  it("makes a new version for a key, a hint, or the prompt, not a label", () => {
+  it("makes a new version for a key, a label, a hint, or the prompt", () => {
     const sections = [{ key: "produce", label: "Produce", hints: ["Fruit"] }];
     const base = sectionsVersion(sections, "rules");
     expect(sectionsVersion(sections, "new rules")).not.toBe(base);
@@ -102,20 +112,23 @@ describe("the sections file", () => {
     ).not.toBe(base);
     expect(
       sectionsVersion([{ ...sections[0], label: "Fresh Produce" }], "rules"),
-    ).toBe(base);
-    expect(SECTIONS_VERSION).toBe(
-      sectionsVersion(SECTIONS, prompts.sectionClassifier.template),
+    ).not.toBe(base);
+    // The order of the rows does not count.
+    const two = [...sections, { key: "deli", label: "Deli", hints: [] }];
+    expect(sectionsVersion(two, "rules")).toBe(
+      sectionsVersion([...two].reverse(), "rules"),
     );
-    // The template has no section list: a label is not in it.
-    expect(prompts.sectionClassifier.template).not.toContain(SECTIONS[0].label);
-  });
-
-  it("sorts the sections by label", () => {
-    const labels = SORTED_SECTIONS.map((s) => s.label);
-    expect(labels).toEqual(
-      [...labels].sort((a, b) => a.localeCompare(b, "en")),
+    expect(makeCatalog(sections).version).toBe(
+      sectionsVersion(sections, prompts.sectionClassifier.template),
     );
-    expect(SORTED_SECTIONS).toHaveLength(SECTIONS.length);
+    // The template has no section list.
+    expect(prompts.sectionClassifier.template).not.toContain("Produce");
+    // The model sees the label and the hints, never the key.
+    const system = prompts.sectionClassifier.system([
+      { key: "dairy-eggs", label: "Dairy & Cheese", hints: ["Milk"] },
+    ]);
+    expect(system).toContain("- Dairy & Cheese (Milk)");
+    expect(system).not.toContain("dairy-eggs");
   });
 });
 
@@ -352,7 +365,7 @@ describe("setAutoSections", () => {
         nameKey: "milk",
         section: "dairy-eggs",
         auto: true,
-        version: SECTIONS_VERSION,
+        version: version(),
       }),
     );
     // A selection of a person stays in name_sections.
@@ -365,7 +378,7 @@ describe("setAutoSections", () => {
     seedList();
     apply(op("addItem", { itemId: ITEM, listId: LIST, name: "Milk" }));
     expect(setAutoSections([{ key: "milk", section: "nope" }], { db })).toBe(0);
-    expect(isValidSection("nope")).toBe(false);
+    expect(loadCatalog(db).isValid("nope")).toBe(false);
   });
 });
 
@@ -404,8 +417,8 @@ describe("the classifier", () => {
     const { client, create } = fakeClaude(() =>
       claudeMessage({
         results: [
-          { id: 1, section: "none" },
-          { id: 0, section: "dairy-eggs" },
+          { id: 1, section: null },
+          { id: 0, section: "Dairy, Cheese & Eggs" },
         ],
       }),
     );
@@ -413,18 +426,34 @@ describe("the classifier", () => {
       client,
       config: { model: MODELS.haiku, thinking: false },
     })!;
-    const result = await classify([
-      { name: "Milk", list: "Whole Foods" },
-      { name: "Nails", list: "Home Depot" },
-      { name: "Eggs", list: "Whole Foods" },
-    ]);
+    const sections = [
+      ...loadCatalog(db).sections,
+      { key: "baby", label: "Baby", hints: ["Diapers"] },
+    ];
+    const result = await classify(
+      [
+        { name: "Milk", list: "Whole Foods" },
+        { name: "Nails", list: "Home Depot" },
+        { name: "Eggs", list: "Whole Foods" },
+      ],
+      sections,
+    );
     expect(result).toEqual(["dairy-eggs", "none", null]);
     const params = create.mock.calls[0][0] as {
       model: string;
       messages: unknown;
+      system: string;
+      output_config: unknown;
     };
     expect(params.model).toBe(MODELS.haiku);
     expect(JSON.stringify(params.messages)).toContain("Home Depot");
+    // The sections of the call: in the prompt and in the answer keys.
+    // The labels, not the keys: in the prompt and in the answer enum.
+    expect(params.system).toContain("- Baby (Diapers)");
+    expect(params.system).not.toContain("dairy-eggs");
+    const format = JSON.stringify(params.output_config);
+    expect(format).toContain('"Baby"');
+    expect(format).not.toContain('"baby"');
   });
 
   it("gives null when the request fails", async () => {
@@ -432,7 +461,12 @@ describe("the classifier", () => {
       throw new Error("down");
     });
     const classify = createClassifier({ client })!;
-    expect(await classify([{ name: "Milk", list: "Whole Foods" }])).toBeNull();
+    expect(
+      await classify(
+        [{ name: "Milk", list: "Whole Foods" }],
+        loadCatalog(db).sections,
+      ),
+    ).toBeNull();
   });
 });
 
@@ -496,7 +530,7 @@ describe("the section worker", () => {
     await w.idle();
     expect(item().section).toBe("dairy-eggs");
     expect(db.select().from(nameSections).get()).toMatchObject({
-      version: SECTIONS_VERSION,
+      version: version(),
       section: "dairy-eggs",
     });
   });
@@ -515,6 +549,247 @@ describe("the section worker", () => {
     const w = worker(async (inputs) => {
       calls++;
       return inputs.map(() => "none");
+    });
+    w.sweep();
+    w.add([ITEM]);
+    await w.idle();
+    expect(calls).toBe(0);
+  });
+});
+
+describe("the section ops", () => {
+  function section(key: string) {
+    return db
+      .select()
+      .from(storeSections)
+      .where(eq(storeSections.key, key))
+      .get();
+  }
+
+  it("adds a section, with clean hints, and no activity row", () => {
+    const before = version();
+    const events: unknown[] = [];
+    const onSections = () => events.push(1);
+    bus.on("sections", onSections);
+    const [result] = apply(
+      op("addSection", {
+        key: "baby",
+        label: "Baby",
+        hints: ["Diapers", "diapers", "Baby Food"],
+      }),
+    ).results;
+    bus.off("sections", onSections);
+    expect(result).toMatchObject({ status: "applied", changed: true });
+    expect(section("baby")).toMatchObject({
+      label: "Baby",
+      hints: ["Diapers", "Baby Food"],
+      updatedBy: SAM.id,
+      deletedAt: null,
+    });
+    expect(loadCatalog(db).isValid("baby")).toBe(true);
+    expect(version()).not.toBe(before);
+    expect(events).toHaveLength(1);
+    expect(activityCount()).toBe(0);
+  });
+
+  it("merges an add into a live section with the same label", () => {
+    const [result] = apply(
+      op("addSection", { key: "produce-x1y2", label: "PRODUCE" }),
+    ).results;
+    expect(result).toEqual({
+      opId: expect.any(String),
+      status: "merged",
+      into: "produce",
+      changed: false,
+    });
+    expect(section("produce-x1y2")).toBeUndefined();
+  });
+
+  it("refuses the key of a live section with a different label", () => {
+    const [result] = apply(
+      op("addSection", { key: "produce", label: "Fresh Stuff" }),
+    ).results;
+    expect(result).toMatchObject({
+      status: "rejected",
+      reason: "section_exists",
+    });
+  });
+
+  it("renames, refuses the label of another section, and changes the version", () => {
+    const before = version();
+    const [renamed, taken, same] = apply(
+      op("updateSection", { key: "snacks", fields: { label: "Chips" } }),
+      op("updateSection", { key: "deli", fields: { label: "chips" } }),
+      op("updateSection", { key: "frozen", fields: { hints: [] } }),
+    ).results;
+    expect(renamed).toMatchObject({ status: "applied", changed: true });
+    expect(taken).toMatchObject({ reason: "section_exists" });
+    expect(same).toMatchObject({ status: "applied", changed: true });
+    expect(section("snacks")?.label).toBe("Chips");
+    expect(section("frozen")?.hints).toEqual([]);
+    expect(version()).not.toBe(before);
+    // A rename to the same label changes nothing.
+    const [again] = apply(
+      op("updateSection", { key: "snacks", fields: { label: "Chips" } }),
+    ).results;
+    expect(again).toMatchObject({ status: "applied", changed: false });
+    expect(
+      apply(op("updateSection", { key: "nope", fields: { label: "X" } }))
+        .results[0],
+    ).toMatchObject({ reason: "section_not_found" });
+  });
+
+  it("deletes a section: its items go back to Auto, also a selection", () => {
+    seedList();
+    apply(
+      op("addItem", {
+        itemId: ITEM,
+        listId: LIST,
+        name: "Chips",
+        section: "snacks",
+      }),
+      op("addItem", { itemId: ITEM_2, listId: LIST, name: "Pretzels" }),
+      op("addItem", { itemId: ITEM_3, listId: LIST, name: "Milk" }),
+    );
+    setAutoSections(
+      [
+        { key: "pretzels", section: "snacks" },
+        { key: "milk", section: "dairy-eggs" },
+      ],
+      { db },
+    );
+    const before = item(ITEM).updatedAt;
+    unsorted = [];
+    const { results } = apply(op("deleteSection", { key: "snacks" }));
+    expect(results[0]).toMatchObject({
+      status: "applied",
+      changed: true,
+      count: 2,
+    });
+    expect(section("snacks")?.deletedAt).not.toBeNull();
+    expect(item(ITEM)).toMatchObject({ section: null, sectionAuto: true });
+    expect(item(ITEM).updatedAt).toEqual(before);
+    expect(item(ITEM_2).section).toBeNull();
+    expect(item(ITEM_3).section).toBe("dairy-eggs");
+    expect(unsorted.flat().sort()).toEqual([ITEM, ITEM_2].sort());
+    // The rows of the section in name_sections go.
+    expect(
+      db
+        .select()
+        .from(nameSections)
+        .all()
+        .map((r) => r.section),
+    ).not.toContain("snacks");
+    expect(loadCatalog(db).isValid("snacks")).toBe(false);
+
+    // A restore brings the section back; the items stay Auto.
+    expect(
+      apply(op("restoreSection", { key: "snacks" })).results[0],
+    ).toMatchObject({ status: "applied", changed: true });
+    expect(section("snacks")?.deletedAt).toBeNull();
+    expect(item(ITEM).sectionAuto).toBe(true);
+  });
+
+  it("brings a deleted section back with an add of its key", () => {
+    apply(op("deleteSection", { key: "snacks" }));
+    const [result] = apply(
+      op("addSection", { key: "snacks", label: "Chips", hints: ["Pretzels"] }),
+    ).results;
+    expect(result).toMatchObject({ status: "applied", changed: true });
+    expect(section("snacks")).toMatchObject({
+      label: "Chips",
+      hints: ["Pretzels"],
+      deletedAt: null,
+    });
+  });
+
+  it("refuses a restore when a live section has the label", () => {
+    apply(op("deleteSection", { key: "snacks" }));
+    apply(op("addSection", { key: "snack-foods", label: "Snack Foods" }));
+    expect(
+      apply(op("restoreSection", { key: "snacks" })).results[0],
+    ).toMatchObject({ reason: "section_exists" });
+  });
+
+  it("treats a pick of a deleted section as Auto", () => {
+    seedList();
+    apply(op("deleteSection", { key: "snacks" }));
+    apply(
+      op("addItem", {
+        itemId: ITEM,
+        listId: LIST,
+        name: "Chips",
+        section: "snacks",
+      }),
+    );
+    expect(item()).toMatchObject({ section: null, sectionAuto: true });
+  });
+});
+
+describe("the section worker and section changes", () => {
+  it("sorts the auto items again for a new section, and keeps a selection", async () => {
+    seedList();
+    apply(
+      op("addItem", { itemId: ITEM, listId: LIST, name: "Diapers" }),
+      op("addItem", {
+        itemId: ITEM_2,
+        listId: LIST,
+        name: "Wipes",
+        section: "household",
+      }),
+    );
+    setAutoSections([{ key: "diapers", section: "personal-care" }], { db });
+    apply(op("addSection", { key: "baby", label: "Baby" }));
+    const seen: string[][] = [];
+    const w = new SectionWorker({
+      db,
+      now: () => NOW,
+      classify: async (inputs, sections) => {
+        seen.push(sections.map((s) => s.key));
+        return inputs.map(() => "baby");
+      },
+    });
+    w.sweep();
+    await w.idle();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain("baby");
+    expect(item(ITEM).section).toBe("baby");
+    expect(item(ITEM_2).section).toBe("household");
+  });
+
+  it("keeps the old version on an answer when the sections changed during the request", async () => {
+    seedList();
+    apply(op("addItem", { itemId: ITEM, listId: LIST, name: "Milk" }));
+    const w = new SectionWorker({
+      db,
+      now: () => NOW,
+      classify: async (inputs) => {
+        // A person adds a section while the request runs.
+        apply(op("addSection", { key: "baby", label: "Baby" }));
+        return inputs.map(() => "dairy-eggs");
+      },
+    });
+    w.add([ITEM]);
+    await w.idle();
+    expect(item().section).toBe("dairy-eggs");
+    const memo = db.select().from(nameSections).get()!;
+    expect(memo.version).not.toBe(version());
+  });
+
+  it("asks Claude nothing when there are no sections", async () => {
+    seedList();
+    apply(op("addItem", { itemId: ITEM, listId: LIST, name: "Milk" }));
+    db.update(storeSections)
+      .set({ deletedAt: new Date(NOW) })
+      .run();
+    let calls = 0;
+    const w = new SectionWorker({
+      db,
+      now: () => NOW,
+      classify: async (inputs) => {
+        calls++;
+        return inputs.map(() => "none");
+      },
     });
     w.sweep();
     w.add([ITEM]);

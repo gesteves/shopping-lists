@@ -1,17 +1,18 @@
 // The section worker. applyOps sends the IDs of the items that have no
 // section ("unsorted" on the bus), and the worker asks Claude at once: no
 // quiet time. A sweep is the fallback: items that a failed request or a
-// restart left, and the names to sort again after a change of
-// src/copy/sections.ts.
+// restart left. A change of the store sections ("sections" on the bus)
+// starts a sweep at once: it sorts again the names of an older version.
 import "server-only";
 import { and, eq, inArray, isNull, ne, notInArray, or } from "drizzle-orm";
 import { getDb, type Db } from "@/db/client";
 import { items, lists, nameSections } from "@/db/schema";
+import { SECTION_NONE } from "@/shared/ops";
 import { sectionKey } from "@/shared/section-key";
 import { bus } from "../bus";
 import { log } from "../log";
 import { setAutoSections } from "../ops";
-import { isValidSection, SECTIONS_VERSION, VALID_SECTIONS } from "./catalog";
+import { loadCatalog } from "./catalog";
 import { MAX_BATCH, type Classifier, type ClassifierConfig } from "./classify";
 
 export const SWEEP_MS = 30_000;
@@ -73,8 +74,10 @@ export class SectionWorker {
         .innerJoin(lists, eq(items.listId, lists.id))
         .where(inArray(items.id, [...itemIds]))
         .all();
+      const catalog = loadCatalog(this.#db);
+      if (catalog.keys.length === 0) return;
       for (const row of rows) {
-        if (isValidSection(row.section)) continue;
+        if (catalog.isValid(row.section)) continue;
         this.#enqueue({ ...row, key: sectionKey(row.name, row.notes) });
       }
       this.#pump();
@@ -85,12 +88,15 @@ export class SectionWorker {
 
   /**
    * Find each name that needs a section: live items with no valid section,
-   * and names whose auto section is of an older version of the file. It
+   * and names whose auto section is of an older version of the sections. It
    * does not throw.
    */
   sweep(): void {
     try {
       const now = this.#now();
+      const catalog = loadCatalog(this.#db);
+      // With no sections, there is nothing to sort into.
+      if (catalog.keys.length === 0) return;
       const rows = this.#db
         .select({
           name: items.name,
@@ -110,9 +116,12 @@ export class SectionWorker {
             and(
               eq(nameSections.auto, true),
               or(
-                ne(nameSections.version, SECTIONS_VERSION),
-                // A key that the file no longer has.
-                notInArray(nameSections.section, [...VALID_SECTIONS]),
+                ne(nameSections.version, catalog.version),
+                // The key of a deleted section.
+                notInArray(nameSections.section, [
+                  ...catalog.keys,
+                  SECTION_NONE,
+                ]),
               ),
             ),
           )
@@ -121,7 +130,7 @@ export class SectionWorker {
       );
       for (const row of rows) {
         const key = sectionKey(row.name, row.notes);
-        if (isValidSection(row.section) && !stale.has(key)) continue;
+        if (catalog.isValid(row.section) && !stale.has(key)) continue;
         const failed = this.#failed.get(key);
         if (failed && now < failed.until) continue;
         this.#enqueue({ ...row, key });
@@ -159,9 +168,13 @@ export class SectionWorker {
 
   async #run(batch: Entry[]): Promise<void> {
     const started = this.#now();
+    // The sections at the start of the request. Its answers get this
+    // version: if the sections change in the meantime, the sweep sorts the
+    // names again.
+    const catalog = loadCatalog(this.#db);
     let sections: (string | null)[] | null = null;
     try {
-      sections = await this.#classify(batch);
+      sections = await this.#classify(batch, catalog.sections);
     } catch (error) {
       log.error("sections", "classify threw", {}, error);
     }
@@ -171,7 +184,7 @@ export class SectionWorker {
       let missing = 0;
       batch.forEach((entry, i) => {
         const section = sections?.[i] ?? null;
-        if (section && isValidSection(section)) {
+        if (section && catalog.isValid(section)) {
           results.push({ key: entry.key, section });
           this.#failed.delete(entry.key);
         } else {
@@ -182,6 +195,7 @@ export class SectionWorker {
       const changed = setAutoSections(results, {
         db: this.#db,
         now: this.#now,
+        version: catalog.version,
       });
       const end = this.#now();
       // Counts and times only: no names.
@@ -230,6 +244,7 @@ export function startSectionWorker(
   if (store[KEY]) return store[KEY];
   const worker = new SectionWorker(options);
   bus.on("unsorted", ({ itemIds }) => worker.add(itemIds));
+  bus.on("sections", () => worker.sweep());
   worker.sweep();
   setInterval(() => worker.sweep(), SWEEP_MS).unref();
   store[KEY] = worker;

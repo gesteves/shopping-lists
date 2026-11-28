@@ -1,23 +1,42 @@
 // The store sections in the app: the valid keys, the section of a name
 // from the local items, the groups of the list view, and the "Group by
-// section" setting of each list on this device. See src/copy/sections.ts.
+// section" setting of each list on this device. The sections come from the
+// pull (the `sections` table of Dexie).
 import { useSyncExternalStore } from "react";
-import { SECTIONS, SORTED_SECTIONS, type Section } from "@/copy/sections";
 import { nameKey } from "@/shared/names";
 import { SECTION_NONE } from "@/shared/ops";
 import { sectionKey } from "@/shared/section-key";
+import { sortSections, type SectionRecord } from "@/shared/sections";
 import type { ItemRecord } from "@/shared/sync";
 
-const BY_KEY = new Map(SECTIONS.map((s) => [s.key, s]));
-
-/** True if the value is a key of the file, or "none". */
-export function isValidSection(value: string | null | undefined): boolean {
-  return value != null && (value === SECTION_NONE || BY_KEY.has(value));
+/** The live sections, by label and by key. */
+export interface SectionIndex {
+  readonly sorted: readonly SectionRecord[];
+  readonly byKey: ReadonlyMap<string, SectionRecord>;
 }
 
-/** The section of the file, or undefined for "none", null, or an old key. */
-export function sectionFor(value: string | null | undefined) {
-  return value == null ? undefined : BY_KEY.get(value);
+/** The index of the live sections of `records` (deleted ones too). */
+export function indexSections(records: Iterable<SectionRecord>): SectionIndex {
+  const sorted = sortSections([...records].filter((r) => r.deletedAt === null));
+  return { sorted, byKey: new Map(sorted.map((s) => [s.key, s])) };
+}
+
+export const NO_SECTIONS: SectionIndex = indexSections([]);
+
+/** True if the value is the key of a live section, or "none". */
+export function isValidSection(
+  value: string | null | undefined,
+  index: SectionIndex,
+): boolean {
+  return value != null && (value === SECTION_NONE || index.byKey.has(value));
+}
+
+/** The live section, or undefined for "none", null, or an old key. */
+export function sectionFor(
+  value: string | null | undefined,
+  index: SectionIndex,
+): SectionRecord | undefined {
+  return value == null ? undefined : index.byKey.get(value);
 }
 
 /**
@@ -30,13 +49,14 @@ export function localSection(
   items: Iterable<ItemRecord>,
   name: string,
   notes: string,
+  index: SectionIndex,
 ): string | null {
   const key = sectionKey(name, notes);
   const nameOnly = nameKey(name);
   let picked: ItemRecord | undefined;
   let auto: ItemRecord | undefined;
   for (const item of items) {
-    if (!isValidSection(item.section)) continue;
+    if (!isValidSection(item.section, index)) continue;
     if (item.sectionAuto === false) {
       if (nameKey(item.name) !== nameOnly) continue;
       if (!picked || item.updatedAt > picked.updatedAt) picked = item;
@@ -48,31 +68,38 @@ export function localSection(
 }
 
 /**
- * The number of groups that the items make: each section of the file, and
- * "Other" (no section, "none", or a key that the file no longer has). With
- * fewer than 2, the groups change nothing.
+ * The number of groups that the items make: each live section, and "Other"
+ * (no section, "none", or the key of a deleted section). With fewer than 2,
+ * the groups change nothing.
  */
-export function groupCount(items: readonly ItemRecord[]): number {
-  return new Set(items.map((item) => sectionFor(item.section)?.key ?? null))
-    .size;
+export function groupCount(
+  items: readonly ItemRecord[],
+  index: SectionIndex,
+): number {
+  return new Set(
+    items.map((item) => sectionFor(item.section, index)?.key ?? null),
+  ).size;
 }
 
 export interface SectionGroup {
   /** The section, or null for "Other". */
-  section: Section | null;
+  section: SectionRecord | null;
   items: ItemRecord[];
 }
 
 /**
- * The items in groups, by section label, and "Other" last: items
- * with "none", with no section yet, or with a key that the file no longer
- * has. Each group keeps the order of `items`. Empty groups are not there.
+ * The items in groups, by section label, and "Other" last: items with
+ * "none", with no section yet, or with the key of a deleted section. Each
+ * group keeps the order of `items`. Empty groups are not there.
  */
-export function groupBySection(items: readonly ItemRecord[]): SectionGroup[] {
+export function groupBySection(
+  items: readonly ItemRecord[],
+  index: SectionIndex,
+): SectionGroup[] {
   const groups = new Map<string, ItemRecord[]>();
   const other: ItemRecord[] = [];
   for (const item of items) {
-    const section = sectionFor(item.section);
+    const section = sectionFor(item.section, index);
     if (!section) {
       other.push(item);
       continue;
@@ -81,9 +108,9 @@ export function groupBySection(items: readonly ItemRecord[]): SectionGroup[] {
     if (group) group.push(item);
     else groups.set(section.key, [item]);
   }
-  const result: SectionGroup[] = SORTED_SECTIONS.filter((s) =>
-    groups.has(s.key),
-  ).map((section) => ({ section, items: groups.get(section.key)! }));
+  const result: SectionGroup[] = index.sorted
+    .filter((s) => groups.has(s.key))
+    .map((section) => ({ section, items: groups.get(section.key)! }));
   if (other.length > 0) result.push({ section: null, items: other });
   return result;
 }

@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_ALLOWED_EMAIL } from "../playwright.config";
+import { copy } from "../src/copy";
 
 const META = /<meta name="color-scheme" content="light dark"\s*\/?>/;
 
@@ -48,9 +49,14 @@ test("light and dark have different colors and pass the contrast scan", async ({
     const context = await browser.newContext({ colorScheme });
     const page = await context.newPage();
     try {
-      for (const route of ["sign-in", "home"] as const) {
+      for (const route of ["sign-in", "home", "sections"] as const) {
         if (route === "sign-in") await page.goto("/sign-in");
-        else await signIn(page);
+        else if (route === "home") await signIn(page);
+        else {
+          // The section editor (signed in by "home"), with its rows.
+          await page.goto("/settings/sections");
+          await page.getByRole("list", { name: copy.sections.title }).waitFor();
+        }
 
         const now = await colors(page);
         if (route === "sign-in") seen[colorScheme] = now;

@@ -476,11 +476,18 @@ export class SyncEngine {
       const seen = await getMeta(this.#db, "purgedSeq");
       const query = new URLSearchParams({ since: String(cursor) });
       if (seen !== undefined) query.set("seen", String(seen));
+      const tag = await getMeta(this.#db, "sectionsTag");
+      if (tag !== undefined) query.set("sections", tag);
       const res = await this.#request<PullResponse>(`/api/sync/pull?${query}`);
       if (!res.body) throw new HttpError(res.status);
       const body = res.body;
       await savePullPage(this.#db, body);
-      if (body.reset || body.lists.length > 0 || body.items.length > 0) {
+      if (
+        body.reset ||
+        body.lists.length > 0 ||
+        body.items.length > 0 ||
+        body.sections
+      ) {
         run.dirty = true;
       }
       cursor = body.cursor;

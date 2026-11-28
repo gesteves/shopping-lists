@@ -11,6 +11,8 @@ export interface BusEvents {
   presence: [PresenceSnapshot];
   /** Items with no section after a commit. The classifier sorts them. */
   unsorted: [{ itemIds: string[] }];
+  /** The store sections changed. The classifier sorts the items again. */
+  sections: [Record<string, never>];
 }
 
 // Next.js can load this module more than one time (one copy for each route

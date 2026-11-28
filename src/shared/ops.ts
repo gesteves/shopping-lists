@@ -6,6 +6,13 @@
 import { z } from "zod";
 import { NODE_PATTERN, isHlc, parse } from "./hlc";
 import { URL_MAX, isWebUrl } from "./url";
+import {
+  RESERVED_KEYS,
+  SECTION_HINT_MAX,
+  SECTION_HINTS_MAX,
+  SECTION_KEY_MAX,
+  SECTION_LABEL_MAX,
+} from "./sections";
 
 export const LIST_NAME_MAX = 100;
 export const ITEM_NAME_MAX = 200;
@@ -22,7 +29,8 @@ export type Via = (typeof VIA)[number];
 // `out_of_stock_at` (#131). "url" is the link of the item (#140).
 // "private" is the clock of `lists.private` (#154). "section" is the clock
 // of a section that a person selected or set back to Auto: the classifier
-// does not write it.
+// does not write it. A store section (the `sections` table) has a clock for
+// its label, its hints, and its delete.
 export const LIST_FIELDS = ["name", "deleted", "private"] as const;
 export const ITEM_FIELDS = [
   "listId",
@@ -35,10 +43,13 @@ export const ITEM_FIELDS = [
   "outOfStock",
   "section",
 ] as const;
+export const SECTION_FIELDS = ["label", "hints", "deleted"] as const;
 export type ListField = (typeof LIST_FIELDS)[number];
 export type ItemField = (typeof ITEM_FIELDS)[number];
 export type ListClocks = Partial<Record<ListField, string>>;
 export type ItemClocks = Partial<Record<ItemField, string>>;
+export type SectionField = (typeof SECTION_FIELDS)[number];
+export type SectionClocks = Partial<Record<SectionField, string>>;
 
 const id = z.uuid();
 // The field schemas. The MCP tools (src/server/mcp/tools.ts) use them too.
@@ -47,17 +58,31 @@ export const itemName = z.string().trim().min(1).max(ITEM_NAME_MAX);
 export const quantity = z.int().min(1).max(QUANTITY_MAX);
 /** An empty string removes the notes. */
 export const notes = z.string().trim().max(NOTES_MAX);
-/** An http or https URL (#140). An empty string removes the link. */
 /**
- * The store section of an item: a key of src/copy/sections.ts, or
- * SECTION_NONE. Null is "Auto": the classifier selects it. Any key in the
- * format is valid here: a key that the file no longer has counts as "not
- * sorted", and an old op in an outbox does not fail.
+ * The store section of an item: the key of a section, or SECTION_NONE.
+ * Null is "Auto": the classifier selects it. Any key in the format is valid
+ * here: a key of a deleted section counts as "not sorted", and an old op in
+ * an outbox does not fail.
  */
 export const SECTION_NONE = "none";
 export const SECTION_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-export const section = z.string().max(40).regex(SECTION_KEY).nullable();
+export const section = z
+  .string()
+  .max(SECTION_KEY_MAX)
+  .regex(SECTION_KEY)
+  .nullable();
+/** The key of a store section: not "none" or "auto". */
+export const sectionKeyField = z
+  .string()
+  .max(SECTION_KEY_MAX)
+  .regex(SECTION_KEY)
+  .refine((key) => !RESERVED_KEYS.has(key), { message: "A reserved key" });
+export const sectionLabel = z.string().trim().min(1).max(SECTION_LABEL_MAX);
+export const sectionHints = z
+  .array(z.string().trim().min(1).max(SECTION_HINT_MAX))
+  .max(SECTION_HINTS_MAX);
 
+/** An http or https URL (#140). An empty string removes the link. */
 export const url = z
   .string()
   .trim()
@@ -117,9 +142,33 @@ const ARGS = {
   markInStock: itemArgs,
   // Only the creator of the list can send it (#154).
   setListPrivate: z.strictObject({ listId: id, private: z.boolean() }),
+  // The store sections. They are for all lists and both people. The
+  // client makes the key (newSectionKey in src/shared/sections.ts).
+  addSection: z.strictObject({
+    key: sectionKeyField,
+    label: sectionLabel,
+    hints: sectionHints.default([]),
+  }),
+  updateSection: z.strictObject({
+    key: sectionKeyField,
+    fields: z
+      .strictObject({ label: sectionLabel, hints: sectionHints })
+      .partial()
+      .refine((f) => Object.keys(f).length > 0, {
+        message: "Give at least one field",
+      }),
+  }),
+  // A delete also sets each item of the section back to Auto.
+  deleteSection: z.strictObject({ key: sectionKeyField }),
+  restoreSection: z.strictObject({ key: sectionKeyField }),
 } as const;
 
 export type OpType = keyof typeof ARGS;
+/** The ops on the store sections. They write no activity row. */
+export type SectionOpType =
+  "addSection" | "updateSection" | "deleteSection" | "restoreSection";
+/** The ops that write activity rows: the ops on lists and items. */
+export type ListOpType = Exclude<OpType, SectionOpType>;
 export const OP_TYPES = Object.keys(ARGS) as OpType[];
 
 const envelope = {
@@ -158,6 +207,10 @@ export const opSchemas = {
   markOutOfStock: opSchemaFor("markOutOfStock"),
   markInStock: opSchemaFor("markInStock"),
   setListPrivate: opSchemaFor("setListPrivate"),
+  addSection: opSchemaFor("addSection"),
+  updateSection: opSchemaFor("updateSection"),
+  deleteSection: opSchemaFor("deleteSection"),
+  restoreSection: opSchemaFor("restoreSection"),
 } satisfies { [T in OpType]: ReturnType<typeof opSchemaFor<T>> };
 
 /**

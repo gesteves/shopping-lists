@@ -307,3 +307,28 @@ export function searchLiveItems(
     .all()
     .map((r) => ({ item: toServerItemRecord(r.item), listName: r.listName }));
 }
+
+/**
+ * The number of live items in each section (by key), on the live lists
+ * that the user can see. For list_sections.
+ */
+export function readSectionItemCounts(
+  userId: string,
+  db: Reader = getDb(),
+): Map<string, number> {
+  const rows = db
+    .select({ section: items.section, n: sql<number>`count(*)` })
+    .from(items)
+    .innerJoin(lists, eq(lists.id, items.listId))
+    .where(
+      and(
+        isNull(items.deletedAt),
+        isNull(lists.deletedAt),
+        isNotNull(items.section),
+        visibleTo(userId),
+      ),
+    )
+    .groupBy(items.section)
+    .all();
+  return new Map(rows.map((r) => [r.section!, Number(r.n)]));
+}
