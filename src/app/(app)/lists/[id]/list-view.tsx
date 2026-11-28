@@ -5,7 +5,11 @@ import { usePathname } from "next/navigation";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useList, useLists, useReportPresence } from "@/client/hooks";
 import { splitOlder } from "@/client/queries";
-import { groupBySection, useGroupBySection } from "@/client/sections";
+import {
+  groupBySection,
+  hasSections,
+  useGroupBySection,
+} from "@/client/sections";
 import { useNow } from "@/client/use-now";
 import { showToast } from "@/client/toasts";
 import { copy } from "@/copy";
@@ -63,7 +67,10 @@ export function ListView() {
   const { current: shownItems, older } = splitOlder(view?.items ?? [], now);
   const olderId = useId();
   const groupId = useId();
-  const grouped = useGroupBySection(id) === true;
+  // With no section on any item, the groups are only "Other": no switch
+  // and no groups, also if the setting is on.
+  const sorted = hasSections(view?.items ?? []);
+  const grouped = useGroupBySection(id) === true && sorted;
   // The unchecked items (grouped: in sections, by label), a divider, then
   // the checked items as one list. The divider shows that the checked items
   // are not part of the last section.
@@ -99,7 +106,11 @@ export function ListView() {
       ) : (
         <>
           <ListHeader view={view} />
-          <ListSwitches listId={view.list.id} />
+          <ListSwitches
+            listId={view.list.id}
+            showGroup={sorted}
+            canGroup={remaining > 0}
+          />
           {/* Keep the live region in the DOM, so that a screen reader reads the callout when it shows. */}
           <div aria-live="polite">
             {view.items.length === 0 ? (

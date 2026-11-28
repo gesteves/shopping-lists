@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { serialize } from "@/shared/hlc";
 import { opSchema, type OpType } from "@/shared/ops";
 import type { ItemRecord, ListRecord } from "@/shared/sync";
-import { groupBySection, isValidSection, localSection } from "./sections";
+import {
+  groupBySection,
+  hasSections,
+  isValidSection,
+  localSection,
+} from "./sections";
 import { applyLocal, type LocalState } from "./sync/apply";
 
 const NODE = "5e5e5e5e-0000-4000-8000-000000000000";
@@ -96,6 +101,22 @@ describe("groupBySection", () => {
     delete old.section;
     delete old.sectionAuto;
     expect(groupBySection([old])[0].section).toBeNull();
+  });
+});
+
+describe("hasSections", () => {
+  it("is true only if an item, checked or not, has a section of the file", () => {
+    expect(hasSections([])).toBe(false);
+    expect(
+      hasSections([
+        item({ section: null }),
+        item({ section: "none" }),
+        item({ section: "removed-key" }),
+      ]),
+    ).toBe(false);
+    expect(
+      hasSections([item({ section: "frozen", checked: true, checkedAt: T })]),
+    ).toBe(true);
   });
 });
 

@@ -47,6 +47,16 @@ export function localSection(
   return (picked ?? auto)?.section ?? null;
 }
 
+/**
+ * True if an item (checked or not) has a section of the file. If not, the
+ * groups are only "Other": the list hides "Group by section" and shows no
+ * groups. The checked items count, thus the switch stays while the
+ * shopper checks off the last sorted item.
+ */
+export function hasSections(items: readonly ItemRecord[]): boolean {
+  return items.some((item) => sectionFor(item.section) !== undefined);
+}
+
 export interface SectionGroup {
   /** The section, or null for "Other". */
   section: Section | null;
