@@ -6,7 +6,8 @@ import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { nameSections } from "@/db/schema";
-import { SECTIONS } from "@/copy/sections";
+import { SECTIONS, type Section } from "@/copy/sections";
+import { prompts } from "@/prompts";
 import { SECTION_NONE } from "@/shared/ops";
 import { nameKeyOf } from "@/shared/section-key";
 
@@ -27,13 +28,27 @@ export function isValidSection(value: string | null | undefined): boolean {
 }
 
 /**
- * A hash of the keys and the hints. If the file changes them, the auto
- * sections are made again. A change of a label or a group does not.
+ * A hash of the keys, the hints, and the fixed text of the classifier
+ * prompt. A change of one of them sorts the auto sections again. A change
+ * of a label does not: it is only the text of the app. The model setting
+ * is not in it: a change of model does not sort all the items again.
  */
-export const SECTIONS_VERSION = createHash("sha256")
-  .update(JSON.stringify(SECTIONS.map((s) => [s.key, s.hints ?? []])))
-  .digest("base64url")
-  .slice(0, 12);
+export function sectionsVersion(
+  sections: readonly Section[],
+  template: string,
+): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([sections.map((s) => [s.key, s.hints ?? []]), template]),
+    )
+    .digest("base64url")
+    .slice(0, 12);
+}
+
+export const SECTIONS_VERSION = sectionsVersion(
+  SECTIONS,
+  prompts.sectionClassifier.template,
+);
 
 function memoRow(tx: Tx, key: string) {
   return tx
