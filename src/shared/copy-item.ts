@@ -21,7 +21,10 @@ export type CopyPlan =
  * on the server.
  */
 export function copyPlan(
-  item: Pick<ItemRecord, "name" | "quantity" | "notes" | "url">,
+  item: Pick<
+    ItemRecord,
+    "name" | "quantity" | "notes" | "url" | "section" | "sectionAuto"
+  >,
   toListId: string,
   targetItems: readonly ItemRecord[],
   newId: string = crypto.randomUUID(),
@@ -51,6 +54,10 @@ export function copyPlan(
             notes: item.notes,
             // A row from an older server has no url.
             url: item.url ?? "",
+            // A section that a person selected goes with the copy. An auto
+            // section comes from the name on the server.
+            ...(item.sectionAuto === false &&
+              item.section != null && { section: item.section }),
           },
         },
       ],

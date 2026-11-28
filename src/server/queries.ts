@@ -77,6 +77,8 @@ export function toItemRecord(row: ItemRow): ItemRecord {
     checked: row.checked,
     checkedAt: ms(row.checkedAt),
     outOfStockAt: ms(row.outOfStockAt),
+    section: row.section,
+    sectionAuto: row.sectionAuto,
     createdBy: row.createdBy,
     createdAt: row.createdAt.getTime(),
     updatedBy: row.updatedBy,

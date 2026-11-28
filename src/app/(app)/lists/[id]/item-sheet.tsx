@@ -3,19 +3,21 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { itemHistory } from "@/client/format";
 import { useUsers } from "@/client/hooks";
+import { isValidSection, sectionFor } from "@/client/sections";
 import { mutate } from "@/client/sync";
 import { useMedia } from "@/client/use-media";
 import { copy } from "@/copy";
-import { ITEM_NAME_MAX, NOTES_MAX } from "@/shared/ops";
+import { ITEM_NAME_MAX, NOTES_MAX, SECTION_NONE } from "@/shared/ops";
 import type { ItemRecord } from "@/shared/sync";
 import { normalizeUrl } from "@/shared/url";
 import { Stepper } from "../../_components/stepper";
 import { UrlField, type UrlFieldHandle } from "../../_components/url-field";
 import { useWaEvents } from "../../_components/wa";
+import { AUTO, SectionSelect, sectionArg } from "./section-select";
 
 /**
- * Edit an item: name, quantity, URL (#140), and notes, with who added and
- * changed it.
+ * Edit an item: name, quantity, store section, URL (#140), and notes, with
+ * who added and changed it.
  * Move and Delete are in the menu of the row (#131), not here.
  * A bottom drawer on a phone, a dialog on a large screen. Neither focuses
  * the name field when it opens, so a phone does not open the keyboard.
@@ -76,6 +78,23 @@ export function ItemSheet({
   );
 }
 
+/** The select value of an item: its selected section, or Auto. */
+function selectValue(item: ItemRecord): string {
+  return item.sectionAuto === false && isValidSection(item.section)
+    ? item.section!
+    : AUTO;
+}
+
+/** The text of the Auto option: the section that Claude selected. */
+function autoLabel(item: ItemRecord): string {
+  if (item.sectionAuto === false) return copy.sections.auto;
+  if (item.section === SECTION_NONE) return copy.sections.autoNone;
+  const section = sectionFor(item.section);
+  return section
+    ? copy.sections.autoWith(section.label)
+    : copy.sections.autoPending;
+}
+
 function Field({ children }: { children: ReactNode }) {
   return <div className="flex flex-col gap-1">{children}</div>;
 }
@@ -90,6 +109,7 @@ function SheetForm({ item, onDone }: { item: ItemRecord; onDone: () => void }) {
   const [notes, setNotes] = useState(item.notes);
   // A row from an older server has no url.
   const [url, setUrl] = useState(item.url ?? "");
+  const [section, setSection] = useState(selectValue(item));
   const urlField = useRef<UrlFieldHandle>(null);
 
   async function save(event: FormEvent) {
@@ -104,11 +124,13 @@ function SheetForm({ item, onDone }: { item: ItemRecord; onDone: () => void }) {
       quantity?: number;
       notes?: string;
       url?: string;
+      section?: string | null;
     } = {};
     if (name.trim() && name.trim() !== initial.name) fields.name = name.trim();
     if (quantity !== initial.quantity) fields.quantity = quantity;
     if (link !== (initial.url ?? "")) fields.url = link;
     if (notes.trim() !== initial.notes.trim()) fields.notes = notes.trim();
+    if (section !== selectValue(initial)) fields.section = sectionArg(section);
     if (Object.keys(fields).length > 0) {
       await mutate({ type: "updateItem", args: { itemId: item.id, fields } });
     }
@@ -130,12 +152,19 @@ function SheetForm({ item, onDone }: { item: ItemRecord; onDone: () => void }) {
           maxlength={ITEM_NAME_MAX}
         ></wa-input>
       </Field>
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-end gap-3">
         <Stepper
           value={quantity}
           onChange={setQuantity}
           label={copy.itemSheet.quantity}
         />
+        <div className="min-w-0 flex-1">
+          <SectionSelect
+            value={section}
+            onChange={setSection}
+            autoLabel={autoLabel(item)}
+          />
+        </div>
       </div>
       <Field>
         <UrlField

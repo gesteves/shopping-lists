@@ -9,6 +9,8 @@ export interface BusEvents {
   poke: [{ seq: number }];
   /** All present devices, after a change (#12). */
   presence: [PresenceSnapshot];
+  /** Items with no section after a commit. The classifier sorts them. */
+  unsorted: [{ itemIds: string[] }];
 }
 
 // Next.js can load this module more than one time (one copy for each route

@@ -81,7 +81,10 @@ test("the menu edits an item, and the sheet has no Move or Delete", async ({
   await itemAction(page, "Milk", copy.item.edit);
   const sheet = dialog(page, copy.itemSheet.title);
   await expect(sheet.getByLabel(copy.itemSheet.name)).toBeVisible();
-  await expect(sheet.getByRole("combobox")).toHaveCount(0);
+  // No list picker: Move is in the menu. The section select is there.
+  await expect(
+    sheet.getByRole("combobox", { name: copy.item.targets }),
+  ).toHaveCount(0);
   await expect(
     sheet.getByRole("button", { name: copy.common.delete }),
   ).toHaveCount(0);

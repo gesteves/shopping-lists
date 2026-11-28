@@ -1,12 +1,12 @@
-// One log line for each Claude request (the push text and the list
-// summary): how long it took, and what came back. It has no user text: no
+// One log line for each Claude request (the push text, the list summary,
+// and the sections): how long it took, and what came back. It has no user text: no
 // list names and no item names.
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { log } from "./log";
 
 /** What the request is for. */
-export type ClaudeFor = "push-text" | "list-summary";
+export type ClaudeFor = "push-text" | "list-summary" | "sections";
 
 /**
  * Log a request that gave a response. `ms` includes the retry of the SDK

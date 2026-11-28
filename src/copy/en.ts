@@ -6,6 +6,7 @@
 // Keep this file free of imports from the app: the server, the client,
 // the service worker, and the e2e tests all import it.
 import { pluralFor } from "./plural";
+import { SORTED_SECTIONS } from "./sections";
 
 const plural = pluralFor("en");
 
@@ -199,14 +200,13 @@ export const en = {
     empty: "Nothing on this list yet. Add the first item below.",
     allChecked: "Everything is checked off.",
     items: "Items",
+    /** The checked items, below the divider. Screen reader text. */
+    checkedItems: "Checked items",
     /** The checked items that the server deletes soon (#112). */
     olderItems: "Older items",
     actions: "List actions",
-    notifications: "Notifications",
     notificationsFailed:
       "Notifications for this list didn’t change. Try again.",
-    mutedEverywhere:
-      "You won’t get notifications about this list on any of your devices.",
     checkAll: "Check all",
     uncheckAll: "Uncheck all",
     deleteChecked: "Delete checked items",
@@ -271,7 +271,7 @@ export const en = {
     suggestions: "Suggestions",
     name: "Item name",
     placeholder: "Add item",
-    details: "Quantity, URL, and notes",
+    details: "Quantity, section, URL, and notes",
     add: "Add",
     quantity: "Quantity",
     url: "URL",
@@ -317,6 +317,24 @@ export const en = {
     notes: "Notes",
     /** The item went from the list (a delete or a move on another device). */
     gone: (name: string) => `${q(name)} isn’t on this list anymore.`,
+  },
+
+  /** Store sections. The sections themselves are in sections.ts. */
+  sections: {
+    /** By label: the order of the dropdown and the grouped view. */
+    all: SORTED_SECTIONS,
+    /** The label of the dropdown in the add bar and the item sheet. */
+    label: "Section",
+    auto: "Auto",
+    /** The section that Claude selected, in the item sheet. */
+    autoWith: (section: string) => `Auto (${section})`,
+    autoNone: "Auto (no section)",
+    autoPending: "Auto (sorting…)",
+    none: "No section",
+    /** The last group of the grouped view. */
+    other: "Other",
+    /** The switch on the list page, for this list on this device. */
+    group: "Group by section",
   },
 
   presence: {

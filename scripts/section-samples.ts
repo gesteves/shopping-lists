@@ -1,0 +1,438 @@
+// Sample item names for `npm run try:sections`, each with the expected
+// section (or more than one if two are correct). Add the names that the app
+// sorts wrong, then tune src/copy/sections.ts or the prompt.
+//
+// BASIC: clear names. REAL: names as people type them (from real lists,
+// without personal data): typos, brands only, notes and quantities in the
+// name, and vague names. NOTES: names whose notes tell the section.
+
+export interface Sample {
+  name: string;
+  /** The notes of the item, if any. */
+  notes?: string;
+  list: string;
+  expected: string | readonly string[];
+}
+
+const WF = "Whole Foods";
+const TJ = "Trader Joe’s";
+const HD = "Home Depot";
+
+const SMITHS = "Smith’s";
+
+export const BASIC: readonly Sample[] = [
+  // Easy grocery names.
+  { name: "Bananas", list: WF, expected: "produce" },
+  { name: "Baby spinach", list: WF, expected: "produce" },
+  { name: "Avocados", list: TJ, expected: "produce" },
+  { name: "Cilantro", list: WF, expected: "produce" },
+  { name: "Firm tofu", list: WF, expected: "produce" },
+  { name: "Chicken thighs", list: WF, expected: "meat-seafood" },
+  { name: "Salmon fillet", list: WF, expected: "meat-seafood" },
+  { name: "Ground beef", list: TJ, expected: "meat-seafood" },
+  { name: "Bacon", list: WF, expected: "meat-seafood" },
+  { name: "Sourdough loaf", list: WF, expected: "bakery" },
+  { name: "Croissants", list: TJ, expected: "bakery" },
+  { name: "Rotisserie chicken", list: WF, expected: "deli" },
+  { name: "Hummus", list: TJ, expected: ["deli", "snacks"] },
+  { name: "California roll", list: WF, expected: "deli" },
+  { name: "Milk", list: WF, expected: "dairy-eggs" },
+  { name: "Eggs", list: TJ, expected: "dairy-eggs" },
+  { name: "Greek yogurt", list: WF, expected: "dairy-eggs" },
+  { name: "Oat milk", list: WF, expected: "dairy-eggs" },
+  { name: "Parmesan", list: WF, expected: "dairy-eggs" },
+  { name: "Butter", list: TJ, expected: "dairy-eggs" },
+  { name: "Ice cream", list: WF, expected: "frozen" },
+  { name: "Frozen peas", list: WF, expected: "frozen" },
+  { name: "Frozen pizza", list: TJ, expected: "frozen" },
+  { name: "Tortilla chips", list: WF, expected: "snacks" },
+  { name: "Dark chocolate", list: WF, expected: "snacks" },
+  { name: "Trail mix", list: TJ, expected: "snacks" },
+  { name: "Canned tuna", list: WF, expected: "canned-packaged" },
+  { name: "Coconut milk", list: WF, expected: "canned-packaged" },
+  { name: "Flour", list: WF, expected: "baking" },
+  { name: "Olive oil", list: WF, expected: "baking" },
+  { name: "Cheerios", list: WF, expected: "cereal" },
+  { name: "Chicken broth", list: WF, expected: "soups-broths" },
+  { name: "Basmati rice", list: WF, expected: "grains-rice" },
+  { name: "Quinoa", list: TJ, expected: "grains-rice" },
+  { name: "Spaghetti", list: WF, expected: "pasta" },
+  { name: "Marinara sauce", list: WF, expected: "sauces" },
+  { name: "Cumin", list: WF, expected: "spices" },
+  { name: "Peanut butter", list: WF, expected: "nut-butters" },
+  { name: "Strawberry jam", list: WF, expected: "jams-spreads" },
+  { name: "Maple syrup", list: WF, expected: "jams-spreads" },
+  { name: "Dijon mustard", list: WF, expected: "condiments" },
+  { name: "Kalamata olives", list: WF, expected: "pickles" },
+  { name: "Black beans", list: WF, expected: "beans" },
+  { name: "Sparkling water", list: WF, expected: "beverages" },
+  { name: "Coffee beans", list: WF, expected: "coffee-tea" },
+  { name: "Pinot noir", list: WF, expected: "alcohol" },
+  { name: "IPA six-pack", list: TJ, expected: "alcohol" },
+  { name: "Paper towels", list: WF, expected: "household" },
+  { name: "Dish soap", list: WF, expected: "household" },
+  { name: "Cat food", list: WF, expected: "household" },
+  { name: "Vitamin D", list: WF, expected: "vitamins" },
+  { name: "Toothpaste", list: WF, expected: "personal-care" },
+  { name: "Shampoo", list: TJ, expected: "personal-care" },
+  // Hard cases: the form of the item decides.
+  { name: "Raw almonds", list: WF, expected: ["produce", "snacks"] },
+  { name: "Frozen blueberries", list: WF, expected: "frozen" },
+  { name: "Fresh basil", list: WF, expected: "produce" },
+  { name: "Sliced turkey", list: WF, expected: ["meat-seafood", "deli"] },
+  { name: "Tide pods", list: WF, expected: "household" },
+  { name: "LaCroix", list: TJ, expected: "beverages" },
+  // Not groceries.
+  { name: "Nails", list: HD, expected: "none" },
+  { name: "Lightbulbs", list: HD, expected: ["none", "household"] },
+  { name: "Wood screws", list: HD, expected: "none" },
+  { name: "HDMI cable", list: "Target", expected: "none" },
+  { name: "Drill bits", list: HD, expected: "none" },
+];
+
+// Things that a grocery store sells next to household goods (tape,
+// batteries) can be Household or none.
+const MEDICINE = "pharmacy";
+const SUNDRIES = ["household", "none"] as const;
+const DELI_OR_MEAT = ["deli", "meat-seafood"] as const;
+const DELI_OR_DAIRY = ["deli", "dairy-eggs"] as const;
+// The owner's choice: meat substitutes are in Frozen Foods.
+const FAKE_MEAT = "frozen";
+const BARS = ["snacks", "vitamins"] as const;
+const SAUCE = ["sauces", "condiments"] as const;
+
+export const REAL: readonly Sample[] = [
+  // Typos and odd text.
+  { name: "Simply Lem onade", list: WF, expected: "beverages" },
+  { name: "Newmanos", list: WF, expected: ["snacks", "bakery"] },
+  { name: "Cool hwip", list: SMITHS, expected: "frozen" },
+  {
+    name: "Greek yogurt popsiclespopsyt",
+    list: WF,
+    expected: ["frozen", "dairy-eggs"],
+  },
+  {
+    name: "Milk bar cookies BBB hug OK.av chinch dd cmcxm",
+    list: WF,
+    expected: ["snacks", "bakery", "none"],
+  },
+  {
+    name: "Hot kraft singles in your area",
+    list: SMITHS,
+    expected: ["dairy-eggs", "deli"],
+  },
+  { name: "Grandma oil (vegetable and avocado)", list: WF, expected: "baking" },
+  {
+    name: "Gluten free flat bread whoozit",
+    list: WF,
+    expected: ["bakery", "frozen"],
+  },
+  // Notes and quantities in the name.
+  { name: "Bananas (4-5)", list: WF, expected: "produce" },
+  { name: "Milk (2 gallons)", list: WF, expected: "dairy-eggs" },
+  {
+    name: "Parmesan  (4 tubs, shredded)",
+    list: WF,
+    expected: "dairy-eggs",
+  },
+  { name: "Coffee (2 bags, ground)", list: WF, expected: "coffee-tea" },
+  {
+    name: "Pink Lady or Granny Smith apples (I like pink lady more)",
+    list: WF,
+    expected: "produce",
+  },
+  {
+    name: "Unsalted butter—all of the butter—lots",
+    list: WF,
+    expected: "dairy-eggs",
+  },
+  { name: "Salt—no added iodine, not sea salt", list: WF, expected: "spices" },
+  {
+    name: "Black beans (least sodium/calories and pre-seasoned)",
+    list: WF,
+    expected: "beans",
+  },
+  { name: "Thick-cut bacon (2-3 slices)", list: WF, expected: "meat-seafood" },
+  { name: "2.5 lbs stew meat", list: WF, expected: "meat-seafood" },
+  { name: "1/2 lb white American", list: WF, expected: DELI_OR_DAIRY },
+  {
+    name: "Fat free milk (small, 1 L or 1 qt)",
+    list: WF,
+    expected: "dairy-eggs",
+  },
+  {
+    name: "Pistachios in single serving packets (salted and variety pack)",
+    list: WF,
+    expected: "snacks",
+  },
+  // Brands only.
+  { name: "Spindrift", list: WF, expected: "beverages" },
+  { name: "Just Ice Teas", list: WF, expected: "beverages" },
+  { name: "Dr Bronners", list: WF, expected: ["personal-care", "household"] },
+  { name: "Unreal candy bars", list: WF, expected: "snacks" },
+  { name: "Nugo chocolate pretzel bars", list: WF, expected: BARS },
+  { name: "Made Good bars (birthday cake)", list: WF, expected: "snacks" },
+  { name: "Tate’s cookies (2 bags)", list: WF, expected: ["snacks", "bakery"] },
+  { name: "Bear naked granola (2-3 bags)", list: WF, expected: "cereal" },
+  { name: "Kashi maple waffle bites cereal", list: WF, expected: "cereal" },
+  { name: "Honey Nut Cheerios", list: SMITHS, expected: "cereal" },
+  {
+    name: "Mush (peanut butter chocolate chip)",
+    list: WF,
+    expected: ["dairy-eggs", "cereal", "deli"],
+  },
+  {
+    name: "Hilary’s spicy veggie breakfast sausage",
+    list: WF,
+    expected: "frozen",
+  },
+  { name: "Dr. Pragers Perfect Burgers", list: WF, expected: "frozen" },
+  { name: "Impossible burgers", list: WF, expected: FAKE_MEAT },
+  { name: "Tysons frozen chicken", list: SMITHS, expected: "frozen" },
+  {
+    name: "Natural Delights pitted Medjool dates",
+    list: WF,
+    expected: ["produce", "snacks"],
+  },
+  { name: "St. Dalfour orange jam", list: WF, expected: "jams-spreads" },
+  { name: "Duke’s mayo", list: SMITHS, expected: "condiments" },
+  {
+    name: "Cholula (or some other yummy hot sauce)",
+    list: WF,
+    expected: SAUCE,
+  },
+  { name: "Skinny pop", list: SMITHS, expected: "snacks" },
+  { name: "Goldfish crackers", list: SMITHS, expected: "snacks" },
+  { name: "Pop tarts", list: SMITHS, expected: ["cereal", "snacks"] },
+  { name: "Jeni’s ice cream", list: WF, expected: "frozen" },
+  {
+    name: "Kind protein max bars (chocolate, 4 boxes)",
+    list: SMITHS,
+    expected: BARS,
+  },
+  { name: "Quantum energy bars", list: WF, expected: BARS },
+  // Names that need the right form or context.
+  { name: "Drumsticks", list: SMITHS, expected: ["meat-seafood", "frozen"] },
+  { name: "Hot hot hot bar", list: WF, expected: "deli" },
+  { name: "Premade meals", list: WF, expected: "deli" },
+  { name: "Premade brussel sprouts", list: WF, expected: "deli" },
+  { name: "Sandwich stuff", list: WF, expected: DELI_OR_MEAT },
+  { name: "Rotisserie chicken", list: SMITHS, expected: "deli" },
+  { name: "Deli ham", list: WF, expected: DELI_OR_MEAT },
+  { name: "Black Forest ham", list: WF, expected: DELI_OR_MEAT },
+  { name: "Prosciutto", list: WF, expected: DELI_OR_MEAT },
+  { name: "Canadian bacon", list: WF, expected: "meat-seafood" },
+  { name: "Halloumi cheese", list: WF, expected: "dairy-eggs" },
+  { name: "Cotija cheese", list: WF, expected: "dairy-eggs" },
+  { name: "Burrata", list: WF, expected: "dairy-eggs" },
+  { name: "Egg whites", list: WF, expected: "dairy-eggs" },
+  { name: "Soy or other non-dairy milk", list: WF, expected: "dairy-eggs" },
+  { name: "Mochi", list: WF, expected: "frozen" },
+  { name: "Sorbet", list: WF, expected: "frozen" },
+  { name: "Ice cream sammiches", list: WF, expected: "frozen" },
+  { name: "Chocolate covered frozen fruit", list: WF, expected: "frozen" },
+  { name: "Tots/fries", list: SMITHS, expected: "frozen" },
+  { name: "Frozen pierogies", list: SMITHS, expected: "frozen" },
+  { name: "Frozen Indian wraps", list: SMITHS, expected: "frozen" },
+  { name: "Indian food pouches", list: WF, expected: "canned-packaged" },
+  {
+    name: "Vegan meat substitute for McMuffins",
+    list: WF,
+    expected: FAKE_MEAT,
+  },
+  { name: "Fake chicken tenders", list: WF, expected: FAKE_MEAT },
+  { name: "Salad kits", list: WF, expected: "produce" },
+  { name: "Cole slaw mix", list: WF, expected: "produce" },
+  { name: "Cubed sweet potato", list: WF, expected: "produce" },
+  { name: "Diced watermelon", list: WF, expected: ["produce", "deli"] },
+  { name: "Fruit bowl", list: WF, expected: ["produce", "deli"] },
+  { name: "Herbs", list: WF, expected: ["produce", "spices"] },
+  { name: "Thai Basil", list: WF, expected: "produce" },
+  { name: "Alfalfa sprouts", list: WF, expected: "produce" },
+  { name: "Chia seeds", list: WF, expected: ["produce", "baking", "vitamins"] },
+  { name: "Craisins", list: WF, expected: ["snacks", "produce"] },
+  { name: "Prunes", list: SMITHS, expected: ["snacks", "produce"] },
+  { name: "Rice cakes (apple cinnamon)", list: WF, expected: "snacks" },
+  { name: "Saltines", list: SMITHS, expected: "snacks" },
+  { name: "Water crackers", list: WF, expected: "snacks" },
+  { name: "Graham crackers", list: WF, expected: ["snacks", "baking"] },
+  {
+    name: "Wonton strips",
+    list: WF,
+    expected: ["produce", "snacks", "canned-packaged"],
+  },
+  {
+    name: "Croutons",
+    list: WF,
+    expected: ["produce", "bakery", "snacks", "canned-packaged"],
+  },
+  { name: "Shortening", list: WF, expected: "baking" },
+  { name: "Stevia in the raw", list: SMITHS, expected: "baking" },
+  { name: "Oil spray", list: WF, expected: "baking" },
+  { name: "Strawberry jello", list: SMITHS, expected: ["baking", "snacks"] },
+  { name: "Bao bao mix", list: WF, expected: ["baking", "frozen"] },
+  { name: "Thick oats", list: WF, expected: "cereal" },
+  { name: "Instant oatmeal", list: SMITHS, expected: "cereal" },
+  { name: "Microwave rice", list: SMITHS, expected: "grains-rice" },
+  { name: "Cous cous", list: WF, expected: ["grains-rice", "pasta"] },
+  { name: "Orzo", list: WF, expected: "pasta" },
+  { name: "Rice noodles", list: WF, expected: "pasta" },
+  { name: "Pho broth", list: WF, expected: "soups-broths" },
+  { name: "Tomato paste", list: WF, expected: ["canned-packaged", "sauces"] },
+  {
+    name: "2 cans crushed tomatoes (14 oz)",
+    list: SMITHS,
+    expected: ["canned-packaged", "sauces"],
+  },
+  { name: "Canned mandarin oranges", list: WF, expected: "canned-packaged" },
+  { name: "Pizza sauce", list: WF, expected: "sauces" },
+  { name: "Hoisin sauce", list: WF, expected: SAUCE },
+  { name: "Coconut aminos", list: WF, expected: SAUCE },
+  { name: "Worcestershire sauce", list: WF, expected: SAUCE },
+  { name: "Tahini", list: WF, expected: ["nut-butters", "condiments"] },
+  {
+    name: "Salsa verde",
+    list: SMITHS,
+    expected: ["snacks", "sauces", "condiments"],
+  },
+  { name: "Red wine vinegar", list: WF, expected: ["baking", "condiments"] },
+  { name: "Chug chug pickles", list: WF, expected: "pickles" },
+  {
+    name: "Sun dried tomatoes",
+    list: WF,
+    expected: ["pickles", "canned-packaged", "produce"],
+  },
+  { name: "Honey bear", list: WF, expected: "jams-spreads" },
+  { name: "Sparkling cider", list: WF, expected: ["beverages", "alcohol"] },
+  { name: "Tonic", list: WF, expected: "beverages" },
+  { name: "Red Gatorade or liquid iv", list: SMITHS, expected: "beverages" },
+  { name: "Sleepytime tea", list: WF, expected: "coffee-tea" },
+  { name: "Cran grape juice", list: SMITHS, expected: "beverages" },
+  { name: "Beer (radler)", list: WF, expected: "alcohol" },
+  { name: "Madeira wine", list: WF, expected: "alcohol" },
+  {
+    name: "Something yummy for dessert",
+    list: WF,
+    expected: ["bakery", "frozen", "none"],
+  },
+  { name: "Pie (apple or pumpkin)", list: WF, expected: "bakery" },
+  { name: "Brioche sweet rolls/dinner buns", list: WF, expected: "bakery" },
+  {
+    name: "Tortillas (corn)",
+    list: WF,
+    expected: ["bakery", "deli", "dairy-eggs"],
+  },
+  // Household and personal care.
+  { name: "Unscented small trash bags", list: WF, expected: "household" },
+  { name: "Swiffer pads", list: SMITHS, expected: "household" },
+  { name: "Oxyclean", list: SMITHS, expected: "household" },
+  { name: "Comet", list: SMITHS, expected: "household" },
+  { name: "Clorox spray", list: SMITHS, expected: "household" },
+  { name: "Lysol wipes", list: SMITHS, expected: "household" },
+  { name: "Wet cat food", list: WF, expected: "household" },
+  {
+    name: "Antibacterial soap",
+    list: WF,
+    expected: ["personal-care", "household"],
+  },
+  { name: "Qtips", list: SMITHS, expected: "personal-care" },
+  { name: "Listerine", list: SMITHS, expected: "personal-care" },
+  {
+    name: "Medicated chapstick",
+    list: SMITHS,
+    expected: ["personal-care", "pharmacy"],
+  },
+  { name: "Sunscreen", list: SMITHS, expected: "personal-care" },
+  { name: "Mucinex", list: SMITHS, expected: MEDICINE },
+  { name: "Excedrin", list: SMITHS, expected: MEDICINE },
+  { name: "Flonase", list: SMITHS, expected: MEDICINE },
+  { name: "Alkaseltzer", list: SMITHS, expected: MEDICINE },
+  { name: "Xyzal", list: SMITHS, expected: MEDICINE },
+  { name: "Afrin nasal spray", list: SMITHS, expected: MEDICINE },
+  { name: "Sudafed from pharmacy counter", list: SMITHS, expected: MEDICINE },
+  { name: "Zzzquil", list: SMITHS, expected: MEDICINE },
+  { name: "Band-aids", list: SMITHS, expected: MEDICINE },
+  { name: "Prescription pickup", list: SMITHS, expected: MEDICINE },
+  { name: "Ibuprofen", list: SMITHS, expected: MEDICINE },
+  { name: "Beyond burgers", list: WF, expected: FAKE_MEAT },
+  { name: "Beyond sausage", list: WF, expected: FAKE_MEAT },
+  { name: "Zinc lozenges", list: WF, expected: ["pharmacy", "vitamins"] },
+  { name: "Probiotics", list: WF, expected: "vitamins" },
+  { name: "Calcium", list: WF, expected: "vitamins" },
+  { name: "Scotch tape", list: SMITHS, expected: SUNDRIES },
+  { name: "AA batteries", list: SMITHS, expected: SUNDRIES },
+  { name: "Tupperware", list: WF, expected: SUNDRIES },
+  { name: "Dough mat", list: WF, expected: SUNDRIES },
+];
+
+export const NOTES: readonly Sample[] = [
+  {
+    name: "Cheese",
+    notes: "from the deli counter",
+    list: WF,
+    expected: "deli",
+  },
+  {
+    name: "Cheese",
+    notes: "shredded, 2 bags",
+    list: WF,
+    expected: "dairy-eggs",
+  },
+  {
+    name: "Ham",
+    notes: "sliced at the deli, 1/2 lb",
+    list: WF,
+    expected: "deli",
+  },
+  { name: "Peas", notes: "frozen", list: WF, expected: "frozen" },
+  {
+    name: "Spinach",
+    notes: "the frozen kind",
+    list: SMITHS,
+    expected: "frozen",
+  },
+  {
+    name: "Bread",
+    notes: "gluten free, in the freezer",
+    list: WF,
+    expected: "frozen",
+  },
+  { name: "Chicken", notes: "rotisserie", list: WF, expected: "deli" },
+  {
+    name: "Tea",
+    notes: "bottled, unsweetened",
+    list: WF,
+    expected: "beverages",
+  },
+  { name: "Coffee", notes: "cold brew cans", list: WF, expected: "beverages" },
+  {
+    name: "Coffee",
+    notes: "whole bean, medium roast",
+    list: WF,
+    expected: "coffee-tea",
+  },
+  {
+    name: "Mango",
+    notes: "dried, no sugar added",
+    list: TJ,
+    expected: ["snacks", "produce"],
+  },
+  {
+    name: "Salsa",
+    notes: "the fresh one from the deli",
+    list: WF,
+    expected: "deli",
+  },
+  { name: "Burgers", notes: "Impossible", list: WF, expected: "frozen" },
+  { name: "Soup", notes: "from the hot bar", list: WF, expected: "deli" },
+  { name: "Milk", notes: "oat, Oatly", list: WF, expected: "dairy-eggs" },
+  { name: "Eggs", notes: "large, cage free", list: WF, expected: "dairy-eggs" },
+];
+
+export const SAMPLES: readonly (Sample & {
+  set: "basic" | "real" | "notes";
+})[] = [
+  ...BASIC.map((s) => ({ ...s, set: "basic" as const })),
+  ...REAL.map((s) => ({ ...s, set: "real" as const })),
+  ...NOTES.map((s) => ({ ...s, set: "notes" as const })),
+];
