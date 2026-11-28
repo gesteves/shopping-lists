@@ -105,10 +105,6 @@ test("a private list shows only to its creator", async ({ browser }) => {
     // A rare name, so the autocomplete test below finds only this one.
     const secret = `Telescope${randomUUID().slice(0, 4)}`;
     await add(emily, secret);
-    // A private list sends no push: no Notifications switch.
-    await expect(
-      emily.getByRole("switch", { name: copy.list.notifications }),
-    ).toHaveCount(0);
     await synced(emily);
 
     // Haley's device never gets it.

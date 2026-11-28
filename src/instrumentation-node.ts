@@ -39,6 +39,14 @@ export async function registerNode() {
   const { startSummaryWorker } = await import("@/server/summary/worker");
   const summarizeList = createListSummarizer();
   if (summarizeList) startSummaryWorker({ summarize: summarizeList });
+  // Claude sorts each new item into a store section, at once. There is no
+  // worker without ANTHROPIC_API_KEY: items stay in "Other".
+  const { configFromEnv, createClassifier } =
+    await import("@/server/sections/classify");
+  const { startSectionWorker } = await import("@/server/sections/worker");
+  const sectionConfig = configFromEnv();
+  const classify = createClassifier({ config: sectionConfig });
+  if (classify) startSectionWorker({ classify, config: sectionConfig });
   // Delete old tombstones each day (#20).
   const { startPurger } = await import("@/server/purge");
   startPurger();
@@ -46,6 +54,7 @@ export async function registerNode() {
   log.info("boot", "workers", {
     notify: "on",
     summary: summarizeList ? "on" : "off",
+    sections: classify ? "on" : "off",
     push: getVapidConfig() ? "on" : "off",
     purge: "on",
   });

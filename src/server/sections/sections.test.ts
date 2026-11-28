@@ -1,0 +1,503 @@
+import { eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { SECTIONS, SORTED_SECTIONS } from "@/copy/sections";
+import type { Db } from "@/db/client";
+import { activity, items, nameSections } from "@/db/schema";
+import { HlcClock, serialize } from "@/shared/hlc";
+import { opSchema, type Op, type OpType } from "@/shared/ops";
+import { SAM, createTestDb } from "@/test/db";
+import { claudeMessage, fakeClaude } from "@/test/fake-claude";
+import { bus } from "../bus";
+import { applyOps, setAutoSections } from "../ops";
+import { SECTIONS_VERSION, isValidSection } from "./catalog";
+import {
+  MODELS,
+  classifyInput,
+  configFromEnv,
+  createClassifier,
+  requestParams,
+  type Classifier,
+} from "./classify";
+import { SectionWorker } from "./worker";
+
+const PHONE = "1a1a1a1a-0000-4000-8000-000000000000";
+const LIST = "11111111-1111-4111-8111-111111111111";
+const LIST_2 = "22222222-2222-4222-8222-222222222222";
+const ITEM = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const ITEM_2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const ITEM_3 = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const NOW = 1_764_000_000_000;
+
+let db: Db;
+let clock: HlcClock;
+let opCount = 0;
+let wall = NOW - 100_000;
+let unsorted: string[][];
+const onUnsorted = ({ itemIds }: { itemIds: string[] }) =>
+  unsorted.push(itemIds);
+
+beforeEach(() => {
+  db = createTestDb();
+  clock = new HlcClock("server", undefined, () => NOW);
+  unsorted = [];
+  bus.on("unsorted", onUnsorted);
+});
+
+afterEach(() => {
+  bus.off("unsorted", onUnsorted);
+  db.$client.close();
+});
+
+function op<T extends OpType>(type: T, args: Record<string, unknown>): Op {
+  opCount++;
+  wall += 1000;
+  return opSchema.parse({
+    opId: `00000000-0000-4000-8000-${String(opCount).padStart(12, "0")}`,
+    clientId: PHONE,
+    hlc: serialize({ wall, counter: 0, node: PHONE }),
+    type,
+    args,
+  });
+}
+
+function apply(...ops: Op[]) {
+  return applyOps(SAM, "app", ops, { db, clock, now: () => NOW });
+}
+
+function item(id = ITEM) {
+  return db.select().from(items).where(eq(items.id, id)).get()!;
+}
+
+function activityCount() {
+  return db.select().from(activity).all().length;
+}
+
+function seedList(listId = LIST, name = "Whole Foods") {
+  apply(op("createList", { listId, name }));
+}
+
+describe("the sections file", () => {
+  it("has unique kebab-case keys and labels, and no reserved key", () => {
+    const keys = SECTIONS.map((s) => s.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const s of SECTIONS) {
+      expect(s.key).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+      expect(s.key.length).toBeLessThanOrEqual(40);
+      expect(s.label.trim()).not.toBe("");
+    }
+    expect(keys).not.toContain("none");
+    expect(keys).not.toContain("auto");
+  });
+
+  it("sorts the sections by label", () => {
+    const labels = SORTED_SECTIONS.map((s) => s.label);
+    expect(labels).toEqual(
+      [...labels].sort((a, b) => a.localeCompare(b, "en")),
+    );
+    expect(SORTED_SECTIONS).toHaveLength(SECTIONS.length);
+  });
+});
+
+describe("applyOps with sections", () => {
+  it("keeps a section that a person selects, and remembers it for the name", () => {
+    seedList();
+    apply(
+      op("addItem", {
+        itemId: ITEM,
+        listId: LIST,
+        name: "Milk",
+        section: "dairy-eggs",
+      }),
+    );
+    expect(item()).toMatchObject({ section: "dairy-eggs", sectionAuto: false });
+    expect(unsorted).toEqual([]);
+    seedList(LIST_2, "Target");
+    apply(op("addItem", { itemId: ITEM_2, listId: LIST_2, name: " milk " }));
+    expect(item(ITEM_2)).toMatchObject({
+      section: "dairy-eggs",
+      sectionAuto: true,
+    });
+  });
+
+  it("sends an item with no known section to the classifier", () => {
+    seedList();
+    apply(op("addItem", { itemId: ITEM, listId: LIST, name: "Milk" }));
+    expect(item()).toMatchObject({ section: null, sectionAuto: true });
+    expect(unsorted).toEqual([[ITEM]]);
+  });
+
+  it("treats a key that is not in the file as Auto", () => {
+    seedList();
+    apply(
+      op("addItem", {
+        itemId: ITEM,
+        listId: LIST,
+        name: "Milk",
+        section: "old-key",
+      }),
+    );
+    expect(item()).toMatchObject({ section: null, sectionAuto: true });
+  });
+
+  it("changes only the section: no uncheck, no activity row", () => {
+    seedList();
+    apply(op("addItem", { itemId: ITEM, listId: LIST, name: "Milk" }));
+    apply(op("check", { itemId: ITEM }));
+    const rows = activityCount();
+    const result = apply(
+      op("updateItem", { itemId: ITEM, fields: { section: "dairy-eggs" } }),
+    );
+    expect(result.results[0]).toMatchObject({
+      status: "applied",
+      changed: true,
+    });
+    expect(item()).toMatchObject({
+      section: "dairy-eggs",
+      sectionAuto: false,
+      checked: true,
+    });
+    expect(activityCount()).toBe(rows);
+  });
+
+  it("goes back to Auto, and forgets the selection of the name", () => {
+    seedList();
+    apply(
+      op("addItem", {
+        itemId: ITEM,
+        listId: LIST,
+        name: "Milk",
+        section: "dairy-eggs",
+      }),
+    );
+    unsorted = [];
+    apply(op("updateItem", { itemId: ITEM, fields: { section: null } }));
+    expect(item()).toMatchObject({ section: null, sectionAuto: true });
+    expect(db.select().from(nameSections).all()).toEqual([]);
+    expect(unsorted).toEqual([[ITEM]]);
+  });
+
+  it("sorts an auto item again after a rename, but keeps a selection", () => {
+    seedList();
+    apply(
+      op("addItem", { itemId: ITEM, listId: LIST, name: "Milk" }),
+      op("addItem", {
+        itemId: ITEM_2,
+        listId: LIST,
+        name: "Bread",
+        section: "bakery",
+      }),
+    );
+    setAutoSections([{ key: "milk", section: "dairy-eggs" }], { db });
+    unsorted = [];
+    apply(
+      op("updateItem", { itemId: ITEM, fields: { name: "Nails" } }),
+      op("updateItem", { itemId: ITEM_2, fields: { name: "Bagels" } }),
+    );
+    expect(item()).toMatchObject({ section: null, sectionAuto: true });
+    expect(item(ITEM_2)).toMatchObject({
+      section: "bakery",
+      sectionAuto: false,
+    });
+    expect(unsorted).toEqual([[ITEM]]);
+  });
+
+  it("puts a selection in an add of a name that is on the list", () => {
+    seedList();
+    apply(op("addItem", { itemId: ITEM, listId: LIST, name: "Milk" }));
+    const rows = activityCount();
+    const result = apply(
+      op("addItem", {
+        itemId: ITEM_2,
+        listId: LIST,
+        name: "milk",
+        section: "dairy-eggs",
+      }),
+    );
+    expect(result.results[0]).toMatchObject({ status: "merged", into: ITEM });
+    expect(item()).toMatchObject({ section: "dairy-eggs", sectionAuto: false });
+    // Not checked: the add changed only the section, thus no push.
+    expect(activityCount()).toBe(rows);
+  });
+});
+
+describe("sections with notes", () => {
+  it("sorts the same name with other notes again, and keeps a selection for any notes", async () => {
+    seedList();
+    apply(
+      op("addItem", { itemId: ITEM, listId: LIST, name: "Cheese" }),
+      op("addItem", {
+        itemId: ITEM_2,
+        listId: LIST,
+        name: "Cheese ",
+        notes: "From the deli counter",
+      }),
+    );
+    // "Cheese " is the same name: the add merged it. Use another list.
+    seedList(LIST_2, "Smith’s");
+    apply(
+      op("addItem", {
+        itemId: ITEM_3,
+        listId: LIST_2,
+        name: "Cheese",
+        notes: "From the deli counter",
+      }),
+    );
+    const inputs: { name: string; notes?: string }[] = [];
+    const w = new SectionWorker({
+      db,
+      classify: async (batch) => {
+        inputs.push(...batch);
+        return batch.map((i) => (i.notes ? "deli" : "dairy-eggs"));
+      },
+    });
+    w.add([ITEM, ITEM_3]);
+    await w.idle();
+    expect(inputs.map((i) => i.notes)).toEqual(["", "From the deli counter"]);
+    expect(item(ITEM).section).toBe("dairy-eggs");
+    expect(item(ITEM_3).section).toBe("deli");
+
+    // New notes on an auto item: the section of those notes.
+    apply(
+      op("updateItem", {
+        itemId: ITEM,
+        fields: { notes: "from the deli counter" },
+      }),
+    );
+    expect(item(ITEM).section).toBe("deli");
+
+    // A selection is for the name, with any notes.
+    apply(op("updateItem", { itemId: ITEM_3, fields: { section: "snacks" } }));
+    seedList("33333333-3333-4333-8333-333333333333", "Target");
+    apply(
+      op("addItem", {
+        itemId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        listId: "33333333-3333-4333-8333-333333333333",
+        name: "Cheese",
+        notes: "shredded",
+      }),
+    );
+    expect(item("dddddddd-dddd-4ddd-8ddd-dddddddddddd").section).toBe("snacks");
+  });
+
+  it("sends the notes to Claude, cut, and no empty notes", () => {
+    expect(
+      classifyInput([
+        { name: "Cheese", notes: "  deli counter ", list: "WF" },
+        { name: "Milk", notes: "", list: "WF" },
+        { name: "Eggs", notes: "x".repeat(500), list: "WF" },
+      ]).items,
+    ).toEqual([
+      { id: 0, name: "Cheese", notes: "deli counter", list: "WF" },
+      { id: 1, name: "Milk", list: "WF" },
+      { id: 2, name: "Eggs", notes: "x".repeat(200), list: "WF" },
+    ]);
+  });
+});
+
+describe("setAutoSections", () => {
+  it("sets the section of each auto item with the name, and never a selection", () => {
+    seedList();
+    seedList(LIST_2, "Target");
+    apply(
+      op("addItem", { itemId: ITEM, listId: LIST, name: "Milk" }),
+      op("addItem", { itemId: ITEM_2, listId: LIST_2, name: "Milk" }),
+      op("addItem", {
+        itemId: ITEM_3,
+        listId: LIST_2,
+        name: "Nails",
+        section: "household",
+      }),
+    );
+    const before = item(ITEM).updatedAt;
+    const changed = setAutoSections(
+      [
+        { key: "milk", section: "dairy-eggs" },
+        { key: "nails", section: "none" },
+      ],
+      { db },
+    );
+    expect(changed).toBe(2);
+    expect(item(ITEM).section).toBe("dairy-eggs");
+    expect(item(ITEM_2).section).toBe("dairy-eggs");
+    expect(item(ITEM_3)).toMatchObject({
+      section: "household",
+      sectionAuto: false,
+    });
+    // The item does not move in the list.
+    expect(item(ITEM).updatedAt).toEqual(before);
+    const memo = db.select().from(nameSections).all();
+    expect(memo).toContainEqual(
+      expect.objectContaining({
+        nameKey: "milk",
+        section: "dairy-eggs",
+        auto: true,
+        version: SECTIONS_VERSION,
+      }),
+    );
+    // A selection of a person stays in name_sections.
+    expect(memo).toContainEqual(
+      expect.objectContaining({ nameKey: "nails", section: "household" }),
+    );
+  });
+
+  it("ignores a section that is not valid", () => {
+    seedList();
+    apply(op("addItem", { itemId: ITEM, listId: LIST, name: "Milk" }));
+    expect(setAutoSections([{ key: "milk", section: "nope" }], { db })).toBe(0);
+    expect(isValidSection("nope")).toBe(false);
+  });
+});
+
+describe("the classifier", () => {
+  it("reads the model and thinking from the env", () => {
+    expect(configFromEnv({})).toEqual({
+      model: MODELS.sonnet,
+      thinking: false,
+    });
+    expect(
+      configFromEnv({ SECTIONS_MODEL: "haiku", SECTIONS_THINKING: "on" }),
+    ).toEqual({ model: MODELS.haiku, thinking: true });
+    expect(configFromEnv({ SECTIONS_THINKING: "maybe" }).thinking).toBe(false);
+    expect(configFromEnv({ SECTIONS_MODEL: "claude-haiku-5-5" }).model).toBe(
+      MODELS.haiku,
+    );
+    expect(configFromEnv({ SECTIONS_MODEL: "gpt" }).model).toBe(MODELS.sonnet);
+  });
+
+  it("turns thinking off in the way of each model, and uses fallbacks only on Sonnet", () => {
+    expect(
+      requestParams({ model: MODELS.sonnet, thinking: false }),
+    ).toMatchObject({
+      thinking: { type: "between_tools" },
+      fallbacks: "default",
+    });
+    const haiku = requestParams({ model: MODELS.haiku, thinking: false });
+    expect(haiku).toMatchObject({ thinking: { type: "disabled" } });
+    expect(haiku).not.toHaveProperty("fallbacks");
+    expect(
+      requestParams({ model: MODELS.haiku, thinking: true }),
+    ).not.toHaveProperty("thinking");
+  });
+
+  it("gives the sections in the order of the input", async () => {
+    const { client, create } = fakeClaude(() =>
+      claudeMessage({
+        results: [
+          { id: 1, section: "none" },
+          { id: 0, section: "dairy-eggs" },
+        ],
+      }),
+    );
+    const classify = createClassifier({
+      client,
+      config: { model: MODELS.haiku, thinking: false },
+    })!;
+    const result = await classify([
+      { name: "Milk", list: "Whole Foods" },
+      { name: "Nails", list: "Home Depot" },
+      { name: "Eggs", list: "Whole Foods" },
+    ]);
+    expect(result).toEqual(["dairy-eggs", "none", null]);
+    const params = create.mock.calls[0][0] as {
+      model: string;
+      messages: unknown;
+    };
+    expect(params.model).toBe(MODELS.haiku);
+    expect(JSON.stringify(params.messages)).toContain("Home Depot");
+  });
+
+  it("gives null when the request fails", async () => {
+    const { client } = fakeClaude(() => {
+      throw new Error("down");
+    });
+    const classify = createClassifier({ client })!;
+    expect(await classify([{ name: "Milk", list: "Whole Foods" }])).toBeNull();
+  });
+});
+
+describe("the section worker", () => {
+  function worker(classify: Classifier, now = () => NOW) {
+    return new SectionWorker({ db, classify, now });
+  }
+
+  it("sorts new items at once, one request for one add", async () => {
+    seedList();
+    apply(
+      op("addItem", { itemId: ITEM, listId: LIST, name: "Milk" }),
+      op("addItem", { itemId: ITEM_2, listId: LIST, name: "Nails" }),
+    );
+    const calls: string[][] = [];
+    const w = worker(async (inputs) => {
+      calls.push(inputs.map((i) => i.name));
+      return inputs.map((i) => (i.name === "Milk" ? "dairy-eggs" : "none"));
+    });
+    w.add(unsorted.flat());
+    await w.idle();
+    expect(calls).toEqual([["Milk", "Nails"]]);
+    expect(item(ITEM).section).toBe("dairy-eggs");
+    expect(item(ITEM_2).section).toBe("none");
+  });
+
+  it("tries a failed name again only after the wait", async () => {
+    seedList();
+    apply(op("addItem", { itemId: ITEM, listId: LIST, name: "Milk" }));
+    let now = NOW;
+    let calls = 0;
+    let answer: string | null = null;
+    const w = worker(
+      async (inputs) => {
+        calls++;
+        return answer ? inputs.map(() => answer) : null;
+      },
+      () => now,
+    );
+    w.sweep();
+    await w.idle();
+    expect(calls).toBe(1);
+    w.sweep();
+    await w.idle();
+    expect(calls).toBe(1);
+    now += 61_000;
+    answer = "dairy-eggs";
+    w.sweep();
+    await w.idle();
+    expect(calls).toBe(2);
+    expect(item().section).toBe("dairy-eggs");
+  });
+
+  it("sorts a name again when its auto section is of an older version", async () => {
+    seedList();
+    apply(op("addItem", { itemId: ITEM, listId: LIST, name: "Milk" }));
+    setAutoSections([{ key: "milk", section: "snacks" }], { db });
+    db.update(nameSections).set({ version: "old" }).run();
+    const w = worker(async (inputs) => inputs.map(() => "dairy-eggs"));
+    w.sweep();
+    await w.idle();
+    expect(item().section).toBe("dairy-eggs");
+    expect(db.select().from(nameSections).get()).toMatchObject({
+      version: SECTIONS_VERSION,
+      section: "dairy-eggs",
+    });
+  });
+
+  it("does not send a name with a section to Claude", async () => {
+    seedList();
+    apply(
+      op("addItem", {
+        itemId: ITEM,
+        listId: LIST,
+        name: "Milk",
+        section: "dairy-eggs",
+      }),
+    );
+    let calls = 0;
+    const w = worker(async (inputs) => {
+      calls++;
+      return inputs.map(() => "none");
+    });
+    w.sweep();
+    w.add([ITEM]);
+    await w.idle();
+    expect(calls).toBe(0);
+  });
+});

@@ -6,7 +6,6 @@ import {
   createList,
   escapeRegExp,
   fakePushBrowser,
-  openList,
   removeFakeSubscription,
   saveFakeSubscription,
   signIn,
@@ -146,47 +145,8 @@ test("mute and unmute a list", async ({ page }, testInfo) => {
   await page.reload();
   await expect(toggle).toBeChecked();
 
-  // The list page has the same switch, below the list name (#82).
-  await page.goto("/");
-  await openList(page, name);
-  const listName = copy.list.notifications;
-  const listToggle = page.getByRole("switch", { name: listName, exact: true });
-  await expect(listToggle).toBeChecked();
-  await switchControl(page, listName).click();
-  // Muting is for all devices, and a toast tells so.
-  await expect(
-    page.locator("wa-toast-item", { hasText: copy.list.mutedEverywhere }),
-  ).toBeVisible();
-  // The switch changes at once. Wait for the server to save the mute.
-  const listId = new URL(page.url()).pathname.split("/").pop();
-  await expect
-    .poll(async () => {
-      const res = await page.request.get("/api/push/mutes");
-      return (await res.json()).listIds;
-    })
-    .toContain(listId);
-  await page.reload();
-  await expect(listToggle).not.toBeChecked();
-  await page.getByRole("link", { name: copy.header.settings }).click();
-  await expect(toggle).not.toBeChecked();
   await removeFakeSubscription(page, endpoint);
 });
-
-/** Make a list on the index and open it. */
-async function newList(page: Page, prefix: string) {
-  const name = `${prefix} ${randomUUID().slice(0, 8)}`;
-  await createList(page, name);
-  await openList(page, name);
-  return name;
-}
-
-/** The Notifications switch of the list page. */
-function listSwitch(page: Page) {
-  return page.getByRole("switch", {
-    name: copy.list.notifications,
-    exact: true,
-  });
-}
 
 /**
  * Hold each GET of the mutes until the returned function runs (#136). It
@@ -213,121 +173,6 @@ async function holdMutes(page: Page) {
       (window as unknown as { releaseMutes: () => void }).releaseMutes(),
     );
 }
-
-/** Let the page apply the last responses, then the state must stay. */
-async function settle(page: Page) {
-  await page.waitForTimeout(500);
-}
-
-/** Wait until the list page knows the devices and the mutes. */
-async function switchesLoaded(page: Page, run: () => Promise<unknown>) {
-  const devices = page.waitForResponse((r) =>
-    r.url().endsWith("/api/push/subscriptions"),
-  );
-  const mutes = page.waitForResponse((r) =>
-    r.url().endsWith("/api/push/mutes"),
-  );
-  await run();
-  await Promise.all([devices, mutes]);
-}
-
-test.describe("the list switch shows this device (#98)", () => {
-  test.skip(
-    ({ browserName }) => browserName !== "chromium",
-    "WebKit has no PushManager here.",
-  );
-
-  test("no subscription: off, and on turns on push here", async ({ page }) => {
-    const endpoint = await fakePushBrowser(page, { subscribed: false });
-    await signIn(page);
-    try {
-      await switchesLoaded(page, () => newList(page, "Push off"));
-      await expect(listSwitch(page)).not.toBeChecked();
-
-      const saved = page.waitForResponse(
-        (r) =>
-          r.request().method() === "POST" &&
-          r.url().endsWith("/api/push/subscriptions") &&
-          r.status() === 201,
-      );
-      await switchControl(page, copy.list.notifications).click();
-      await saved;
-      await expect(listSwitch(page)).toBeChecked();
-      await page.reload();
-      await expect(listSwitch(page)).toBeChecked();
-    } finally {
-      await removeFakeSubscription(page, endpoint);
-    }
-  });
-
-  test("the switch shows at once, disabled until the state is known (#136)", async ({
-    page,
-  }) => {
-    const endpoint = await fakePushBrowser(page, { subscribed: true });
-    const release = await holdMutes(page);
-    await signIn(page);
-    try {
-      await saveFakeSubscription(page, endpoint, "Pop-in device");
-      await newList(page, "Pop in");
-      const host = switchControl(page, copy.list.notifications);
-      await expect(host).toBeVisible();
-      await expect(listSwitch(page)).toBeDisabled();
-      await expect(listSwitch(page)).not.toBeChecked();
-      const before = await host.boundingBox();
-
-      await release();
-      await expect(listSwitch(page)).toBeEnabled();
-      await expect(listSwitch(page)).toBeChecked();
-      // No layout shift: the switch keeps its place and its size.
-      expect(await host.boundingBox()).toEqual(before);
-    } finally {
-      await removeFakeSubscription(page, endpoint);
-    }
-  });
-
-  test("a device that is off in Settings: off", async ({ page }) => {
-    const endpoint = await fakePushBrowser(page, { subscribed: true });
-    await signIn(page);
-    try {
-      const id = await saveFakeSubscription(page, endpoint, "Off device");
-      const off = await page.request.patch(`/api/push/subscriptions/${id}`, {
-        data: { enabled: false },
-      });
-      expect(off.status()).toBe(204);
-      await switchesLoaded(page, () => newList(page, "Device off"));
-      await expect(listSwitch(page)).not.toBeChecked();
-    } finally {
-      await removeFakeSubscription(page, endpoint);
-    }
-  });
-});
-
-test("Safari on iPhone outside the Home Screen app: the Notifications switch stays disabled", async ({
-  page,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== "mobile", "An iPhone test.");
-  await signIn(page);
-  await switchesLoaded(page, () => newList(page, "iPhone"));
-  await settle(page);
-  await expect(listSwitch(page)).toBeDisabled();
-  await expect(listSwitch(page)).not.toBeChecked();
-});
-
-test("no Notification or PushManager: the Notifications switch stays disabled (#136)", async ({
-  page,
-}) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as Record<string, unknown>;
-    delete w.Notification;
-    delete w.PushManager;
-  });
-  await signIn(page);
-  await switchesLoaded(page, () => newList(page, "No push"));
-  await expect(switchControl(page, copy.list.notifications)).toBeVisible();
-  await settle(page);
-  await expect(listSwitch(page)).toBeDisabled();
-  await expect(listSwitch(page)).not.toBeChecked();
-});
 
 test("Settings: the list switches show at once, disabled until the mutes load (#136)", async ({
   page,

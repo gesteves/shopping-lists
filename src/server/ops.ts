@@ -13,6 +13,9 @@
 //     `changed: false`. It gets no seq, no activity row, and no poke.
 //   - Each op is applied one time only (processed_ops). A retry gets
 //     "duplicate" and the first result.
+//   - The store section: a person selects it ("section" clock), or the
+//     classifier sets it (setAutoSections, with no clock). A section-only
+//     change writes no activity row: it sends no push.
 import "server-only";
 import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { getDb, type Db, type Tx } from "@/db/client";
@@ -20,11 +23,21 @@ import {
   activity,
   items,
   lists,
+  nameSections,
   processedOps,
   serverSeq,
   type ActivitySnapshot,
 } from "@/db/schema";
 import { DAY_MS, EXPIRE_AFTER_DAYS } from "@/shared/expiry";
+import { nameKeyOf, sectionKey } from "@/shared/section-key";
+import {
+  forgetPickedSection,
+  isValidSection,
+  lookupSection,
+  pickedSection,
+  SECTIONS_VERSION,
+  savePickedSection,
+} from "./sections/catalog";
 import { HlcError, parse, type HlcClock } from "@/shared/hlc";
 import { nameKey } from "@/shared/names";
 import type {
@@ -70,6 +83,8 @@ interface Ctx {
   via: Via;
   now: Date;
   lastSeq: number | null;
+  /** Items with no section after the op: the classifier sorts them. */
+  unsorted: Set<string>;
 }
 
 /** One activity row of an op. */
@@ -106,13 +121,22 @@ export function applyOps(
   const clock = options.clock ?? getServerClock();
   const now = options.now ?? Date.now;
 
-  const { results, seq } = db.transaction((tx) => {
-    const ctx: Ctx = { tx, actor, via, now: new Date(now()), lastSeq: null };
+  const { results, seq, unsorted } = db.transaction((tx) => {
+    const ctx: Ctx = {
+      tx,
+      actor,
+      via,
+      now: new Date(now()),
+      lastSeq: null,
+      unsorted: new Set(),
+    };
     const results = ops.map((op) => applyOne(ctx, clock, op));
-    return { results, seq: ctx.lastSeq };
+    return { results, seq: ctx.lastSeq, unsorted: ctx.unsorted };
   });
 
   if (seq !== null) bus.emit("poke", { seq });
+  // After the poke: the clients show the item first, then its section.
+  if (unsorted.size > 0) bus.emit("unsorted", { itemIds: [...unsorted] });
   return { results, seq };
 }
 
@@ -236,6 +260,76 @@ export function setListSummary(
   if (seq === null) return false;
   bus.emit("poke", { seq });
   return true;
+}
+
+/**
+ * Write the sections of the classifier (src/server/sections/). `key` is a
+ * sectionKey(): the name and the notes. It writes name_sections, and each
+ * item with that key whose section is auto (or not a valid key). A section
+ * that a person selected stays. It writes no clock,
+ * no activity, and no `updatedAt`: the item does not move in the list. It
+ * pokes after the commit. It returns the number of items that it changed.
+ */
+export function setAutoSections(
+  results: readonly { key: string; section: string }[],
+  options: Pick<ApplyOptions, "db" | "now"> = {},
+): number {
+  const db = options.db ?? getDb();
+  const now = new Date((options.now ?? Date.now)());
+  let changed = 0;
+  const seq = db.transaction((tx) => {
+    let last: number | null = null;
+    for (const result of results) {
+      if (!isValidSection(result.section)) continue;
+      const nameKey = nameKeyOf(result.key);
+      // A person selected a section for this name during the request: it is
+      // for each item of the name.
+      const picked = pickedSection(tx, nameKey);
+      const section = picked ?? result.section;
+      const memo = tx
+        .select({ auto: nameSections.auto })
+        .from(nameSections)
+        .where(eq(nameSections.nameKey, result.key))
+        .get();
+      if (!memo || memo.auto) {
+        const values = {
+          section,
+          auto: true,
+          version: SECTIONS_VERSION,
+          updatedAt: now,
+        };
+        tx.insert(nameSections)
+          .values({ nameKey: result.key, ...values })
+          .onConflictDoUpdate({ target: nameSections.nameKey, set: values })
+          .run();
+      }
+      const rows = tx
+        .select({
+          id: items.id,
+          name: items.name,
+          notes: items.notes,
+          section: items.section,
+          sectionAuto: items.sectionAuto,
+        })
+        .from(items)
+        .where(eq(items.nameKey, nameKey))
+        .all();
+      for (const row of rows) {
+        if (!picked && sectionKey(row.name, row.notes) !== result.key) continue;
+        const auto = row.sectionAuto || !isValidSection(row.section);
+        if (!auto || (row.section === section && row.sectionAuto)) continue;
+        last = bumpSeq(tx);
+        tx.update(items)
+          .set({ section, sectionAuto: true, seq: last })
+          .where(eq(items.id, row.id))
+          .run();
+        changed++;
+      }
+    }
+    return last;
+  });
+  if (seq !== null) bus.emit("poke", { seq });
+  return changed;
 }
 
 function applyOne(ctx: Ctx, clock: HlcClock, op: Op): OpResult {
@@ -631,7 +725,7 @@ function setListPrivate(ctx: Ctx, op: OpOf<"setListPrivate">): Outcome {
 // Items
 
 function addItem(ctx: Ctx, op: OpOf<"addItem">): Outcome {
-  const { itemId, listId, name, quantity, notes, url } = op.args;
+  const { itemId, listId, name, quantity, notes, url, section } = op.args;
   const list = getVisibleList(ctx, listId);
   if (!list) return reject(op, "list_not_found");
   if (list.deletedAt) return reject(op, "list_deleted");
@@ -664,12 +758,19 @@ function addItem(ctx: Ctx, op: OpOf<"addItem">): Outcome {
       }
     }
     markAlive(clocks, match.deletedAt, set, op.hlc);
+    const unchecked = set.checked === false;
+    // A section in the add is a selection of the person (null is Auto, the
+    // same as no section: it does not change the item).
+    if (isValidSection(section) && newer(op.hlc, clocks.section)) {
+      clocks.section = op.hlc;
+      pickSection(ctx, match, set, section!);
+    }
     const changed = saveItem(ctx, op, match, set, clocks);
     // The add only unchecked the item. Collapse counts it as an uncheck
-    // (#133).
+    // (#133). A section-only change sends no push.
     return {
       result: { opId: op.opId, status: "merged", into: match.id, changed },
-      activity: changed
+      activity: unchecked
         ? {
             listId,
             itemId: match.id,
@@ -693,7 +794,14 @@ function addItem(ctx: Ctx, op: OpOf<"addItem">): Outcome {
     checked: op.hlc,
     deleted: op.hlc,
     outOfStock: op.hlc,
+    section: op.hlc,
   };
+  const picked = isValidSection(section);
+  const itemSection = picked
+    ? section!
+    : lookupSection(ctx.tx, sectionKey(name, notes));
+  if (picked) savePickedSection(ctx.tx, key, section!, ctx.now);
+  else if (itemSection === null) ctx.unsorted.add(itemId);
   ctx.tx
     .insert(items)
     .values({
@@ -705,6 +813,8 @@ function addItem(ctx: Ctx, op: OpOf<"addItem">): Outcome {
       notes,
       url,
       checked: false,
+      section: itemSection,
+      sectionAuto: !picked,
       createdBy: ctx.actor.id,
       createdAt: time,
       clocks,
@@ -721,6 +831,36 @@ function addItem(ctx: Ctx, op: OpOf<"addItem">): Outcome {
       snapshot: { listName: list.name, itemName: name, quantity, notes, url },
     },
   };
+}
+
+/** A person selected a section for the item. */
+function pickSection(ctx: Ctx, row: ItemRow, set: ItemSet, section: string) {
+  if (row.section !== section) set.section = section;
+  if (row.sectionAuto) set.sectionAuto = false;
+  savePickedSection(ctx.tx, set.nameKey ?? row.nameKey, section, ctx.now);
+}
+
+/**
+ * The item goes back to Auto: the section of its name and notes, or no
+ * section (then the classifier sorts it).
+ */
+function autoSection(ctx: Ctx, row: ItemRow, set: ItemSet) {
+  const found = lookupSection(
+    ctx.tx,
+    sectionKey(set.name ?? row.name, set.notes ?? row.notes),
+  );
+  if (row.section !== found) set.section = found;
+  if (!row.sectionAuto) set.sectionAuto = true;
+  if (found === null) ctx.unsorted.add(row.id);
+}
+
+/** True if the change of an item is only its section. */
+function onlySection(set: ItemSet): boolean {
+  const keys = Object.keys(set);
+  return (
+    keys.length > 0 &&
+    keys.every((key) => key === "section" || key === "sectionAuto")
+  );
 }
 
 /**
@@ -785,7 +925,7 @@ function changeItem(
   const clocks: ItemClocks = { ...row.clocks };
   switch (op.type) {
     case "updateItem": {
-      const { name, quantity, notes, url } = op.args.fields;
+      const { name, quantity, notes, url, section } = op.args.fields;
       if (name !== undefined && newer(op.hlc, clocks.name)) {
         clocks.name = op.hlc;
         if (row.name !== name) {
@@ -805,7 +945,25 @@ function changeItem(
         clocks.url = op.hlc;
         if (row.url !== url) set.url = url;
       }
-      if (Object.keys(set).length > 0) uncheckOnChange(row, set, clocks, op);
+      // A change of the section only does not uncheck the item.
+      const edited = Object.keys(set).length > 0;
+      if (section !== undefined && newer(op.hlc, clocks.section)) {
+        clocks.section = op.hlc;
+        if (isValidSection(section)) {
+          pickSection(ctx, row, set, section!);
+        } else if (!row.sectionAuto) {
+          forgetPickedSection(ctx.tx, set.nameKey ?? row.nameKey);
+          autoSection(ctx, row, set);
+        }
+      } else if (
+        row.sectionAuto &&
+        sectionKey(set.name ?? row.name, set.notes ?? row.notes) !==
+          sectionKey(row.name, row.notes)
+      ) {
+        // A new name or new notes: the old section may be wrong.
+        autoSection(ctx, row, set);
+      }
+      if (edited) uncheckOnChange(row, set, clocks, op);
       markAlive(clocks, row.deletedAt, set, op.hlc);
       break;
     }
@@ -870,6 +1028,10 @@ function changeItem(
 
   const changed = saveItem(ctx, op, row, set, clocks);
   if (!changed) return { result: applied(op, false) };
+  // A section-only change: no activity row, thus no push (store sections).
+  if (op.type === "updateItem" && onlySection(set)) {
+    return { result: applied(op, true) };
+  }
 
   // A move that did not change the list (it lost on its clock, or the item
   // is on that list) changed only the deleted state: it is a restore, on

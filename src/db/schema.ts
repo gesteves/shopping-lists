@@ -398,6 +398,20 @@ export const items = sqliteTable(
      * it is in stock.
      */
     outOfStockAt: integer("out_of_stock_at", { mode: "timestamp_ms" }),
+    /**
+     * The store section: a key of src/copy/sections.ts, "none" (not sold in
+     * a grocery store), or null (not sorted yet). Text, not an enum: a
+     * change of the sections needs no migration. A key that is not in the
+     * file counts as null.
+     */
+    section: text("section"),
+    /**
+     * True if the classifier (src/server/sections/) sets the section. False
+     * if a person selected it: the classifier never changes it.
+     */
+    sectionAuto: integer("section_auto", { mode: "boolean" })
+      .notNull()
+      .default(true),
     createdBy: text("created_by").notNull().references(userRef),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedBy: text("updated_by").notNull().references(userRef),
@@ -420,6 +434,27 @@ export const items = sqliteTable(
     index("items_name_key_idx").on(t.nameKey),
   ],
 );
+
+/**
+ * One section for each item name (`name_key`), for all lists. A new item
+ * gets the section of its name from here, with no Claude call. It is not
+ * synced: the clients get the section on each item.
+ */
+export const nameSections = sqliteTable("name_sections", {
+  nameKey: text("name_key").primaryKey(),
+  /** A key of src/copy/sections.ts, or "none". */
+  section: text("section").notNull(),
+  /** False if a person selected it. The classifier never replaces it. */
+  auto: integer("auto", { mode: "boolean" }).notNull(),
+  /**
+   * SECTIONS_VERSION when the classifier wrote the row. A row of an older
+   * version is sorted again. A row with `auto` false has no version check.
+   */
+  version: text("version").notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(now),
+});
 
 /**
  * The opIds that the server applied. A retry of a push sends the same opId,

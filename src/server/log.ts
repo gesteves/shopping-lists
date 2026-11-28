@@ -18,6 +18,7 @@ export type Area =
   | "push"
   | "notify"
   | "summary"
+  | "sections"
   | "claude"
   | "purge"
   | "health"
@@ -59,6 +60,9 @@ export type FieldKey =
   | "tombstoned"
   | "in"
   | "out"
+  | "sorted"
+  | "none"
+  | "changed"
   // Sync cursors.
   | "since"
   | "cursor"
@@ -102,6 +106,8 @@ export type FieldKey =
   | "log"
   | "notify"
   | "summary"
+  | "sections"
+  | "thinking"
   | "push"
   | "purge";
 

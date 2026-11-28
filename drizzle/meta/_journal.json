@@ -92,6 +92,13 @@
       "when": 1795879333838,
       "tag": "0012_private_lists",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1795896090101,
+      "tag": "0013_store_sections",
+      "breakpoints": true
     }
   ]
 }

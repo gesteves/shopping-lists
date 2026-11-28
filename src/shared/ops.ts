@@ -20,7 +20,9 @@ export type Via = (typeof VIA)[number];
 // each field in its `clocks` JSON. "deleted" is the clock of `deleted_at`,
 // "listId" is the clock of a move, and "outOfStock" is the clock of
 // `out_of_stock_at` (#131). "url" is the link of the item (#140).
-// "private" is the clock of `lists.private` (#154).
+// "private" is the clock of `lists.private` (#154). "section" is the clock
+// of a section that a person selected or set back to Auto: the classifier
+// does not write it.
 export const LIST_FIELDS = ["name", "deleted", "private"] as const;
 export const ITEM_FIELDS = [
   "listId",
@@ -31,6 +33,7 @@ export const ITEM_FIELDS = [
   "checked",
   "deleted",
   "outOfStock",
+  "section",
 ] as const;
 export type ListField = (typeof LIST_FIELDS)[number];
 export type ItemField = (typeof ITEM_FIELDS)[number];
@@ -45,6 +48,16 @@ export const quantity = z.int().min(1).max(QUANTITY_MAX);
 /** An empty string removes the notes. */
 export const notes = z.string().trim().max(NOTES_MAX);
 /** An http or https URL (#140). An empty string removes the link. */
+/**
+ * The store section of an item: a key of src/copy/sections.ts, or
+ * SECTION_NONE. Null is "Auto": the classifier selects it. Any key in the
+ * format is valid here: a key that the file no longer has counts as "not
+ * sorted", and an old op in an outbox does not fail.
+ */
+export const SECTION_NONE = "none";
+export const SECTION_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const section = z.string().max(40).regex(SECTION_KEY).nullable();
+
 export const url = z
   .string()
   .trim()
@@ -76,11 +89,13 @@ const ARGS = {
     quantity: quantity.default(1),
     notes: notes.default(""),
     url: url.default(""),
+    // Not set or null: Auto. Older clients do not send it.
+    section: section.optional(),
   }),
   updateItem: z.strictObject({
     itemId: id,
     fields: z
-      .strictObject({ name: itemName, quantity, notes, url })
+      .strictObject({ name: itemName, quantity, notes, url, section })
       .partial()
       .refine((f) => Object.keys(f).length > 0, {
         message: "Give at least one field",

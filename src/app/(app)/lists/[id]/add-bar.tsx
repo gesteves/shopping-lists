@@ -21,11 +21,12 @@ import { checkedFields, type Entry } from "@/shared/duplicate";
 import { Stepper } from "../../_components/stepper";
 import { UrlField, type UrlFieldHandle } from "../../_components/url-field";
 import { ConfirmDialog } from "../../_components/wa";
+import { AUTO, SectionSelect, sectionArg } from "./section-select";
 import { reportError } from "@/client/report";
 
 /**
  * The add bar at the bottom of a list. The name is required. The quantity,
- * the URL (#140), and the notes are behind the "Quantity, URL, and notes"
+ * the store section, the URL (#140), and the notes are behind the details
  * button, below the name. Typing shows suggestions from past items (#14).
  * A name that is already on the list asks first.
  */
@@ -41,6 +42,7 @@ export function AddBar({
   const [quantity, setQuantity] = useState(1);
   const [notes, setNotes] = useState("");
   const [url, setUrl] = useState("");
+  const [section, setSection] = useState(AUTO);
   const urlField = useRef<UrlFieldHandle>(null);
   const [details, setDetails] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -49,6 +51,8 @@ export function AddBar({
   const [duplicate, setDuplicate] = useState<{
     item: ItemRecord;
     entry: Entry;
+    /** The section of the form, or null for Auto. */
+    section: string | null;
   } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const ids = {
@@ -76,6 +80,7 @@ export function AddBar({
     setQuantity(1);
     setNotes("");
     setUrl("");
+    setSection(AUTO);
     setDetails(false);
     setActive(-1);
     setDismissed(false);
@@ -94,12 +99,14 @@ export function AddBar({
       return;
     }
     entry = { ...entry, url: link };
+    // The section of the form: Auto is no section in the op.
+    const picked = sectionArg(section);
     const match = items.find((i) => nameKey(i.name) === key);
     if (match) {
       // Keep the form: Cancel must not lose the name, quantity, and notes.
       // It clears when the user confirms (#104).
       setDismissed(true);
-      setDuplicate({ item: match, entry });
+      setDuplicate({ item: match, entry, section: picked });
       return;
     }
     reset();
@@ -115,6 +122,7 @@ export function AddBar({
           quantity: entry.quantity,
           notes: entry.notes.trim(),
           url: link,
+          ...(picked !== null && { section: picked }),
         },
       },
     ]);
@@ -159,9 +167,19 @@ export function AddBar({
 
   async function resolveDuplicate() {
     if (!duplicate) return;
-    const { item, entry } = duplicate;
+    const { item, entry, section: picked } = duplicate;
     setDuplicate(null);
     reset();
+    // A section selected in the form goes on the item too.
+    const sectionOps: OpRequest[] =
+      picked !== null && (picked !== item.section || item.sectionAuto !== false)
+        ? [
+            {
+              type: "updateItem",
+              args: { itemId: item.id, fields: { section: picked } },
+            },
+          ]
+        : [];
     if (item.checked) {
       const fields = checkedFields(item, entry);
       await write(entry, [
@@ -169,6 +187,7 @@ export function AddBar({
         ...(fields
           ? [{ type: "updateItem" as const, args: { itemId: item.id, fields } }]
           : []),
+        ...sectionOps,
       ]);
     } else {
       await write(entry, [
@@ -181,6 +200,7 @@ export function AddBar({
             },
           },
         },
+        ...sectionOps,
       ]);
     }
     input.current?.focus();
@@ -274,11 +294,17 @@ export function AddBar({
       </div>
       {details && (
         <div id={ids.details} className="mt-3 flex flex-col gap-3">
-          <Stepper
-            value={quantity}
-            onChange={setQuantity}
-            label={copy.addBar.quantity}
-          />
+          {/* One row: the bar must stay short, or it covers the list. */}
+          <div className="flex items-end gap-3">
+            <Stepper
+              value={quantity}
+              onChange={setQuantity}
+              label={copy.addBar.quantity}
+            />
+            <div className="min-w-0 flex-1">
+              <SectionSelect value={section} onChange={setSection} />
+            </div>
+          </div>
           <UrlField
             label={copy.addBar.url}
             placeholder={copy.addBar.urlPlaceholder}

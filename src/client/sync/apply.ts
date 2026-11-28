@@ -3,7 +3,9 @@
 // for a short time, for example when an edit from a different device is
 // newer. The next pull and rebuildView() then correct it.
 import { parse } from "@/shared/hlc";
+import { isValidSection, localSection } from "@/client/sections";
 import { nameKey } from "@/shared/names";
+import { sectionKey } from "@/shared/section-key";
 import type { Op } from "@/shared/ops";
 import type { ItemRecord, ListRecord } from "@/shared/sync";
 
@@ -126,7 +128,8 @@ export function applyLocal(
       break;
     }
     case "addItem": {
-      const { itemId, listId, name, quantity, notes, url } = op.args;
+      const { itemId, listId, name, quantity, notes, url, section } = op.args;
+      const picked = isValidSection(section);
       // The server rejects an add to a missing or deleted list.
       if (!liveList(listId) || state.items.has(itemId)) break;
       const key = nameKey(name);
@@ -134,9 +137,14 @@ export function applyLocal(
         .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))
         .find((i) => nameKey(i.name) === key);
       if (match) {
-        // Dedupe: the server merges the add into this item.
-        if (match.checked) {
-          putItem({ ...match, checked: false, checkedAt: null });
+        // Dedupe: the server merges the add into this item. A section in
+        // the add is a selection of the person.
+        if (match.checked || picked) {
+          putItem({
+            ...match,
+            ...(match.checked && { checked: false, checkedAt: null }),
+            ...(picked && { section, sectionAuto: false }),
+          });
         }
         break;
       }
@@ -150,6 +158,12 @@ export function applyLocal(
         checked: false,
         checkedAt: null,
         outOfStockAt: null,
+        // No selection: the section of the name on this device, as the
+        // server does with its name_sections.
+        section: picked
+          ? section!
+          : localSection(state.items.values(), name, notes),
+        sectionAuto: !picked,
         createdBy: userId,
         createdAt: time,
         updatedBy: userId,
@@ -163,16 +177,39 @@ export function applyLocal(
     case "updateItem": {
       const item = state.items.get(op.args.itemId);
       if (!item) break;
-      // An edit that changes the item also unchecks it (#112).
-      const { fields } = op.args;
+      // An edit that changes the item also unchecks it (#112). A change of
+      // the section only does not.
+      const { section, ...fields } = op.args.fields;
       // A row from an older server has no url (#140): it is empty.
       const before = { ...item, url: item.url ?? "" };
       const changes = (Object.keys(fields) as (keyof typeof fields)[]).some(
         (key) => fields[key] !== undefined && fields[key] !== before[key],
       );
+      const name = fields.name ?? item.name;
+      const notes = fields.notes ?? item.notes;
+      const auto = () => ({
+        section: localSection(
+          [...state.items.values()].filter((i) => i.id !== item.id),
+          name,
+          notes,
+        ),
+        sectionAuto: true,
+      });
+      const sectionChange =
+        section !== undefined
+          ? isValidSection(section)
+            ? { section, sectionAuto: false }
+            : item.sectionAuto === false
+              ? auto()
+              : {}
+          : item.sectionAuto !== false &&
+              sectionKey(name, notes) !== sectionKey(item.name, item.notes)
+            ? auto()
+            : {};
       putItem({
         ...item,
         ...fields,
+        ...sectionChange,
         ...(changes && { checked: false, checkedAt: null }),
         deletedAt: null,
       });

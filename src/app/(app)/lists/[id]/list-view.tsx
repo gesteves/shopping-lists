@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useList, useLists, useReportPresence } from "@/client/hooks";
 import { splitOlder } from "@/client/queries";
+import { groupBySection, useGroupBySection } from "@/client/sections";
 import { useNow } from "@/client/use-now";
 import { showToast } from "@/client/toasts";
 import { copy } from "@/copy";
@@ -61,6 +62,24 @@ export function ListView() {
   const now = useNow();
   const { current: shownItems, older } = splitOlder(view?.items ?? [], now);
   const olderId = useId();
+  const groupId = useId();
+  const grouped = useGroupBySection(id) === true;
+  // The unchecked items (grouped: in sections, by label), a divider, then
+  // the checked items as one list. The divider shows that the checked items
+  // are not part of the last section.
+  const uncheckedItems = shownItems.filter((i) => !i.checked);
+  const checkedItems = shownItems.filter((i) => i.checked);
+  const groups = grouped ? groupBySection(uncheckedItems) : [];
+  const row = (item: ItemRecord) => (
+    <ItemRow
+      key={item.id}
+      item={item}
+      onEdit={setEditing}
+      onPick={onPick}
+      canMove={canMove}
+      canCopy={canCopy}
+    />
+  );
   useReportPresence({
     listId: view ? view.list.id : null,
     editingItemId: current?.id ?? null,
@@ -80,10 +99,7 @@ export function ListView() {
       ) : (
         <>
           <ListHeader view={view} />
-          <ListSwitches
-            listId={view.list.id}
-            isPrivate={view.list.private === true}
-          />
+          <ListSwitches listId={view.list.id} />
           {/* Keep the live region in the DOM, so that a screen reader reads the callout when it shows. */}
           <div aria-live="polite">
             {view.items.length === 0 ? (
@@ -116,21 +132,50 @@ export function ListView() {
               </wa-callout>
             ) : null}
           </div>
-          <ul
-            aria-label={copy.list.items}
-            className="mt-5 mb-4 flex flex-col gap-2"
-          >
-            {shownItems.map((item) => (
-              <ItemRow
-                key={item.id}
-                item={item}
-                onEdit={setEditing}
-                onPick={onPick}
-                canMove={canMove}
-                canCopy={canCopy}
-              />
-            ))}
-          </ul>
+          <div className="mt-5 mb-4 flex flex-col gap-4">
+            {grouped ? (
+              groups.map((group, i) => {
+                const headingId = `${groupId}-${i}`;
+                return (
+                  <section
+                    key={group.section?.key ?? "other"}
+                    aria-labelledby={headingId}
+                  >
+                    <h2
+                      id={headingId}
+                      className="mb-2 px-1 text-sm font-semibold tracking-wide text-ink-muted uppercase"
+                    >
+                      {group.section?.label ?? copy.sections.other}
+                    </h2>
+                    <ul
+                      aria-labelledby={headingId}
+                      className="flex flex-col gap-2"
+                    >
+                      {group.items.map(row)}
+                    </ul>
+                  </section>
+                );
+              })
+            ) : uncheckedItems.length > 0 ? (
+              <ul aria-label={copy.list.items} className="flex flex-col gap-2">
+                {uncheckedItems.map(row)}
+              </ul>
+            ) : null}
+            {uncheckedItems.length > 0 && checkedItems.length > 0 && (
+              <wa-divider
+                suppressHydrationWarning
+                style={{ "--spacing": "0" }}
+              ></wa-divider>
+            )}
+            {checkedItems.length > 0 && (
+              <ul
+                aria-label={copy.list.checkedItems}
+                className="flex flex-col gap-2"
+              >
+                {checkedItems.map(row)}
+              </ul>
+            )}
+          </div>
           {older.length > 0 && now !== null && (
             <section aria-labelledby={olderId} className="mb-4">
               <h2

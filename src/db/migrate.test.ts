@@ -122,6 +122,7 @@ describe("runMigrations", () => {
       "jwks",
       "list_mutes",
       "lists",
+      "name_sections",
       "oauth_access_tokens",
       "oauth_client_assertions",
       "oauth_client_resources",

@@ -1767,3 +1767,69 @@ describe("check_all, copy, restore, and move_items (#162)", () => {
     ]);
   });
 });
+
+describe("store sections", () => {
+  let client: Client;
+
+  beforeAll(async () => {
+    client = await connect("modern");
+  });
+
+  async function itemNamed(list: string, name: string) {
+    const got = await callTool(client, "get_list", { list });
+    expect(got.isError, errorText(got)).toBeFalsy();
+    return (got.structuredContent.items as Json[]).find(
+      (i) => i.name === name,
+    )!;
+  }
+
+  it("add_items and update_item set the section, and get_list gives it", async () => {
+    await callTool(client, "create_list", { name: "Sections #sections" });
+    const added = await callTool(client, "add_items", {
+      list: "Sections #sections",
+      items: [
+        { name: "Oat milk", section: "dairy-eggs" },
+        { name: "Hammer", section: "none" },
+        { name: "Mystery", section: "auto" },
+      ],
+    });
+    expect(added.isError, errorText(added)).toBeFalsy();
+    expect((await itemNamed("Sections #sections", "Oat milk")).section).toBe(
+      "dairy-eggs",
+    );
+    expect((await itemNamed("Sections #sections", "Hammer")).section).toBe(
+      "none",
+    );
+    // Not sorted yet: no classifier runs in the tests.
+    expect(
+      (await itemNamed("Sections #sections", "Mystery")).section,
+    ).toBeNull();
+
+    await callTool(client, "check_items", {
+      list: "Sections #sections",
+      items: ["Oat milk"],
+    });
+    const updated = await callTool(client, "update_item", {
+      list: "Sections #sections",
+      item: "Oat milk",
+      section: "frozen",
+    });
+    expect(updated.isError, errorText(updated)).toBeFalsy();
+    // A change of the section only does not uncheck the item.
+    expect(updated.structuredContent).toMatchObject({
+      section: "frozen",
+      checked: true,
+    });
+  });
+
+  it("refuses a section that is not in the file", async () => {
+    const result = await client.callTool({
+      name: "add_items",
+      arguments: {
+        list: "Sections #sections",
+        items: [{ name: "Bread", section: "not-a-section" }],
+      },
+    });
+    expect(result.isError).toBe(true);
+  });
+});

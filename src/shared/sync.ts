@@ -131,6 +131,16 @@ export interface ItemRecord {
    * the client got from an older server has no value: read it as null.
    */
   outOfStockAt: number | null;
+  /**
+   * The store section: a section key, "none", or null (not sorted yet). A
+   * row from an older server has no value: read it as null.
+   */
+  section?: string | null;
+  /**
+   * False if a person selected the section. A row from an older server has
+   * no value: read it as true.
+   */
+  sectionAuto?: boolean;
   createdBy: string;
   createdAt: number;
   updatedBy: string;

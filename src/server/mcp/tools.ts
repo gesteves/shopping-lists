@@ -46,6 +46,7 @@ import {
   type HistoryRow,
 } from "../history";
 import { applyOps } from "../ops";
+import { isValidSection, SECTION_KEYS } from "../sections/catalog";
 import {
   readDeletedItems,
   readDeletedLists,
@@ -107,6 +108,19 @@ const url = urlField.describe(
   "A link to a web page for the item, such as a product page. Only http and https URLs. An empty string removes it",
 );
 
+const SECTION_HELP = `The store section of the item, for the order of the shop: ${SECTION_KEYS.join(", ")}; "none" for an item that a grocery store does not sell`;
+
+const sectionIn = z
+  .enum(["auto", "none", ...SECTION_KEYS] as [string, ...string[]])
+  .describe(
+    `${SECTION_HELP}. "auto" lets the app select it. Leave it out to let the app select it for a new item`,
+  );
+
+/** The op value of a section of the input: null for "auto". */
+function sectionArg(section: string): string | null {
+  return section === "auto" ? null : section;
+}
+
 const listOut = z.object({ list_id: z.string(), name: z.string() });
 const privateOut = z
   .boolean()
@@ -135,6 +149,10 @@ const itemOut = z.object({
   out_of_stock: z
     .boolean()
     .describe("True if someone marked the item out of stock at the store"),
+  section: z
+    .string()
+    .nullable()
+    .describe(`${SECTION_HELP}. Null if it is not sorted yet`),
 });
 const addedOut = z.object({ by: z.string(), at: z.iso.datetime() });
 const changedOut = addedOut.extend({
@@ -583,6 +601,7 @@ function toItemOut(item: ServerItemRecord) {
     checked_at: item.checkedAt === null ? null : iso(item.checkedAt),
     unchecked_at: item.uncheckedAt === null ? null : iso(item.uncheckedAt),
     out_of_stock: item.outOfStockAt !== null,
+    section: isValidSection(item.section) ? item.section! : null,
   };
 }
 
@@ -1007,6 +1026,7 @@ export const TOOLS = [
             quantity: quantity.optional().describe("Default 1"),
             notes: notes.optional(),
             url: url.optional(),
+            section: sectionIn.optional(),
           }),
         )
         .min(1)
@@ -1035,6 +1055,8 @@ export const TOOLS = [
           ...(item.quantity !== undefined && { quantity: item.quantity }),
           ...(item.notes !== undefined && { notes: item.notes }),
           ...(item.url !== undefined && { url: item.url }),
+          ...(item.section !== undefined &&
+            item.section !== "auto" && { section: item.section }),
         },
       }));
       const results = apply(ctx, ids, specs);
@@ -1063,7 +1085,7 @@ export const TOOLS = [
     name: "update_item",
     title: "Update an item",
     description:
-      "Change the name, the quantity, the notes, or the url of an item, or mark it out of stock or in stock. A change to a checked item also unchecks it, because the person is going to buy it again. Marking an item out of stock also unchecks it.",
+      "Change the name, the quantity, the notes, the url, or the store section of an item, or mark it out of stock or in stock. A change of the section only does not uncheck the item. A change to a checked item also unchecks it, because the person is going to buy it again. Marking an item out of stock also unchecks it.",
     scope: "lists:write",
     annotations: {
       readOnlyHint: false,
@@ -1077,6 +1099,7 @@ export const TOOLS = [
       quantity: quantity.optional(),
       notes: notes.optional(),
       url: url.optional(),
+      section: sectionIn.optional(),
       out_of_stock: z
         .boolean()
         .optional()
@@ -1093,13 +1116,15 @@ export const TOOLS = [
         // eslint-disable-next-line @typescript-eslint/no-unused-vars -- not a field
         idempotency_key,
         out_of_stock,
+        section,
         ...fields
       } = input;
       const list = resolveList(ctx, ref);
       const [item] = resolveItems(ctx, list, [itemArg]);
-      const set = Object.fromEntries(
+      const set: Record<string, unknown> = Object.fromEntries(
         Object.entries(fields).filter(([, v]) => v !== undefined),
       );
+      if (section !== undefined) set.section = sectionArg(section);
       const specs: OpSpec[] = [];
       if (Object.keys(set).length > 0) {
         specs.push({
@@ -1115,7 +1140,7 @@ export const TOOLS = [
       }
       if (specs.length === 0) {
         throw new ToolError(
-          "Give a name, a quantity, notes, a url, or out_of_stock to change.",
+          "Give a name, a quantity, notes, a url, a section, or out_of_stock to change.",
         );
       }
       apply(ctx, idMaker(ctx, "update_item", input), specs);

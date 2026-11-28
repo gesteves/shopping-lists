@@ -12,6 +12,7 @@ import { handleClientLog, resetClientLogLimits } from "./client-log";
 import { Notifier, QUIET_MS } from "./notify/worker";
 import { PresenceStore } from "./presence";
 import { saveSubscription, sendToUser } from "./push";
+import { SectionWorker } from "./sections/worker";
 import { SummaryWorker } from "./summary/worker";
 import { handlePull, handlePush } from "./sync";
 
@@ -69,7 +70,7 @@ function json(path: string, body: unknown) {
 }
 
 describe("the log has no personal data", () => {
-  it("in sync, push, notifications, summaries, presence, and client errors", async () => {
+  it("in sync, push, notifications, summaries, sections, presence, and client errors", async () => {
     const logs = captureLogs();
     const clock = new HlcClock("server", undefined, () => NOW);
 
@@ -158,6 +159,17 @@ describe("the log has no personal data", () => {
     await worker.tick();
     await worker.tick();
 
+    // The section worker, with a fake Claude: one name sorted, one failed.
+    const sections = new SectionWorker({
+      db,
+      now: () => now,
+      config: { model: "claude-sonnet-5-5", thinking: false },
+      classify: async (inputs) =>
+        inputs.map((_, i) => (i === 0 ? "deli" : null)),
+    });
+    sections.sweep();
+    await sections.idle();
+
     // Presence, and a browser error that quotes the item name.
     new PresenceStore({ emit: () => {} }).set(SAM.id, {
       clientId: CLIENT,
@@ -182,6 +194,7 @@ describe("the log has no personal data", () => {
       "info [push] sent",
       "warn [push] failed",
       "info [summary] done",
+      "info [sections] classified",
       "debug [presence] set",
       "warn [client] error",
     ]) {

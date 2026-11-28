@@ -35,10 +35,14 @@ function item(page: Page, name: string) {
   return page.getByRole("checkbox", { name: new RegExp(`^${name}\\b`) });
 }
 
-/** The item names, in the order on the screen. */
+/**
+ * The item names, in the order on the screen: the unchecked items, then the
+ * checked items (a list of their own, below a divider).
+ */
 async function order(page: Page) {
   return page
-    .getByRole("list", { name: copy.list.items })
+    .getByRole("list", { name: copy.list.items, exact: true })
+    .or(page.getByRole("list", { name: copy.list.checkedItems }))
     .getByRole("checkbox")
     .evaluateAll((els) => els.map((el) => el.getAttribute("data-name")));
 }
