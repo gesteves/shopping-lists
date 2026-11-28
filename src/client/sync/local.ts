@@ -106,7 +106,7 @@ export async function mutateLocal(
 ): Promise<Op> {
   return db.transaction(
     "rw",
-    [db.meta, db.outbox, db.lists, db.items],
+    [db.meta, db.outbox, db.lists, db.items, db.sections],
     async () => {
       const { clientId, clock } = await loadClock(db);
       const op = opSchema.parse({
@@ -122,13 +122,18 @@ export async function mutateLocal(
       const state: LocalState = {
         lists: new Map((await db.lists.toArray()).map((l) => [l.id, l])),
         items: new Map(),
+        sections: new Map((await db.sections.toArray()).map((s) => [s.key, s])),
       };
       const rows =
         "itemId" in op.args && op.type !== "addItem"
           ? [await db.items.get(op.args.itemId)]
           : "listId" in op.args
             ? await db.items.where("listId").equals(op.args.listId).toArray()
-            : [];
+            : op.type === "deleteSection"
+              ? await db.items
+                  .filter((i) => i.section === op.args.key)
+                  .toArray()
+              : [];
       for (const row of rows) if (row) state.items.set(row.id, row);
 
       const changed = applyLocal(state, op, userId);
@@ -137,6 +142,9 @@ export async function mutateLocal(
       );
       await db.items.bulkPut(
         [...changed.items].map((id) => state.items.get(id)!),
+      );
+      await db.sections.bulkPut(
+        [...changed.sections].map((key) => state.sections.get(key)!),
       );
       return op;
     },
@@ -150,11 +158,23 @@ export async function mutateLocal(
 export async function rebuildView(db: ClientDb): Promise<void> {
   await db.transaction(
     "rw",
-    [db.serverLists, db.serverItems, db.lists, db.items, db.outbox, db.meta],
+    [
+      db.serverLists,
+      db.serverItems,
+      db.serverSections,
+      db.lists,
+      db.items,
+      db.sections,
+      db.outbox,
+      db.meta,
+    ],
     async () => {
       const state: LocalState = {
         lists: new Map((await db.serverLists.toArray()).map((l) => [l.id, l])),
         items: new Map((await db.serverItems.toArray()).map((i) => [i.id, i])),
+        sections: new Map(
+          (await db.serverSections.toArray()).map((s) => [s.key, s]),
+        ),
       };
       const userId = (await getMeta(db, "userId")) ?? "";
       for (const entry of await db.outbox.orderBy("seq").toArray()) {
@@ -162,8 +182,9 @@ export async function rebuildView(db: ClientDb): Promise<void> {
       }
       // Write only the rows that changed. A full rewrite at each sync makes
       // large transactions that block the writes of the user.
-      await writeChanged(db.lists, state.lists);
-      await writeChanged(db.items, state.items);
+      await writeChanged(db.lists, state.lists, (r) => r.id);
+      await writeChanged(db.items, state.items, (r) => r.id);
+      await writeChanged(db.sections, state.sections, (r) => r.key);
     },
   );
 }
@@ -177,15 +198,16 @@ function sameRecord(a: object, b: object): boolean {
   return true;
 }
 
-async function writeChanged<T extends { id: string }>(
-  table: EntityTable<T, "id">,
+async function writeChanged<T extends object, K extends keyof T>(
+  table: EntityTable<T, K>,
   next: Map<string, T>,
+  keyOf: (row: T) => string,
 ) {
   const current = await table.toArray();
-  const gone = current.filter((row) => !next.has(row.id)).map((row) => row.id);
-  const before = new Map(current.map((row) => [row.id, row]));
+  const gone = current.filter((row) => !next.has(keyOf(row))).map(keyOf);
+  const before = new Map(current.map((row) => [keyOf(row), row]));
   const changed = [...next.values()].filter((row) => {
-    const old = before.get(row.id);
+    const old = before.get(keyOf(row));
     return !old || !sameRecord(old, row);
   });
   if (gone.length > 0) await table.bulkDelete(gone as never);
@@ -205,7 +227,7 @@ export async function savePullPage(
 ): Promise<void> {
   await db.transaction(
     "rw",
-    [db.serverLists, db.serverItems, db.users, db.meta],
+    [db.serverLists, db.serverItems, db.serverSections, db.users, db.meta],
     async () => {
       // An old server sends no `now`.
       if (typeof page.now === "number") await saveClockOffset(db, page.now);
@@ -215,6 +237,13 @@ export async function savePullPage(
       await db.serverLists.bulkPut(page.lists);
       await db.serverItems.bulkPut(page.items);
       await db.users.bulkPut(page.users);
+      // All the sections, when they changed: they replace the old ones.
+      if (page.sections) {
+        await db.serverSections.clear();
+        await db.serverSections.bulkPut(page.sections);
+        if (page.sectionsTag)
+          await setMeta(db, "sectionsTag", page.sectionsTag);
+      }
       if (marker) {
         marker.lists.push(...page.lists.map((l) => l.id));
         marker.items.push(...page.items.map((i) => i.id));
@@ -268,7 +297,7 @@ async function clearData(db: ClientDb, keepFor?: string) {
   await db.outbox
     .filter((e) => keepFor === undefined || e.userId !== keepFor)
     .delete();
-  await db.meta.bulkDelete(["cursor", "purgedSeq", "resetting"]);
+  await db.meta.bulkDelete(["cursor", "purgedSeq", "resetting", "sectionsTag"]);
 }
 
 /**

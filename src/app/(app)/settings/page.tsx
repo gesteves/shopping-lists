@@ -9,6 +9,7 @@ import { KeepScreenOnSetting } from "../_components/keep-screen-on";
 import { ConnectedApps } from "./connected-apps";
 import { NotificationSettings } from "./notification-settings";
 import { SignOutForm } from "./sign-out-form";
+import { StoreSectionsSetting } from "./store-sections";
 
 export const metadata: Metadata = {
   title: copy.app.pageTitle(copy.settings.title),
@@ -33,6 +34,7 @@ async function Settings() {
     <>
       <NotificationSettings />
       <KeepScreenOnSetting />
+      <StoreSectionsSetting />
       <ConnectedApps
         apps={listConnectedApps(getDb(), user.id)}
         mcpUrl={mcpResource()}

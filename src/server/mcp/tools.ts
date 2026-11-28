@@ -21,14 +21,25 @@ import { nameKey } from "@/shared/names";
 import {
   ITEM_NAME_MAX,
   LIST_NAME_MAX,
+  SECTION_NONE,
   itemName,
   listName,
   notes as notesField,
   opSchema,
   quantity,
+  sectionHints,
+  sectionLabel,
   url as urlField,
   type OpInput,
 } from "@/shared/ops";
+import {
+  SECTION_HINT_MAX,
+  SECTION_HINTS_MAX,
+  SECTION_LABEL_MAX,
+  cleanHints,
+  labelKey,
+  newSectionKey,
+} from "@/shared/sections";
 import type {
   ItemRecord,
   ListRecord,
@@ -46,8 +57,11 @@ import {
   type HistoryRow,
 } from "../history";
 import { applyOps } from "../ops";
-import { SECTIONS } from "@/copy/sections";
-import { isValidSection, sectionLabel } from "../sections/catalog";
+import {
+  loadCatalog,
+  readSectionRows,
+  type Catalog,
+} from "../sections/catalog";
 import {
   readDeletedItems,
   readDeletedLists,
@@ -55,6 +69,7 @@ import {
   readListItems,
   readLiveLists,
   readUsers,
+  readSectionItemCounts,
   searchLiveItems,
   type ServerItemRecord,
 } from "../queries";
@@ -109,20 +124,36 @@ const url = urlField.describe(
   "A link to a web page for the item, such as a product page. Only http and https URLs. An empty string removes it",
 );
 
-const SECTION_HELP = `The store section of the item, for the order of the shop, as a key: ${SECTIONS.map((s) => `${s.key} (${s.label})`).join(", ")}; "none" for an item that a grocery store does not sell`;
+const SECTION_HELP =
+  'The store section of the item, for the order of the shop: the key of a section of list_sections, or "none" for an item that a grocery store does not sell';
 
 const sectionIn = z
-  .enum(["auto", "none", ...SECTIONS.map((s) => s.key)] as [
-    string,
-    ...string[],
-  ])
+  .string()
+  .trim()
+  .min(1)
+  .max(SECTION_LABEL_MAX)
   .describe(
-    `${SECTION_HELP}. "auto" lets the app select it. Leave it out to let the app select it for a new item`,
+    `${SECTION_HELP}. The label of a section is good too. "auto" lets the app select it. Leave it out to let the app select it for a new item`,
   );
 
-/** The op value of a section of the input: null for "auto". */
-function sectionArg(section: string): string | null {
-  return section === "auto" ? null : section;
+/**
+ * The op value of a section of the input: null for "auto", "none", or the
+ * key of a live section (by key or label, case-insensitive). Else a
+ * ToolError with the sections.
+ */
+function sectionArg(catalog: Catalog, value: string): string | null {
+  const key = labelKey(value);
+  if (key === "auto") return null;
+  if (key === SECTION_NONE) return SECTION_NONE;
+  const found =
+    catalog.sections.find((s) => s.key === value.toLowerCase()) ??
+    catalog.sections.find((s) => labelKey(s.label) === key);
+  if (found) return found.key;
+  throw new ToolError(
+    `No store section matches “${value}”. Nothing was changed. Use "auto", "none", or one of: ${catalog.sections
+      .map((s) => `${s.key} (${s.label})`)
+      .join(", ")}.`,
+  );
 }
 
 const listOut = z.object({ list_id: z.string(), name: z.string() });
@@ -594,13 +625,17 @@ const REJECTED: Record<RejectReason, string> = {
   not_owner: "Only the person who made the list can make it private or shared.",
   privacy_mismatch:
     "An item cannot move between a private list and a shared list. Copy it to the other list with copy_items instead, and delete it here if the user wants.",
+  section_not_found:
+    "The store section does not exist. Call list_sections to see the sections.",
+  section_exists:
+    "A different store section has this key or this label. Call list_sections, and try again.",
 };
 
 function iso(ms: number): string {
   return new Date(ms).toISOString();
 }
 
-function toItemOut(item: ServerItemRecord) {
+function toItemOut(item: ServerItemRecord, catalog: Catalog) {
   return {
     item_id: item.id,
     name: item.name,
@@ -611,10 +646,71 @@ function toItemOut(item: ServerItemRecord) {
     checked_at: item.checkedAt === null ? null : iso(item.checkedAt),
     unchecked_at: item.uncheckedAt === null ? null : iso(item.uncheckedAt),
     out_of_stock: item.outOfStockAt !== null,
-    section: isValidSection(item.section) ? item.section! : null,
-    section_label: sectionLabel(item.section),
+    section: catalog.isValid(item.section) ? item.section! : null,
+    section_label: catalog.label(item.section),
   };
 }
+
+// --- store sections ----------------------------------------------------------
+
+type SectionRow = ReturnType<typeof readSectionRows>[number];
+
+const sectionRef = z
+  .string()
+  .trim()
+  .min(1)
+  .max(SECTION_LABEL_MAX)
+  .describe("The key of the section, or its label (case-insensitive)");
+const sectionRefs = z.array(sectionRef).min(1).max(50);
+const hintList = z
+  .array(z.string().trim().min(1).max(SECTION_HINT_MAX))
+  .max(SECTION_HINTS_MAX);
+const sectionOut = z.object({
+  section: z
+    .string()
+    .describe(
+      "The key of the section: a fixed ID from its first label. It does not change on a rename: go by the label and the hints",
+    ),
+  label: z.string().describe("The name of the section to show to the user"),
+  hints: z
+    .array(z.string())
+    .describe("What the section has. The app uses them to sort the items"),
+});
+
+/** The section for a reference among `rows`: by key, then by label. */
+function findSection(
+  rows: readonly SectionRow[],
+  ref: string,
+): SectionRow | undefined {
+  const key = labelKey(ref);
+  return (
+    rows.find((r) => r.key === ref.toLowerCase()) ??
+    rows.find((r) => labelKey(r.label) === key)
+  );
+}
+
+interface SectionValues {
+  key: string;
+  label: string;
+  hints: string[];
+}
+
+function toSectionOut(row: SectionValues) {
+  return { section: row.key, label: row.label, hints: row.hints };
+}
+
+const sectionUpdateOut = sectionOut.extend({
+  result: z.enum([
+    "updated",
+    "unchanged",
+    "not_found",
+    "label_taken",
+    "too_many_hints",
+  ]),
+});
+const sectionRestoreOut = sectionOut.extend({
+  result: z.enum(["restored", "not_deleted", "not_found", "label_taken"]),
+});
 
 // --- the tools -------------------------------------------------------------------
 
@@ -703,12 +799,13 @@ export const TOOLS = [
       const items = readListItems(list.id, ctx.db).filter(
         (i) => include_checked || !i.checked,
       );
+      const catalog = loadCatalog(ctx.db);
       return {
         list_id: list.id,
         name: list.name,
         private: list.private,
         items: items.map((item) => ({
-          ...toItemOut(item),
+          ...toItemOut(item, catalog),
           added: { by: who(item.createdBy), at: iso(item.createdAt) },
           last_changed: {
             by: who(item.updatedBy),
@@ -733,15 +830,18 @@ export const TOOLS = [
         itemOut.extend({ list_id: z.string(), list_name: z.string() }),
       ),
     }),
-    run: (ctx, { query }) => ({
-      items: searchLiveItems(nameKey(query), 50, ctx.userId, ctx.db).map(
-        (r) => ({
-          ...toItemOut(r.item),
-          list_id: r.item.listId,
-          list_name: r.listName,
-        }),
-      ),
-    }),
+    run: (ctx, { query }) => {
+      const catalog = loadCatalog(ctx.db);
+      return {
+        items: searchLiveItems(nameKey(query), 50, ctx.userId, ctx.db).map(
+          (r) => ({
+            ...toItemOut(r.item, catalog),
+            list_id: r.item.listId,
+            list_name: r.listName,
+          }),
+        ),
+      };
+    },
   }),
 
   defineTool({
@@ -1057,6 +1157,10 @@ export const TOOLS = [
       const { list: ref, items } = input;
       const list = resolveList(ctx, ref);
       const ids = idMaker(ctx, "add_items", input);
+      const catalog = loadCatalog(ctx.db);
+      const picks = items.map((item) =>
+        item.section === undefined ? null : sectionArg(catalog, item.section),
+      );
       const specs = items.map((item, i) => ({
         type: "addItem" as const,
         args: {
@@ -1066,8 +1170,7 @@ export const TOOLS = [
           ...(item.quantity !== undefined && { quantity: item.quantity }),
           ...(item.notes !== undefined && { notes: item.notes }),
           ...(item.url !== undefined && { url: item.url }),
-          ...(item.section !== undefined &&
-            item.section !== "auto" && { section: item.section }),
+          ...(picks[i] !== null && { section: picks[i] }),
         },
       }));
       const results = apply(ctx, ids, specs);
@@ -1135,7 +1238,8 @@ export const TOOLS = [
       const set: Record<string, unknown> = Object.fromEntries(
         Object.entries(fields).filter(([, v]) => v !== undefined),
       );
-      if (section !== undefined) set.section = sectionArg(section);
+      const catalog = loadCatalog(ctx.db);
+      if (section !== undefined) set.section = sectionArg(catalog, section);
       const specs: OpSpec[] = [];
       if (Object.keys(set).length > 0) {
         specs.push({
@@ -1158,7 +1262,7 @@ export const TOOLS = [
       const after = readListItems(list.id, ctx.db).find(
         (i) => i.id === item.id,
       );
-      return toItemOut(after ?? item);
+      return toItemOut(after ?? item, catalog);
     },
   }),
 
@@ -1200,10 +1304,11 @@ export const TOOLS = [
         const now = new Map(
           readListItems(list.id, ctx.db).map((i) => [i.id, i]),
         );
+        const catalog = loadCatalog(ctx.db);
         return {
           list_id: list.id,
           name: list.name,
-          items: items.map((i) => toItemOut(now.get(i.id) ?? i)),
+          items: items.map((i) => toItemOut(now.get(i.id) ?? i, catalog)),
         };
       },
     }),
@@ -1332,11 +1437,12 @@ export const TOOLS = [
       const after = new Map(
         readListItems(list.id, ctx.db).map((i) => [i.id, i]),
       );
+      const catalog = loadCatalog(ctx.db);
       return {
         list_id: list.id,
         name: list.name,
         items: [...results.values()].map(({ item, result }) => ({
-          ...toItemOut(after.get(item.id) ?? item),
+          ...toItemOut(after.get(item.id) ?? item, catalog),
           result,
         })),
       };
@@ -1384,10 +1490,11 @@ export const TOOLS = [
       }
       // A move unchecks the item: return the items as they are now.
       const after = new Map(readListItems(to.id, ctx.db).map((i) => [i.id, i]));
+      const catalog = loadCatalog(ctx.db);
       return {
         from_list_id: from.id,
         to_list_id: to.id,
-        items: items.map((i) => toItemOut(after.get(i.id) ?? i)),
+        items: items.map((i) => toItemOut(after.get(i.id) ?? i, catalog)),
       };
     },
   }),
@@ -1560,4 +1667,318 @@ export const TOOLS = [
       },
     }),
   ),
+  defineTool({
+    name: "list_sections",
+    title: "List the store sections",
+    description:
+      "The store sections, by label, for all lists and both people. Each section has a key, a label, hints (what it has), and the number of items in it now. The app uses the labels and the hints to sort the items. A key does not change when a section is renamed, thus its words can be old: go by the label and the hints.",
+    scope: "lists:read",
+    annotations: READ,
+    input: z.object({
+      include_deleted: z
+        .boolean()
+        .default(false)
+        .describe(
+          "True to also get the deleted sections, for restore_sections",
+        ),
+    }),
+    output: z.object({
+      sections: z.array(
+        sectionOut.extend({
+          items: z.int().describe("The live items in the section now"),
+          deleted: z.boolean(),
+        }),
+      ),
+    }),
+    run: (ctx, { include_deleted }) => {
+      const counts = readSectionItemCounts(ctx.userId, ctx.db);
+      const rows = readSectionRows(ctx.db)
+        .filter((r) => include_deleted || r.deletedAt === null)
+        .sort((a, b) => a.label.localeCompare(b.label, "en"));
+      return {
+        sections: rows.map((row) => ({
+          ...toSectionOut(row),
+          items: row.deletedAt === null ? (counts.get(row.key) ?? 0) : 0,
+          deleted: row.deletedAt !== null,
+        })),
+      };
+    },
+  }),
+
+  defineTool({
+    name: "add_sections",
+    title: "Add store sections",
+    description:
+      "Add store sections, for all lists. A section with the same label as a live section is not added again. The label of a deleted section brings it back, with the new hints. After the add, the app sorts again each item whose section it selected.",
+    scope: "lists:write",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+    },
+    input: z.object({
+      sections: z
+        .array(
+          z.object({
+            label: sectionLabel.describe(
+              'The name of the section, such as "Baby"',
+            ),
+            hints: sectionHints
+              .optional()
+              .describe(
+                'What the section has, such as "Diapers" and "Baby Food"',
+              ),
+          }),
+        )
+        .min(1)
+        .max(50),
+      idempotency_key: idempotencyKey,
+    }),
+    output: z.object({
+      sections: z.array(
+        sectionOut.extend({
+          result: z.enum(["added", "restored", "already_exists"]),
+        }),
+      ),
+    }),
+    run: (ctx, input) => {
+      const rows = readSectionRows(ctx.db);
+      const live = rows.filter((r) => r.deletedAt === null);
+      const taken = new Set(live.map((r) => r.key));
+      const labels = new Map<string, SectionValues>(
+        live.map((r) => [labelKey(r.label), r]),
+      );
+      const specs: OpSpec[] = [];
+      const out: z.output<typeof sectionOut>[] = [];
+      const results: ("added" | "restored" | "already_exists")[] = [];
+      for (const entry of input.sections) {
+        const same = labels.get(labelKey(entry.label));
+        if (same) {
+          out.push(toSectionOut(same));
+          results.push("already_exists");
+          continue;
+        }
+        const key = newSectionKey(entry.label, taken);
+        const hints = cleanHints(entry.hints ?? []);
+        taken.add(key);
+        const row = { key, label: entry.label, hints };
+        labels.set(labelKey(entry.label), row);
+        specs.push({ type: "addSection", args: row });
+        out.push(toSectionOut(row));
+        results.push(
+          rows.some((r) => r.key === key && r.deletedAt !== null)
+            ? "restored"
+            : "added",
+        );
+      }
+      if (specs.length > 0) {
+        apply(ctx, idMaker(ctx, "add_sections", input), specs);
+      }
+      return {
+        sections: out.map((section, i) => ({ ...section, result: results[i] })),
+      };
+    },
+  }),
+
+  defineTool({
+    name: "update_sections",
+    title: "Update store sections",
+    description:
+      "Rename store sections, or change their hints (what they have), for all lists. hints replaces all the hints; add_hints and remove_hints change only those hints. After a change, the app sorts again each item whose section it selected.",
+    scope: "lists:write",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+    },
+    input: z.object({
+      sections: z
+        .array(
+          z.object({
+            section: sectionRef,
+            label: sectionLabel.optional().describe("A new label"),
+            hints: hintList.optional().describe("All the new hints"),
+            add_hints: hintList.optional().describe("Hints to add"),
+            remove_hints: hintList
+              .optional()
+              .describe("Hints to remove (case-insensitive)"),
+          }),
+        )
+        .min(1)
+        .max(50),
+      idempotency_key: idempotencyKey,
+    }),
+    output: z.object({ sections: z.array(sectionUpdateOut) }),
+    run: (ctx, input) => {
+      const live = readSectionRows(ctx.db).filter((r) => r.deletedAt === null);
+      // The labels after each change of this call, for a rename check.
+      const labels = new Map(live.map((r) => [r.key, r.label]));
+      const specs: OpSpec[] = [];
+      const out: z.output<typeof sectionUpdateOut>[] = [];
+      for (const entry of input.sections) {
+        const row = findSection(live, entry.section);
+        if (!row) {
+          out.push({
+            section: entry.section,
+            label: entry.section,
+            hints: [],
+            result: "not_found",
+          });
+          continue;
+        }
+        const current = {
+          key: row.key,
+          label: labels.get(row.key) ?? row.label,
+          hints: row.hints,
+        };
+        const label = entry.label ?? current.label;
+        const taken = [...labels].some(
+          ([key, other]) =>
+            key !== row.key && labelKey(other) === labelKey(label),
+        );
+        if (taken) {
+          out.push({ ...toSectionOut(current), result: "label_taken" });
+          continue;
+        }
+        const removed = new Set((entry.remove_hints ?? []).map(labelKey));
+        const hints = cleanHints([
+          ...(entry.hints ?? current.hints),
+          ...(entry.add_hints ?? []),
+        ]).filter((hint) => !removed.has(labelKey(hint)));
+        if (hints.length > SECTION_HINTS_MAX) {
+          out.push({ ...toSectionOut(current), result: "too_many_hints" });
+          continue;
+        }
+        const fields: { label?: string; hints?: string[] } = {};
+        if (label !== current.label) fields.label = label;
+        if (
+          hints.length !== current.hints.length ||
+          hints.some((hint, i) => hint !== current.hints[i])
+        ) {
+          fields.hints = hints;
+        }
+        const after = { key: row.key, label, hints };
+        if (Object.keys(fields).length === 0) {
+          out.push({ ...toSectionOut(after), result: "unchanged" });
+          continue;
+        }
+        labels.set(row.key, label);
+        specs.push({ type: "updateSection", args: { key: row.key, fields } });
+        out.push({ ...toSectionOut(after), result: "updated" });
+      }
+      if (specs.length > 0) {
+        apply(ctx, idMaker(ctx, "update_sections", input), specs);
+      }
+      return { sections: out };
+    },
+  }),
+
+  defineTool({
+    name: "delete_sections",
+    title: "Delete store sections",
+    description:
+      "Delete store sections, for all lists and both people. Each item in a deleted section goes back to the section that the app selects, also an item where a person selected that section. restore_sections brings a section back, but not the selections. Confirm with the user first.",
+    scope: "lists:write",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+    },
+    input: z.object({
+      sections: sectionRefs,
+      idempotency_key: idempotencyKey,
+    }),
+    output: z.object({
+      deleted: z.array(
+        sectionOut.extend({
+          items: z
+            .int()
+            .describe("The items that the app sorts again, on all lists"),
+        }),
+      ),
+      not_found: z.array(z.string()),
+    }),
+    run: (ctx, input) => {
+      const live = readSectionRows(ctx.db).filter((r) => r.deletedAt === null);
+      const found = new Map<string, SectionRow>();
+      const missing: string[] = [];
+      for (const ref of input.sections) {
+        const row = findSection(live, ref);
+        if (row) found.set(row.key, row);
+        else missing.push(ref);
+      }
+      const rows = [...found.values()];
+      const results =
+        rows.length > 0
+          ? apply(
+              ctx,
+              idMaker(ctx, "delete_sections", input),
+              rows.map((r) => ({
+                type: "deleteSection" as const,
+                args: { key: r.key },
+              })),
+            )
+          : [];
+      return {
+        deleted: rows.map((row, i) => ({
+          ...toSectionOut(row),
+          items: countOf(results[i]),
+        })),
+        not_found: missing,
+      };
+    },
+  }),
+
+  defineTool({
+    name: "restore_sections",
+    title: "Restore deleted store sections",
+    description:
+      "Bring back deleted store sections, for all lists. The items of a section do not come back to it at once: the app sorts them again.",
+    scope: "lists:write",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+    },
+    input: z.object({
+      sections: sectionRefs,
+      idempotency_key: idempotencyKey,
+    }),
+    output: z.object({ sections: z.array(sectionRestoreOut) }),
+    run: (ctx, input) => {
+      const rows = readSectionRows(ctx.db);
+      const live = rows.filter((r) => r.deletedAt === null);
+      // For a label, the last delete first.
+      const deleted = rows
+        .filter((r) => r.deletedAt !== null)
+        .sort((a, b) => b.deletedAt!.getTime() - a.deletedAt!.getTime());
+      const labels = new Set(live.map((r) => labelKey(r.label)));
+      const specs: OpSpec[] = [];
+      const out: z.output<typeof sectionRestoreOut>[] = [];
+      for (const ref of input.sections) {
+        const row = findSection(deleted, ref);
+        const alive = row ? undefined : findSection(live, ref);
+        if (alive) {
+          out.push({ ...toSectionOut(alive), result: "not_deleted" });
+        } else if (!row) {
+          out.push({
+            section: ref,
+            label: ref,
+            hints: [],
+            result: "not_found",
+          });
+        } else if (labels.has(labelKey(row.label))) {
+          out.push({ ...toSectionOut(row), result: "label_taken" });
+        } else {
+          labels.add(labelKey(row.label));
+          specs.push({ type: "restoreSection", args: { key: row.key } });
+          out.push({ ...toSectionOut(row), result: "restored" });
+        }
+      }
+      if (specs.length > 0) {
+        apply(ctx, idMaker(ctx, "restore_sections", input), specs);
+      }
+      return { sections: out };
+    },
+  }),
 ];

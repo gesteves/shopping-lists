@@ -9,8 +9,8 @@ import { prompts } from "@/prompts";
 import { SECTION_NONE } from "@/shared/ops";
 import { requestStructured } from "../claude";
 import { log } from "../log";
+import type { Section } from "@/shared/sections";
 import { FALLBACK_BETA } from "../notify/summarize";
-import { SECTION_KEYS } from "./catalog";
 
 export const MODELS = {
   sonnet: "claude-sonnet-5-5",
@@ -78,6 +78,8 @@ export interface ClassifyInput {
  */
 export type Classifier = (
   inputs: readonly ClassifyInput[],
+  /** The live sections now: the prompt and the answer keys. */
+  sections: readonly Section[],
 ) => Promise<(string | null)[] | null>;
 
 /** Send at most this much of the notes. */
@@ -98,10 +100,17 @@ export function classifyInput(inputs: readonly ClassifyInput[]) {
   };
 }
 
-function outputSchema() {
-  const keys = [SECTION_NONE, ...SECTION_KEYS] as [string, ...string[]];
+/**
+ * The answer: the name (label) of a section for each id, or null for "not
+ * sold in a grocery store". The model sees no keys: a key does not change
+ * on a rename, thus an old key can tell a wrong story. Labels are unique.
+ */
+function outputSchema(sections: readonly Section[]) {
+  const labels = sections.map((s) => s.label) as [string, ...string[]];
   return z.object({
-    results: z.array(z.object({ id: z.int(), section: z.enum(keys) })),
+    results: z.array(
+      z.object({ id: z.int(), section: z.enum(labels).nullable() }),
+    ),
   });
 }
 
@@ -142,14 +151,16 @@ export function createClassifier(
     (apiKey ? new Anthropic({ apiKey, timeout: 15_000, maxRetries: 1 }) : null);
   if (!client) return null;
   const config = options.config ?? configFromEnv();
-  const format = betaZodOutputFormat(outputSchema());
 
-  return async (inputs) => {
+  return async (inputs, sections) => {
     if (inputs.length === 0) return [];
+    // The keys change when a person edits the sections: make the format
+    // for each request.
+    const format = betaZodOutputFormat(outputSchema(sections));
     const result = await requestStructured(client, "sections", {
       ...requestParams(config),
       output_config: { effort: "low", format },
-      system: prompts.sectionClassifier.system,
+      system: prompts.sectionClassifier.system(sections),
       messages: [
         { role: "user", content: JSON.stringify(classifyInput(inputs)) },
       ],
@@ -158,10 +169,13 @@ export function createClassifier(
       log.warn("sections", "no output", { reason: result.reason });
       return null;
     }
-    const sections: (string | null)[] = inputs.map(() => null);
+    const answers: (string | null)[] = inputs.map(() => null);
+    const keys = new Map(sections.map((s) => [s.label, s.key]));
     for (const { id, section } of result.output.results) {
-      if (id >= 0 && id < inputs.length) sections[id] = section;
+      if (id < 0 || id >= inputs.length) continue;
+      answers[id] =
+        section === null ? SECTION_NONE : (keys.get(section) ?? null);
     }
-    return sections;
+    return answers;
   };
 }

@@ -36,7 +36,7 @@
 // event for each op type and list, with their count. Older bulk rows (one
 // row, no item) stay as they are. Each event keeps only the snapshot keys
 // of its type (SNAPSHOT_KEYS).
-import type { OpType } from "@/shared/ops";
+import type { ListOpType as OpType } from "@/shared/ops";
 import { snapshotFor, type ActivityEvent } from "./types";
 
 type BulkType = "clearChecked" | "uncheckAll" | "checkAll";

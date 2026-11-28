@@ -9,7 +9,12 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import type { ItemClocks, ListClocks, OpType } from "../shared/ops";
+import type {
+  ItemClocks,
+  ListClocks,
+  ListOpType,
+  SectionClocks,
+} from "../shared/ops";
 import { VIA } from "../shared/ops";
 
 const now = sql`(unixepoch() * 1000)`;
@@ -399,10 +404,9 @@ export const items = sqliteTable(
      */
     outOfStockAt: integer("out_of_stock_at", { mode: "timestamp_ms" }),
     /**
-     * The store section: a key of src/copy/sections.ts, "none" (not sold in
-     * a grocery store), or null (not sorted yet). Text, not an enum: a
-     * change of the sections needs no migration. A key that is not in the
-     * file counts as null.
+     * The store section: the key of a section (the `sections` table),
+     * "none" (not sold in a grocery store), or null (not sorted yet). The
+     * key of a deleted or missing section counts as null.
      */
     section: text("section"),
     /**
@@ -436,13 +440,45 @@ export const items = sqliteTable(
 );
 
 /**
+ * The store sections, for all lists and both people. The people edit them
+ * through applyOps (addSection, updateSection, deleteSection,
+ * restoreSection). A deleted section stays as a tombstone: an add of its
+ * key brings it back. The pull sends all rows when they change (the
+ * `sections` tag), thus the rows have no seq. Migration 0014 adds the first
+ * sections.
+ */
+export const storeSections = sqliteTable("sections", {
+  key: text("key").primaryKey(),
+  label: text("label").notNull(),
+  /** What the section has. Only the classifier reads them. */
+  hints: text("hints", { mode: "json" })
+    .$type<string[]>()
+    .notNull()
+    .default([]),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(now),
+  /** Null for a section of the first migration. */
+  updatedBy: text("updated_by").references(userRef, { onDelete: "set null" }),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(now),
+  updatedVia: text("updated_via", { enum: VIA }).notNull().default("app"),
+  deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+  clocks: text("clocks", { mode: "json" })
+    .$type<SectionClocks>()
+    .notNull()
+    .default({}),
+});
+
+/**
  * One section for each item name (`name_key`), for all lists. A new item
  * gets the section of its name from here, with no Claude call. It is not
  * synced: the clients get the section on each item.
  */
 export const nameSections = sqliteTable("name_sections", {
   nameKey: text("name_key").primaryKey(),
-  /** A key of src/copy/sections.ts, or "none". */
+  /** A section key, or "none". */
   section: text("section").notNull(),
   /** False if a person selected it. The classifier never replaces it. */
   auto: integer("auto", { mode: "boolean" }).notNull(),
@@ -540,7 +576,7 @@ export type ActivityVia = (typeof ACTIVITY_VIA)[number];
  * made itself (#152). `expireItem`: the expiry deleted a checked item
  * (#112).
  */
-export type ActivityType = OpType | "expireItem";
+export type ActivityType = ListOpType | "expireItem";
 
 /**
  * One row for each change: the history of the lists and items (#152). The

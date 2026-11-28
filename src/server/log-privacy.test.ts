@@ -93,6 +93,17 @@ describe("the log has no personal data", () => {
             name: `${MARK} other`,
           }),
           op("createList", { listId: LIST, name: `${MARK} Again` }),
+          // A store section with a label and a hint, and a delete.
+          op("addSection", {
+            key: "zqx-baby",
+            label: `${MARK} Baby`,
+            hints: [`${MARK} Diapers`],
+          }),
+          op("updateSection", {
+            key: "zqx-baby",
+            fields: { label: `${MARK} Infant` },
+          }),
+          op("deleteSection", { key: "deli" }),
         ],
       }),
       { id: SAM.id },

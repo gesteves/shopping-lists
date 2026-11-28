@@ -49,6 +49,10 @@ const VALID: Record<OpType, unknown> = {
   markOutOfStock: { itemId: ITEM },
   markInStock: { itemId: ITEM },
   setListPrivate: { listId: LIST, private: true },
+  addSection: { key: "baby", label: "Baby", hints: ["Diapers"] },
+  updateSection: { key: "baby", fields: { hints: [] } },
+  deleteSection: { key: "baby" },
+  restoreSection: { key: "baby" },
 };
 
 // Bad args for each type.
@@ -101,13 +105,24 @@ const INVALID: Record<OpType, unknown[]> = {
   markOutOfStock: [{}, { itemId: ITEM, outOfStock: true }],
   markInStock: [{ listId: LIST }],
   setListPrivate: [{ listId: LIST }, { listId: LIST, private: "yes" }],
+  addSection: [
+    { key: "baby" },
+    { key: "Baby", label: "Baby" },
+    { key: "none", label: "None" },
+    { key: "auto", label: "Auto" },
+    { key: "baby", label: " " },
+    { key: "baby", label: "Baby", hints: [""] },
+  ],
+  updateSection: [{ key: "baby", fields: {} }, { key: "baby" }],
+  deleteSection: [{}, { key: "a_b" }],
+  restoreSection: [{ key: "" }],
 };
 
 describe("op schemas", () => {
   it("cover every op type", () => {
     expect(Object.keys(VALID).sort()).toEqual([...OP_TYPES].sort());
     expect(Object.keys(opSchemas).sort()).toEqual([...OP_TYPES].sort());
-    expect(OP_TYPES).toHaveLength(17);
+    expect(OP_TYPES).toHaveLength(21);
   });
 
   for (const type of OP_TYPES) {

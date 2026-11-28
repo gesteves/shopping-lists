@@ -6,7 +6,6 @@
 // Keep this file free of imports from the app: the server, the client,
 // the service worker, and the e2e tests all import it.
 import { pluralFor } from "./plural";
-import { SORTED_SECTIONS } from "./sections";
 
 const plural = pluralFor("en");
 
@@ -319,10 +318,11 @@ export const en = {
     gone: (name: string) => `${q(name)} isn’t on this list anymore.`,
   },
 
-  /** Store sections. The sections themselves are in sections.ts. */
+  /**
+   * Store sections. The sections themselves are data: the people edit them
+   * on /settings/sections.
+   */
   sections: {
-    /** By label: the order of the dropdown and the grouped view. */
-    all: SORTED_SECTIONS,
     /** The label of the dropdown in the add bar and the item sheet. */
     label: "Section",
     auto: "Auto",
@@ -335,6 +335,37 @@ export const en = {
     other: "Other",
     /** The switch on the list page, for this list on this device. */
     group: "Group by section",
+    /** The last option of the dropdown: it opens the section editor. */
+    edit: "Edit sections…",
+
+    // Settings, and the section editor (/settings/sections).
+    title: "Store sections",
+    count: (n: number) =>
+      plural(n, { one: `${n} section`, other: `${n} sections` }),
+    settingsHint: "Used to group grocery items together in a list.",
+    manage: "Edit sections",
+    back: "Settings",
+    intro:
+      "Sections are used to group grocery items together in a list. Adding, editing, or deleting a section will categorize the items again.",
+    add: "Add section",
+    addTitle: "Add section",
+    editTitle: (label: string) => `Edit ${q(label)}`,
+    name: "Name",
+    namePlaceholder: "Bakery",
+    nameTaken: (label: string) =>
+      `There’s already a section named ${q(label)}.`,
+    hints: "Example products",
+    hintsHint:
+      "This helps the AI identify which products belong in this section.",
+    hintsPlaceholder: "Add one or more products",
+    /** The badge of a row: the items in the section now. */
+    items: (n: number) => plural(n, { one: `${n} item`, other: `${n} items` }),
+    empty: "There are no sections. Items aren’t grouped until you add one.",
+    delete: "Delete section",
+    deleted: (label: string, n: number) =>
+      n === 0
+        ? `Deleted ${q(label)}.`
+        : `Deleted ${q(label)}. Claude will sort its ${plural(n, { one: "item", other: `${n} items` })} again.`,
   },
 
   presence: {
@@ -380,6 +411,8 @@ export const en = {
       op_conflict: "it conflicts with a change from another person",
       not_owner: "only the person who made the list can change that",
       privacy_mismatch: "items can’t move between private and shared lists",
+      section_not_found: "the section doesn’t exist anymore",
+      section_exists: "there’s already a section with that name",
       invalid: "the change wasn’t valid",
     },
     mergedUnchecked: (name: string) =>

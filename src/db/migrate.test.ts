@@ -107,6 +107,9 @@ describe("runMigrations", () => {
           .map((c) => c.name)
           .join(","),
       );
+    const sections = sqlite
+      .prepare("SELECT key, hints FROM sections ORDER BY key")
+      .all() as { key: string; hints: string }[];
     const result = {
       tables,
       lists: indexes("lists"),
@@ -132,11 +135,16 @@ describe("runMigrations", () => {
       "oauth_resources",
       "processed_ops",
       "push_subscriptions",
+      "sections",
       "server_seq",
       "sessions",
       "users",
       "verifications",
     ]);
+    // The first store sections, from the code file before the editor.
+    expect(sections).toHaveLength(27);
+    expect(sections.map((r) => r.key)).toContain("produce");
+    expect(JSON.parse(sections[0].hints)).toBeInstanceOf(Array);
     expect(result.lists).toContain("seq");
     expect(result.items).toEqual(
       expect.arrayContaining(["seq", "list_id,name_key", "name_key"]),

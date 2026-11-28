@@ -2,8 +2,13 @@
 
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { itemHistory } from "@/client/format";
-import { useUsers } from "@/client/hooks";
-import { isValidSection, sectionFor } from "@/client/sections";
+import { useSections, useUsers } from "@/client/hooks";
+import {
+  NO_SECTIONS,
+  isValidSection,
+  sectionFor,
+  type SectionIndex,
+} from "@/client/sections";
 import { mutate } from "@/client/sync";
 import { useMedia } from "@/client/use-media";
 import { copy } from "@/copy";
@@ -79,17 +84,17 @@ export function ItemSheet({
 }
 
 /** The select value of an item: its selected section, or Auto. */
-function selectValue(item: ItemRecord): string {
-  return item.sectionAuto === false && isValidSection(item.section)
+function selectValue(item: ItemRecord, sections: SectionIndex): string {
+  return item.sectionAuto === false && isValidSection(item.section, sections)
     ? item.section!
     : AUTO;
 }
 
 /** The text of the Auto option: the section that Claude selected. */
-function autoLabel(item: ItemRecord): string {
+function autoLabel(item: ItemRecord, sections: SectionIndex): string {
   if (item.sectionAuto === false) return copy.sections.auto;
   if (item.section === SECTION_NONE) return copy.sections.autoNone;
-  const section = sectionFor(item.section);
+  const section = sectionFor(item.section, sections);
   return section
     ? copy.sections.autoWith(section.label)
     : copy.sections.autoPending;
@@ -101,6 +106,7 @@ function Field({ children }: { children: ReactNode }) {
 
 function SheetForm({ item, onDone }: { item: ItemRecord; onDone: () => void }) {
   const users = useUsers();
+  const sections = useSections() ?? NO_SECTIONS;
   // The values when the sheet opened. A save sends only the fields that the
   // user changed, thus it keeps an edit of the other person in the meantime.
   const [initial] = useState(item);
@@ -109,7 +115,10 @@ function SheetForm({ item, onDone }: { item: ItemRecord; onDone: () => void }) {
   const [notes, setNotes] = useState(item.notes);
   // A row from an older server has no url.
   const [url, setUrl] = useState(item.url ?? "");
-  const [section, setSection] = useState(selectValue(item));
+  // The sections load after the first render: then the picked section is
+  // valid. Until the person changes it, follow the item.
+  const [picked, setSection] = useState<string | null>(null);
+  const section = picked ?? selectValue(item, sections);
   const urlField = useRef<UrlFieldHandle>(null);
 
   async function save(event: FormEvent) {
@@ -130,7 +139,9 @@ function SheetForm({ item, onDone }: { item: ItemRecord; onDone: () => void }) {
     if (quantity !== initial.quantity) fields.quantity = quantity;
     if (link !== (initial.url ?? "")) fields.url = link;
     if (notes.trim() !== initial.notes.trim()) fields.notes = notes.trim();
-    if (section !== selectValue(initial)) fields.section = sectionArg(section);
+    if (picked !== null && picked !== selectValue(initial, sections)) {
+      fields.section = sectionArg(picked);
+    }
     if (Object.keys(fields).length > 0) {
       await mutate({ type: "updateItem", args: { itemId: item.id, fields } });
     }
@@ -162,7 +173,7 @@ function SheetForm({ item, onDone }: { item: ItemRecord; onDone: () => void }) {
           <SectionSelect
             value={section}
             onChange={setSection}
-            autoLabel={autoLabel(item)}
+            autoLabel={autoLabel(item, sections)}
           />
         </div>
       </div>

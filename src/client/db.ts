@@ -2,13 +2,15 @@
 // docs/PLAN.md.
 //
 // There are two layers:
-//   - serverLists and serverItems: the rows as the last pull gave them.
-//   - lists and items: the view. It is the server rows with the pending
-//     outbox ops applied on top. The UI reads only the view.
+//   - serverLists, serverItems, and serverSections: the rows as the last
+//     pull gave them.
+//   - lists, items, and sections: the view. It is the server rows with the
+//     pending outbox ops applied on top. The UI reads only the view.
 // After each sync, rebuildView() makes the view again from the two layers.
 // Thus a rejected op goes away, and a merged row is dropped.
 import { Dexie, type EntityTable } from "dexie";
 import type { Op } from "@/shared/ops";
+import type { SectionRecord } from "@/shared/sections";
 import type { ItemRecord, ListRecord, UserRecord } from "@/shared/sync";
 
 export interface OutboxEntry {
@@ -61,6 +63,8 @@ export interface MetaValues {
    * summaryKey (#143).
    */
   summaryKeys: boolean;
+  /** The `sectionsTag` of the last pull that sent the sections. */
+  sectionsTag: string;
 }
 
 export interface MetaEntry<K extends keyof MetaValues = keyof MetaValues> {
@@ -74,6 +78,8 @@ export class ClientDb extends Dexie {
   serverLists!: EntityTable<ListRecord, "id">;
   serverItems!: EntityTable<ItemRecord, "id">;
   users!: EntityTable<UserRecord, "id">;
+  sections!: EntityTable<SectionRecord, "key">;
+  serverSections!: EntityTable<SectionRecord, "key">;
   outbox!: EntityTable<OutboxEntry, "seq">;
   meta!: EntityTable<MetaEntry, "key">;
 
@@ -89,6 +95,8 @@ export class ClientDb extends Dexie {
       outbox: "++seq, &opId",
       meta: "key",
     });
+    // The store sections (the section editor).
+    this.version(2).stores({ sections: "key", serverSections: "key" });
   }
 }
 

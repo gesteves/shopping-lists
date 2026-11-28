@@ -1,6 +1,6 @@
 // Test helpers for the notifier. Not used at runtime.
 import type { ActivitySnapshot } from "@/db/schema";
-import type { OpType } from "@/shared/ops";
+import type { ListOpType as OpType } from "@/shared/ops";
 import type { ActivityEvent } from "@/server/notify/types";
 
 let id = 0;

@@ -14,6 +14,7 @@ import { readJson } from "./json";
 import { log } from "./log";
 import { applyOps, type Actor, type ApplyOptions } from "./ops";
 import { readChanges, readSeqState, readUsers } from "./queries";
+import { readSectionRecords, sectionsTag } from "./sections/catalog";
 import { summaryWorkerRunning } from "./summary/worker";
 
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -124,7 +125,7 @@ export function handlePull(
     });
     return badRequest(parsed.error);
   }
-  const { since, seen, limit } = parsed.data;
+  const { since, seen, limit, sections: knownTag } = parsed.data;
   const started = performance.now();
 
   let resetCause: "ahead" | "purged" | undefined;
@@ -143,6 +144,9 @@ export function handlePull(
     const reset = resetCause !== undefined;
     const from = reset ? 0 : since;
     const changes = readChanges(from, limit, userId, tx);
+    // About 30 small rows: send all of them when the tag changed.
+    const sections = readSectionRecords(tx);
+    const tag = sectionsTag(sections);
     return {
       reset,
       lists: changes.lists,
@@ -157,6 +161,8 @@ export function handlePull(
       purgedSeq: state.purgedSeq,
       now: now(),
       summaries: options.summaries ?? summaryWorkerRunning(),
+      sections: tag === knownTag ? null : sections,
+      sectionsTag: tag,
     };
   });
   // A pull with no changes is routine: each poke and each focus makes one.
@@ -166,12 +172,18 @@ export function handlePull(
     cursor: body.cursor,
     lists: body.lists.length,
     items: body.items.length,
+    sections: body.sections?.length,
     more: body.hasMore,
     reset: resetCause,
     ms: Math.round(performance.now() - started),
   };
   if (resetCause === "ahead") log.warn("sync", "pull", fields);
-  else if (resetCause || body.lists.length > 0 || body.items.length > 0) {
+  else if (
+    resetCause ||
+    body.lists.length > 0 ||
+    body.items.length > 0 ||
+    body.sections
+  ) {
     log.info("sync", "pull", fields);
   } else log.debug("sync", "pull", fields);
   return json(body);

@@ -14,6 +14,7 @@ import {
   type ListSummary,
   type ListView,
 } from "./queries";
+import { indexSections, type SectionIndex } from "./sections";
 import { buildCandidates, type Candidate } from "./suggest";
 import {
   getSyncEngine,
@@ -38,6 +39,35 @@ export function useListSummaries(): ListSummary[] | undefined {
  */
 export function useList(id: string): ListView | null | undefined {
   return useLiveQuery(() => readList(getClientDb(), id), [id]);
+}
+
+/** The live store sections, by label and by key. */
+export function useSections(): SectionIndex | undefined {
+  return useLiveQuery(
+    async () => indexSections(await getClientDb().sections.toArray()),
+    [],
+  );
+}
+
+/**
+ * The number of live items in each section (by key), on the live lists of
+ * this device.
+ */
+export function useSectionCounts(): Map<string, number> | undefined {
+  return useLiveQuery(async () => {
+    const db = getClientDb();
+    const live = new Set(
+      (await db.lists.toArray()).filter((l) => !l.deletedAt).map((l) => l.id),
+    );
+    const counts = new Map<string, number>();
+    await db.items.each((item) => {
+      if (item.deletedAt !== null || !item.section || !live.has(item.listId)) {
+        return;
+      }
+      counts.set(item.section, (counts.get(item.section) ?? 0) + 1);
+    });
+    return counts;
+  }, []);
 }
 
 /** The number of changes that the server does not have yet. */

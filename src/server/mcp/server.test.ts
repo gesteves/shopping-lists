@@ -271,6 +271,11 @@ describe("tools/list", () => {
       "clear_checked",
       "uncheck_all",
       "check_all",
+      "list_sections",
+      "add_sections",
+      "update_sections",
+      "delete_sections",
+      "restore_sections",
     ]);
     expect(second.body.result.tools).toEqual(first.body.result.tools);
   });
@@ -289,7 +294,13 @@ describe("tools/list", () => {
     );
     expect(byName.list_lists.annotations.readOnlyHint).toBe(true);
     expect(byName.get_history.annotations.readOnlyHint).toBe(true);
-    for (const name of ["delete_list", "delete_items", "clear_checked"]) {
+    expect(byName.list_sections.annotations.readOnlyHint).toBe(true);
+    for (const name of [
+      "delete_list",
+      "delete_items",
+      "clear_checked",
+      "delete_sections",
+    ]) {
       expect(byName[name].annotations.destructiveHint, name).toBe(true);
     }
     for (const name of [
@@ -1834,5 +1845,122 @@ describe("store sections", () => {
       },
     });
     expect(result.isError).toBe(true);
+    expect(errorText(result)).toMatch(/produce \(Produce\)/);
+  });
+
+  it("list_sections gives the sections by label, with their items", async () => {
+    const got = await callTool(client, "list_sections", {});
+    expect(got.isError, errorText(got)).toBeFalsy();
+    const sections = got.structuredContent.sections as Json[];
+    expect(sections.length).toBeGreaterThanOrEqual(27);
+    const labels = sections.map((s) => s.label as string);
+    expect(labels).toEqual(
+      [...labels].sort((a, b) => a.localeCompare(b, "en")),
+    );
+    expect(sections.find((s) => s.section === "produce")).toMatchObject({
+      label: "Produce",
+      deleted: false,
+      hints: expect.arrayContaining(["Fresh Fruit"]),
+    });
+    expect(sections.find((s) => s.section === "frozen")?.items).toBe(1);
+  });
+
+  it("adds, updates, deletes, and restores sections in bulk", async () => {
+    const added = await callTool(client, "add_sections", {
+      sections: [
+        { label: "Baby Things", hints: ["Diapers"] },
+        { label: "produce" },
+      ],
+      idempotency_key: "add-sections-1",
+    });
+    expect(added.isError, errorText(added)).toBeFalsy();
+    expect(added.structuredContent.sections).toEqual([
+      {
+        section: "baby-things",
+        label: "Baby Things",
+        hints: ["Diapers"],
+        result: "added",
+      },
+      expect.objectContaining({ section: "produce", result: "already_exists" }),
+    ]);
+    // A retry with the same key adds nothing.
+    const retry = await callTool(client, "add_sections", {
+      sections: [
+        { label: "Baby Things", hints: ["Diapers"] },
+        { label: "produce" },
+      ],
+      idempotency_key: "add-sections-1",
+    });
+    expect(
+      (retry.structuredContent.sections as Json[]).map((s) => s.result),
+    ).toEqual(["already_exists", "already_exists"]);
+
+    const updated = await callTool(client, "update_sections", {
+      sections: [
+        {
+          section: "baby things",
+          add_hints: ["Baby Food", "diapers"],
+          remove_hints: ["DIAPERS"],
+        },
+        { section: "baby-things", label: "Produce" },
+        { section: "nope-x" },
+      ],
+    });
+    expect(updated.isError, errorText(updated)).toBeFalsy();
+    expect(
+      (updated.structuredContent.sections as Json[]).map((s) => [
+        s.result,
+        s.hints,
+      ]),
+    ).toEqual([
+      ["updated", ["Baby Food"]],
+      ["label_taken", ["Diapers"]],
+      ["not_found", []],
+    ]);
+
+    // A label is good for the section of an item too.
+    await callTool(client, "add_items", {
+      list: "Sections #sections",
+      items: [{ name: "Wipes", section: "Baby Things" }],
+    });
+    expect(await itemNamed("Sections #sections", "Wipes")).toMatchObject({
+      section: "baby-things",
+      section_label: "Baby Things",
+    });
+
+    const deleted = await callTool(client, "delete_sections", {
+      sections: ["baby-things", "nope-x"],
+    });
+    expect(deleted.isError, errorText(deleted)).toBeFalsy();
+    expect(deleted.structuredContent).toEqual({
+      deleted: [
+        {
+          section: "baby-things",
+          label: "Baby Things",
+          hints: ["Baby Food"],
+          items: 1,
+        },
+      ],
+      not_found: ["nope-x"],
+    });
+    // The item goes back to Auto: not sorted, with no classifier here.
+    expect(await itemNamed("Sections #sections", "Wipes")).toMatchObject({
+      section: null,
+    });
+    const listed = await callTool(client, "list_sections", {
+      include_deleted: true,
+    });
+    expect(
+      (listed.structuredContent.sections as Json[]).find(
+        (s) => s.section === "baby-things",
+      ),
+    ).toMatchObject({ deleted: true });
+
+    const restored = await callTool(client, "restore_sections", {
+      sections: ["Baby Things", "produce", "nope-x"],
+    });
+    expect(
+      (restored.structuredContent.sections as Json[]).map((s) => s.result),
+    ).toEqual(["restored", "not_deleted", "not_found"]);
   });
 });
