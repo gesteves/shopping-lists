@@ -10,21 +10,17 @@ import { KeepScreenOnSwitch } from "../../_components/keep-screen-on";
  * notifications of a list are only in Settings. On a narrow screen the
  * switches wrap.
  *
- * "Group by section" is there only if the items of the list (also the
- * checked ones) make 2 groups or more (groupCount): else the groups change
- * nothing. It is disabled until the setting is known, and while the
- * unchecked items make fewer than 2 groups (for example, all are checked).
+ * "Group by section" is there only if the unchecked items make 2 groups or
+ * more (groupCount): else the groups change nothing. It is disabled only
+ * until the setting is known.
  */
 export function ListSwitches({
   listId,
   showGroup,
-  canGroup,
 }: {
   listId: string;
-  /** False if all the items make fewer than 2 groups. */
-  showGroup: boolean;
   /** False if the unchecked items make fewer than 2 groups. */
-  canGroup: boolean;
+  showGroup: boolean;
 }) {
   const grouped = useGroupBySection(listId);
   return (
@@ -33,7 +29,7 @@ export function ListSwitches({
       {showGroup && (
         <wa-switch
           suppressHydrationWarning
-          disabled={grouped === undefined || !canGroup}
+          disabled={grouped === undefined}
           checked={grouped === true}
           onChange={(event) =>
             setGroupBySection(

@@ -71,13 +71,12 @@ export function ListView() {
   // the checked items as one list. The divider shows that the checked items
   // are not part of the last section.
   const uncheckedItems = shownItems.filter((i) => !i.checked);
-  // Groups only where they change something: 2 groups or more. The switch
-  // shows if all the items (also the checked ones) make 2 groups, thus it
-  // stays while the shopper checks off items. It is disabled, and the list
-  // shows no groups, if the unchecked items make fewer than 2.
-  const showGroup = groupCount(view?.items ?? []) >= 2;
-  const canGroup = groupCount(uncheckedItems) >= 2;
-  const grouped = useGroupBySection(id) === true && showGroup && canGroup;
+  // Groups only where they change something: the unchecked items make 2
+  // groups or more. If not, there is no switch and no groups (owner's
+  // choice: one state for "nothing to group", not a hidden and a disabled
+  // one). The setting stays, and comes back with 2 groups.
+  const showGroup = groupCount(uncheckedItems) >= 2;
+  const grouped = useGroupBySection(id) === true && showGroup;
   const checkedItems = shownItems.filter((i) => i.checked);
   const groups = grouped ? groupBySection(uncheckedItems) : [];
   const row = (item: ItemRecord) => (
@@ -109,11 +108,7 @@ export function ListView() {
       ) : (
         <>
           <ListHeader view={view} />
-          <ListSwitches
-            listId={view.list.id}
-            showGroup={showGroup}
-            canGroup={canGroup}
-          />
+          <ListSwitches listId={view.list.id} showGroup={showGroup} />
           {/* Keep the live region in the DOM, so that a screen reader reads the callout when it shows. */}
           <div aria-live="polite">
             {view.items.length === 0 ? (
