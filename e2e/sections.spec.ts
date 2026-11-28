@@ -99,7 +99,7 @@ test("groups the items by the selected section, by label", async ({ page }) => {
   await expect.poll(() => headings(page)).toHaveLength(3);
 });
 
-test("shows Group by section only for 2 groups or more, and disables it for fewer unchecked", async ({
+test("shows Group by section only while the unchecked items make 2 groups or more", async ({
   page,
 }) => {
   await signIn(page);
@@ -132,10 +132,16 @@ test("shows Group by section only for 2 groups or more, and disables it for fewe
   await expect(switchControl(page, copy.sections.group)).toBeVisible();
   await expect(toggle).toBeEnabled();
 
-  // The unchecked items are in one section now: disabled, but there.
+  // Group, then check off the only snack: the unchecked items are in one
+  // section now. No switch and no groups; the setting stays.
+  await switchControl(page, copy.sections.group).click();
+  await expect.poll(() => headings(page)).toHaveLength(2);
   await item(page, cookies).click();
   await expect(item(page, cookies)).toHaveAttribute("aria-checked", "true");
-  await expect(toggle).toBeDisabled();
+  await expect(toggle).toHaveCount(0);
+  await expect.poll(() => headings(page)).toEqual([]);
+  // Uncheck it: two groups again, grouped as before.
   await item(page, cookies).click();
-  await expect(toggle).toBeEnabled();
+  await expect(toggle).toBeChecked();
+  await expect.poll(() => headings(page)).toHaveLength(2);
 });
