@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { nameSections } from "@/db/schema";
+import { copy } from "@/copy";
 import { SECTIONS, type Section } from "@/copy/sections";
 import { prompts } from "@/prompts";
 import { SECTION_NONE } from "@/shared/ops";
@@ -21,6 +22,16 @@ export const VALID_SECTIONS: readonly string[] = [
 ];
 
 const VALID = new Set(VALID_SECTIONS);
+
+const LABELS = new Map<string, string>([
+  ...SECTIONS.map((s) => [s.key, s.label] as const),
+  [SECTION_NONE, copy.sections.none],
+]);
+
+/** The label of a valid section ("none" too), or null. */
+export function sectionLabel(value: string | null | undefined): string | null {
+  return value == null ? null : (LABELS.get(value) ?? null);
+}
 
 /** True if the value is a key of the file, or "none". */
 export function isValidSection(value: string | null | undefined): boolean {

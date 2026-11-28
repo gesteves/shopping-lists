@@ -46,7 +46,8 @@ import {
   type HistoryRow,
 } from "../history";
 import { applyOps } from "../ops";
-import { isValidSection, SECTION_KEYS } from "../sections/catalog";
+import { SECTIONS } from "@/copy/sections";
+import { isValidSection, sectionLabel } from "../sections/catalog";
 import {
   readDeletedItems,
   readDeletedLists,
@@ -108,10 +109,13 @@ const url = urlField.describe(
   "A link to a web page for the item, such as a product page. Only http and https URLs. An empty string removes it",
 );
 
-const SECTION_HELP = `The store section of the item, for the order of the shop: ${SECTION_KEYS.join(", ")}; "none" for an item that a grocery store does not sell`;
+const SECTION_HELP = `The store section of the item, for the order of the shop, as a key: ${SECTIONS.map((s) => `${s.key} (${s.label})`).join(", ")}; "none" for an item that a grocery store does not sell`;
 
 const sectionIn = z
-  .enum(["auto", "none", ...SECTION_KEYS] as [string, ...string[]])
+  .enum(["auto", "none", ...SECTIONS.map((s) => s.key)] as [
+    string,
+    ...string[],
+  ])
   .describe(
     `${SECTION_HELP}. "auto" lets the app select it. Leave it out to let the app select it for a new item`,
   );
@@ -153,6 +157,12 @@ const itemOut = z.object({
     .string()
     .nullable()
     .describe(`${SECTION_HELP}. Null if it is not sorted yet`),
+  section_label: z
+    .string()
+    .nullable()
+    .describe(
+      'The name of the section to show to the user, such as "Dairy, Cheese & Eggs". Null if it is not sorted yet',
+    ),
 });
 const addedOut = z.object({ by: z.string(), at: z.iso.datetime() });
 const changedOut = addedOut.extend({
@@ -602,6 +612,7 @@ function toItemOut(item: ServerItemRecord) {
     unchecked_at: item.uncheckedAt === null ? null : iso(item.uncheckedAt),
     out_of_stock: item.outOfStockAt !== null,
     section: isValidSection(item.section) ? item.section! : null,
+    section_label: sectionLabel(item.section),
   };
 }
 
