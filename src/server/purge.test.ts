@@ -7,7 +7,8 @@ import { opSchema, type Op } from "@/shared/ops";
 import { SAM, createTestDb } from "@/test/db";
 import { activity, mcpOutputs, processedOps } from "@/db/schema";
 import { bus } from "./bus";
-import { applyOps, expireCheckedItems } from "./ops";
+import { applyOps, expireCheckedItems, setAutoSections } from "./ops";
+import { readDeletedLists } from "./queries";
 import {
   EXPIRE_EVERY_MS,
   purgeTombstones,
@@ -258,6 +259,53 @@ describe("purgeTombstones", () => {
     expect(result).toMatchObject({ lists: 0, items: 0, tombstoned: 0 });
     expect(result.purgedSeq).toBe(0);
     expect(getItem(ITEM)?.deletedAt).not.toBeNull();
+  });
+
+  it("keeps purged_seq old after a section change of an old tombstone (#179)", () => {
+    const old = NOW - 40 * DAY;
+    apply(
+      old,
+      op("createList", { listId: LIST, name: "Shop" }, old),
+      op("addItem", { itemId: ITEM, listId: LIST, name: "Milk" }, old),
+      op("deleteItem", { itemId: ITEM }, old + 1),
+    );
+    const tombstoneSeq = getItem(ITEM)!.seq;
+    apply(
+      NOW - DAY,
+      op("addItem", { itemId: ITEM_2, listId: LIST, name: "Milk" }, NOW - DAY),
+    );
+    setAutoSections([{ key: "milk", section: "dairy-eggs" }], {
+      db,
+      now: () => NOW,
+    });
+    expect(getItem(ITEM_2)?.section).toBe("dairy-eggs");
+    // The purge deletes the tombstone, with its old seq: no client resets.
+    const result = purge();
+    expect(result).toMatchObject({ items: 1 });
+    expect(result.purgedSeq).toBe(tombstoneSeq);
+  });
+
+  it("hides a deleted list from a restore after the purge time (#179)", () => {
+    const old = NOW - 40 * DAY;
+    apply(
+      old,
+      op("createList", { listId: LIST, name: "Old" }, old),
+      op("addItem", { itemId: ITEM, listId: LIST, name: "Milk" }, old),
+      op("deleteList", { listId: LIST }, old + 1),
+    );
+    apply(
+      NOW - DAY,
+      op("createList", { listId: LIST_2, name: "New" }, NOW - DAY),
+      op("deleteList", { listId: LIST_2 }, NOW - DAY + 1),
+    );
+    const deleted = () =>
+      readDeletedLists(SAM.id, db, NOW).map((list) => list.id);
+    // Also before the purge runs: the purge can make the items tombstones
+    // at each time after the limit.
+    expect(deleted()).toEqual([LIST_2]);
+    expect(purge()).toMatchObject({ tombstoned: 1 });
+    expect(getList(LIST)).toBeDefined();
+    expect(deleted()).toEqual([LIST_2]);
   });
 
   it("keeps processed_ops for 180 days, thus an old retry is a duplicate", () => {

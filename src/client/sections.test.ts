@@ -358,6 +358,31 @@ describe("applyLocal with section ops", () => {
     expect(s.sections.get("snacks")?.deletedAt).toBeNull();
   });
 
+  it("brings a section back with an edit only if no live section has its label (#179)", () => {
+    const s = state([]);
+    applyLocal(s, op("deleteSection", { key: "snacks" }), ME);
+    applyLocal(
+      s,
+      op("addSection", { key: "snack-foods", label: "Snack Foods" }),
+      ME,
+    );
+    applyLocal(
+      s,
+      op("updateSection", { key: "snacks", fields: { hints: ["Chips"] } }),
+      ME,
+    );
+    expect(s.sections.get("snacks")?.deletedAt).toBe(T);
+    applyLocal(
+      s,
+      op("updateSection", { key: "snacks", fields: { label: "Chips" } }),
+      ME,
+    );
+    expect(s.sections.get("snacks")).toMatchObject({
+      label: "Chips",
+      deletedAt: null,
+    });
+  });
+
   it("treats a pick of a deleted section as Auto", () => {
     const s = state([]);
     applyLocal(
