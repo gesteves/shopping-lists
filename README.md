@@ -1,6 +1,6 @@
 # Shopping Lists
 
-A private household shopping list app. It is a mobile-first web app that you install on the iPhone Home Screen and use in the store, with a two-pane layout for planning on a laptop. It works offline, shows changes from the other person in real time, sends push notifications, and lets Claude read and edit the lists through an MCP server.
+A private household shopping list app. It's a mobile-first web app that you install on the iPhone home screen and use in the store, with a two-pane layout for planning on a laptop. It works offline, shows changes from the other person in real time, sends push notifications, and lets Claude read and edit the lists through an MCP server.
 
 <img width="2880" height="1800" alt="Screen Shot 2026-11-29 at 12 56 28" src="https://github.com/user-attachments/assets/dd54e839-b221-4a3c-90ab-785ccfe71de5" />
 
@@ -20,7 +20,7 @@ A private household shopping list app. It is a mobile-first web app that you ins
 
 **Offline and sync**
 
-- All changes go to the device first, so the app works with no connection. The changes sync when the connection comes back.
+- The app works offline; the changes sync when the connection comes back.
 - The header shows when the app is offline.
 - When two people change the same item, each field keeps the latest change. For example, one person can check an item while the other changes its notes.
 
@@ -40,7 +40,7 @@ A private household shopping list app. It is a mobile-first web app that you ins
 <img width="2880" height="1800" alt="Screen Shot 2026-11-29 at 13 02 55" src="https://github.com/user-attachments/assets/69e086cc-2cba-47bb-aede-41dde2603ca7" />
 
 - A remote MCP server at `/mcp`. Claude (claude.ai, Claude Desktop, Claude Code, and Duet) can read the lists, add and check items, and do other list actions.
-- MCP Apps support: in a client that shows apps (such as claude.ai), Shopping Lists shows interactive widgets. In these views, you can check items off, change the quantity, edit items, and add items.
+- MCP Apps support: in a client that shows apps (such as claude.ai), Shopping Lists shows interactive widgets. In these views, you can check items off, change the quantity, edit items, and add items, and changes from the other person show up within a few seconds.
 - Claude connects with OAuth through the same Google sign-in. Settings shows the connector URL and the connected apps, and you can disconnect each app.
 
 **Other**
@@ -55,7 +55,7 @@ One Next.js server on one Fly.io machine, with SQLite on a volume. The browser k
 
 [`docs/PLAN.md`](docs/PLAN.md) has the architecture and the decisions. [`docs/ops.md`](docs/ops.md) has the backup and restore steps.
 
-**Stack:** Next.js 16 (App Router), TypeScript, Tailwind, Web Awesome Pro, Font Awesome Pro, SQLite with Drizzle, Dexie, Serwist, Better Auth, the MCP TypeScript SDK, and the Anthropic SDK.
+**Stack:** Next.js 16 (App Router), TypeScript, Tailwind, Web Awesome Pro, Font Awesome Pro, SQLite with Drizzle, Dexie, Serwist, Better Auth, the MCP TypeScript SDK and MCP Apps SDK, and the Anthropic SDK.
 
 ## Setup
 
@@ -91,7 +91,7 @@ Fill in `.env.local`:
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | From the Google OAuth client. |
 | `ALLOWED_EMAILS` | The Google emails that can sign in, separated by commas. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Make them with `npx web-push generate-vapid-keys`. Without them, the app sends no notifications. |
-| `ANTHROPIC_API_KEY` | Optional. For the notification and list summaries. |
+| `ANTHROPIC_API_KEY` | Optional. For the notification and list summaries, and to sort items into store sections. |
 | `DATABASE_PATH` | Optional. The default is `./data/dev.db`. |
 
 The Litestream and R2 values are only for production.
@@ -115,7 +115,7 @@ Push notifications and the offline cache need the production build, because the 
 
 ### Admins
 
-An admin is a user who can do more than the other users. Set and remove admins from a terminal, by email. The person must sign in one time first. An admin must also be in `ALLOWED_EMAILS`.
+An admin can edit the store sections (Settings → Store sections). Set and remove admins from a terminal, by email. The person must sign in one time first. An admin must also be in `ALLOWED_EMAILS`.
 
 ```sh
 npm run admin -- grant <email>
@@ -128,6 +128,7 @@ On Fly, use `fly ssh console -a <app> -C "node /usr/local/lib/admin.mjs grant <e
 ### Test
 
 ```sh
+npm run format:check
 npm run lint
 npm run typecheck
 npm test
@@ -155,6 +156,6 @@ The app runs on one Fly.io machine, behind Cloudflare. Do not add a second machi
 
    For the first deploy of a new app, R2 has no replica yet. Thus set `ALLOW_EMPTY_REPLICA=1` before the first deploy, check that Litestream wrote the first replica, then remove the secret. The steps are in [`docs/ops.md`](docs/ops.md).
 
-CI (`.github/workflows/ci.yml`) runs all checks on each pull request, and deploys each merge to `main` after the checks pass.
+CI (`.github/workflows/ci.yml`) runs all checks on each pull request, and deploys each push to `main` after the checks pass. Put `[skip deploy]` in the commit message to skip the deploy, for example for a change to the docs only.
 
 To connect Claude, copy the connector URL from Settings → Connected apps, and add it as a custom connector in Claude's settings.

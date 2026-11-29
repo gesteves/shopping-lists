@@ -75,7 +75,7 @@
     "@swc/core": false
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=26"
   },
   "overrides": {
     "@esbuild-kit/core-utils": {

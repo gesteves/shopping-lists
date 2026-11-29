@@ -15,18 +15,20 @@ Write all code comments, all the inline documentation, and any change to an agen
 - Dexie (IndexedDB) on the client. Serwist service worker.
 - Better Auth with Google. Only emails in `ALLOWED_EMAILS` can sign in.
 - Fly.io (one machine, always on) behind Cloudflare.
+- MCP server: `@modelcontextprotocol/server` (spec 2026-07-28). `@modelcontextprotocol/ext-apps` for the list view in Claude (MCP Apps).
 
 ## Commands
 
-Use npm. Node 24 or later.
+Use npm. Node 26 or later (`.nvmrc`).
 
 - `npm run dev`: start the dev server.
 - `npm run build`: make the standalone build in `.next/standalone`.
+- `npm run assets`: write the generated files (all gitignored): the Font Awesome SVGs, the dark theme and the base layer of Web Awesome, and the MCP Apps view (`src/server/mcp/generated/`). `build`, `dev`, and `typecheck` run it first. Vitest makes the view again at each run.
 - `npm start`: run the standalone build. It reads `.env.local` if it exists. Set the port with `PORT`.
 - `npm run lint`: run ESLint.
 - `npm run format`: run Prettier. `npm run format:check` only checks.
 - `npm run typecheck`: make the route types, then run `tsc`.
-- `npm test`: run the unit tests (Vitest, `src/**/*.test.ts`).
+- `npm test`: run the unit tests (Vitest, `src/**/*.test.ts` and `src/**/*.test.tsx`).
 - `npm run test:e2e`: build, then run the Playwright tests (`e2e/`). Each worker starts its own server (port 3100 + its index) and its own database (`e2e/fixtures.ts`). Import `test` and `expect` from `./fixtures`, not from `@playwright/test`. Run `npx playwright install chromium webkit` one time first. `E2E_NO_BUILD=1` uses the last build. `E2E_WORKERS` sets the number of workers. Add `--project=mobile` or `--project=desktop` for one browser. A test with the tag `@once` runs on desktop only: use it for a test where the browser does not change the result (for example, a test that uses only `request`).
 - In e2e, the tests of one worker use the same lists, and run one after the other. On the list index, use `createList`, `openList`, and `listAction`: the index sorts its rows again after a change, and a click can hit a row that moved. A click before hydration is lost: after a `goto` or a `reload`, use `gotoReady` or `reloadReady` (`e2e/helpers.ts`) before a click. Sign out with `signOut`. In a select, use `pickOption`: it checks the value. To read rows from the server, use `pullAll` (one pull gives only the first page) or `synced`. Use no `waitForTimeout`. The service worker is blocked by default: `e2e/pwa.spec.ts` allows it. Before a reload, wait for the response of each save.
 - In e2e, `page` and `context` are signed in as Emily (`e2e/fixtures.ts`: each worker signs in one time for each user). Do not call `signIn` for that: use `gotoReady`. `signedInPage("haley")` gives a page of the second person. `test.use({ user: null })` gives a signed-out page. The `request` fixture has no cookies; `page.request` has the cookies of the page. A test that signs out, or that tests the sign-in, calls `signIn` itself: sign-out ends the session. When a test is not about making a list, make it with `pushLists` or `openNewList` (the sync API), and open `/lists/<id>`. For light and dark, use one test with `scanSchemes` (or `page.emulateMedia({ colorScheme })`), not a test for each scheme.
@@ -68,8 +70,8 @@ This project uses Next.js 16, with Cache Components on. Your training data can b
 
 ## Workflow
 
-1. Do one ticket in each session. The tickets are the GitHub Issues in milestone `v1`.
-2. Find the next ticket: `gh issue list --milestone v1 --state open`. Select the lowest number whose dependencies are closed. A ticket with the `priority` label goes first, if its dependencies are closed.
+1. Do one ticket in each session. The tickets are the GitHub Issues. Milestone `v1` is complete. For new work with no issue, open one first.
+2. Find the next ticket: `gh issue list --state open`. Select the lowest number whose dependencies are closed. A ticket with the `priority` label goes first, if its dependencies are closed.
 3. Read the issue, `docs/PLAN.md`, and the comments on the issues it depends on.
 4. Make a branch `NN-slug` (for example, `05-apply-ops`).
 5. Make all acceptance criteria pass. Add tests for each criterion that you can test.
@@ -81,7 +83,7 @@ This project uses Next.js 16, with Cache Components on. Your training data can b
 - All writes go through `applyOps` in `src/server/ops.ts`. This applies to the app, sync, and MCP. There are six exceptions: `setListSummary` (same file), which the summary worker (`src/server/summary/`) uses to write the list summary; `setAutoSections` (same file), which the section worker (`src/server/sections/`) uses to write the store sections of Claude (the admins edit the sections themselves with the section ops of `applyOps`, #201); `expireCheckedItems` (same file), which deletes checked items after 30 days; `keepOutput` (`src/server/mcp/outputs.ts`), which keeps the output of an MCP call with an `idempotency_key` as the first call gave it, for a retry (not list data; never log it); the notifier (`src/server/notify/worker.ts`), which sets `activity.notified_at` on the rows that it sends; and `purgeTombstones` (`src/server/purge.ts`), which deletes old tombstones and makes the live items of an old deleted list tombstones (`tombstoneItems`, same file as `applyOps`).
 - `src/proxy.ts` only looks for the session cookie. Each page must call `requireUser()`, and each API route must call `requireApiUser()` (`src/lib/session.ts`). Call them in a `<Suspense>` boundary.
 - MCP Apps (#204): `get_list` and `list_lists` open the list view (`src/mcp-app/`, built by `scripts/build-mcp-app.mjs`; "MCP Apps" in `docs/PLAN.md`). The view calls only the tools of the server (`app.callServerTool`), thus `applyOps` does each write. Put its text in `copy.mcpApp`. Use no `<form>` submit in it: the sandbox of a host can block forms. Obey the MCP Apps design guidelines of Claude ("MCP Apps" in `docs/PLAN.md`): host tokens only, no background, 44 px targets, no drill-in or menus inline.
-- `/mcp` does not use the session: `withMcpAuth` (`src/server/mcp/auth.ts`) checks the token. Accept no other tokens. To add a tool, add it to `TOOLS` in `src/server/mcp/tools.ts` with its scope, annotations, and input and output schemas, and add it to the contract tests.
+- `/mcp` does not use the session: `withMcpAuth` (`src/server/mcp/auth.ts`) checks the token. Accept no other tokens. To add a tool, add it to `TOOLS` in `src/server/mcp/tools.ts` with its scope, annotations, and input and output schemas, and add it to the contract tests. Set `view: true` if the tool opens the list view, and `appOnly: true` if only the view calls it (the host does not show it to Claude). `register()` makes the schemas portable (`src/server/mcp/portable.ts`): no `type` arrays.
 - The OAuth server for MCP clients is Better Auth (`mcp()`, `cimd()`, `jwt()` in `src/lib/auth.ts`). Its tables are in `src/db/schema.ts`. If a Better Auth update changes the plugin schema, compare it with the output of `npx auth generate`.
 - The repository and the issues are public. Do not put emails, domains, IDs, or secrets in them. Put secrets in Fly secrets or `.env.local`.
 - Use the `cf` CLI for Cloudflare. Run each change with `--dry-run` first.
@@ -92,7 +94,7 @@ This project uses Next.js 16, with Cache Components on. Your training data can b
 - Prompts: put all the prompts for Claude in `src/prompts/index.ts` (import `prompts` from `@/prompts`). This includes system prompts and the MCP server instructions. The MCP tool descriptions stay in `TOOLS`.
 - For UI work, use the `frontend-design` skill.
 - UI copy: put all text that the app shows in the dictionary (`src/copy/en.ts`, import `copy` from `@/copy`). This includes labels, `aria-label`, sr-only text, toasts, and push text. Text with values is a function; use `plural` for counts. The e2e tests find text through `copy` too. List and item names are data. ESLint refuses JSX text and literal text props.
-- Every UI change must work in light and dark. Dark mode follows the system setting with no JavaScript: never set `.wa-dark`, `.wa-invert`, or the color scheme with JavaScript.
+- Every UI change must work in light and dark. Dark mode follows the system setting with no JavaScript: never set `.wa-dark`, `.wa-invert`, or the color scheme with JavaScript. The one exception is the MCP Apps view: it follows the theme of the host (`useHostStyles`).
 - The UI uses Web Awesome Pro components (`<wa-*>`, #51). Import each new component in `src/app/web-awesome.ts`, and add its tag to `src/types/web-awesome.d.ts`. Give each `wa-*` element `suppressHydrationWarning` (ESLint checks it): the element sets its own attributes when it upgrades, before React hydrates it. `npm run assets` writes the base layer (`src/app/generated/base.css`): a Tailwind preflight that skips `wa-*` tags, and each tag hidden until defined. Do not import `tailwindcss` whole: its preflight removes the padding and borders of components. Style a component only through its attributes, its `--wa-*` tokens, and its documented parts; read its reference in `node_modules/@web.awesome.me/webawesome-pro/dist/skills/` first. Add `wa-*` event listeners with `useWaEvents` (`src/app/(app)/_components/wa.tsx`), not with `onwa-*` props: hydration does not attach them. Use kebab-case boolean attributes and closing tags.
-- Colors: change the `--wa-*` tokens in the `wa-theme-overrides` layer of `src/app/globals.css`. Tailwind color utilities (`bg-canvas`, `text-ink`, …) point to them. Use no other colors.
+- Colors in the app: change the `--wa-*` tokens in the `wa-theme-overrides` layer of `src/app/globals.css`. Tailwind color utilities (`bg-canvas`, `text-ink`, …) point to them. Use no other colors. The MCP Apps view uses only the tokens of the host.
 - Icons: Font Awesome Pro, classic regular (`<wa-icon name="…">`), and `family="brands"` for brands. Add each icon name to `src/app/icons.json`. `npm run assets` writes the SVGs to `public/icons/` (gitignored: never commit Pro SVGs). Give an icon-only control a `label` on its `<wa-icon>`.
