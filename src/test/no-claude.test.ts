@@ -1,8 +1,10 @@
 // The tests never call Claude: each guard is in place. See "Claude in
 // tests" in CLAUDE.md.
+import { createServer } from "node:net";
 import Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it } from "vitest";
 import playwrightConfig from "../../playwright.config";
+import { e2eDatabasePath, serverEnv, startServer } from "../../e2e/server";
 import { createSummarizer } from "@/server/notify/summarize";
 import { createListSummarizer } from "@/server/summary/summarize";
 import { isAnthropicHost } from "./no-claude";
@@ -54,13 +56,31 @@ describe("no Claude in the unit tests", () => {
 });
 
 describe("no Claude in the e2e tests", () => {
-  const server = [playwrightConfig.webServer].flat()[0]!;
-
-  it("starts the server with an empty key", () => {
-    expect(server.env?.ANTHROPIC_API_KEY).toBe("");
+  // Each worker starts its own server (e2e/fixtures.ts, #174).
+  it("starts each server with an empty key, also when the shell has one", () => {
+    const before = process.env.ANTHROPIC_API_KEY;
+    process.env.ANTHROPIC_API_KEY = "sk-ant-shell-key";
+    try {
+      expect(serverEnv(3100, e2eDatabasePath(0)).ANTHROPIC_API_KEY).toBe("");
+    } finally {
+      process.env.ANTHROPIC_API_KEY = before;
+    }
   });
 
-  it("never uses a server that is already on the port", () => {
-    expect(server.reuseExistingServer).toBe(false);
+  it("has no Playwright web server", () => {
+    expect(playwrightConfig.webServer).toBeUndefined();
+  });
+
+  it("never uses a server that is already on the port", async () => {
+    const busy = createServer();
+    await new Promise<void>((resolve) => busy.listen(0, "localhost", resolve));
+    const { port } = busy.address() as { port: number };
+    try {
+      await expect(startServer(port, e2eDatabasePath(99))).rejects.toThrow(
+        /in use/,
+      );
+    } finally {
+      busy.close();
+    }
   });
 });

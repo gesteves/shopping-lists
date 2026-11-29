@@ -636,6 +636,37 @@ describe("sync", () => {
   });
 });
 
+describe("a run that stops before the view rebuild (#175)", () => {
+  const OTHER = "33333333-3333-4333-8333-333333333333";
+
+  it("rebuilds the view in the next run after a pull page was saved", async () => {
+    await seed();
+    serverWrite({ type: "createList", args: { listId: OTHER, name: "Joja" } });
+    // A navigation stops the page after savePullPage commits, and before
+    // rebuildView.
+    const cursor = (await getMeta(db, "cursor")) ?? 0;
+    const page = (await (
+      await fakeFetch(`/api/sync/pull?since=${cursor}`)
+    ).json()) as PullResponse;
+    await savePullPage(db, page);
+    expect(await db.serverLists.get(OTHER)).toBeDefined();
+    expect(await db.lists.get(OTHER)).toBeUndefined();
+
+    // The new page: the pull has no new rows.
+    await makeEngine().engine.sync();
+    expect(await db.lists.get(OTHER)).toMatchObject({ name: "Joja" });
+  });
+
+  it("does not rebuild the view when nothing changed", async () => {
+    await seed();
+    const spy = vi.spyOn(db.lists, "bulkPut");
+    await makeEngine().engine.sync();
+    await makeEngine().engine.sync();
+    expect(spy).not.toHaveBeenCalled();
+    expect(await getMeta(db, "viewStale")).toBeUndefined();
+  });
+});
+
 describe("an applied op and a failed pull", () => {
   it("keeps the change in the view until a pull brings it", async () => {
     await seed();

@@ -1,7 +1,7 @@
 // The OAuth flow of an MCP client in a browser (#18): sign-in, the consent
 // page, the redirect with the code, and "Connected apps" in settings.
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { copy } from "../src/copy";
 import {
   authorizePath,
