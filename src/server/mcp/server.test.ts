@@ -35,6 +35,7 @@ import {
 } from "@/shared/sections";
 import { bus } from "../bus";
 import { Notifier, QUIET_MS } from "../notify/worker";
+import { setDisplayName } from "../profiles";
 import { purgeTombstones } from "../purge";
 import { prompts } from "@/prompts";
 import {
@@ -1258,6 +1259,27 @@ describe("get_history (#152)", () => {
         item_name: "Old jam",
       }),
     ]);
+  });
+
+  it("gives the display name, and finds it or the Google name (#212)", async () => {
+    const sam = h.db.select().from(users).where(eq(users.email, SECOND)).get()!
+      .id;
+    setDisplayName(sam, "Sammy Jo", h.db);
+    try {
+      const all = await history({ list: LIST });
+      expect(all.entries.find((e) => e.item_name === "Bread")?.by).toBe(
+        "Sammy Jo",
+      );
+      for (const person of ["sam", "Sammy Jo", "sammy"]) {
+        const found = await history({ list: LIST, person });
+        expect(
+          found.entries.map((e) => e.item_name),
+          person,
+        ).toEqual(["Bread"]);
+      }
+    } finally {
+      setDisplayName(sam, "", h.db);
+    }
   });
 
   it("gives helpful errors", async () => {

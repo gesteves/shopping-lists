@@ -12,6 +12,7 @@ import { handleClientLog, resetClientLogLimits } from "./client-log";
 import { createHandler } from "./mcp/server";
 import { Notifier, QUIET_MS } from "./notify/worker";
 import { PresenceStore } from "./presence";
+import { setDisplayName } from "./profiles";
 import { saveSubscription, sendToUser } from "./push";
 import { SectionWorker } from "./sections/worker";
 import { MAX_FAILURES, MAX_RETRY_MS, SummaryWorker } from "./summary/worker";
@@ -42,6 +43,8 @@ beforeEach(() => {
     .run();
   // Sam is an admin (#200): the paths of an admin run too.
   db.insert(admins).values({ userId: SAM.id }).run();
+  // Sam has a display name (#212): the pushes and the pull use it.
+  setDisplayName(SAM.id, `${MARK}Sammy`, db);
   now = NOW;
 });
 

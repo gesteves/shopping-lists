@@ -9,7 +9,9 @@ import { ALEX, SAM, createTestDb } from "@/test/db";
 import { captureLogs } from "@/test/logs";
 import { applyOps, expireCheckedItems } from "../ops";
 import { saveSubscription, setListMuted } from "../push";
+import { setDisplayName } from "../profiles";
 import { MAX_INPUT_CHANGES, summaryInput } from "./summarize";
+import { renderFallback } from "./templates";
 import type { ActivityEvent } from "./types";
 import {
   MAX_WAIT_MS,
@@ -155,6 +157,32 @@ describe("Notifier", () => {
     await notifier().tick();
     expect(sent[0].payload.body).toBe(
       "Sam (via Claude) added “Eggs” to the “Pierre’s General Store” list.",
+    );
+  });
+
+  it("uses the display name of the person (#212)", async () => {
+    seedLists();
+    setDisplayName(SAM.id, "Sammy", db);
+    act(
+      SAM,
+      {
+        type: "addItem",
+        args: { itemId: crypto.randomUUID(), listId: LIST, name: "Eggs" },
+      } as never,
+      "mcp",
+    );
+    now += QUIET_MS;
+    const names: string[] = [];
+    await notifier({
+      summarize: async (events, name) => {
+        names.push(summaryInput(events, name).actor);
+        return renderFallback(events, name);
+      },
+    }).tick();
+    // Claude gets the display name, and the fixed text has it.
+    expect(names).toEqual(["Sammy (via Claude)"]);
+    expect(sent[0].payload.body).toBe(
+      "Sammy (via Claude) added “Eggs” to the “Pierre’s General Store” list.",
     );
   });
 

@@ -562,7 +562,8 @@ function opTime(op: Op): Date {
   return new Date(parse(op.hlc).wall);
 }
 
-function bumpSeq(tx: Tx): number {
+/** The next seq of the server. Each write that a client must pull gets one. */
+export function bumpSeq(tx: Tx): number {
   return tx.get<{ value: number }>(
     sql`INSERT INTO server_seq (id, value) VALUES (1, 1)
         ON CONFLICT (id) DO UPDATE SET value = value + 1

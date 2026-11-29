@@ -10,6 +10,7 @@ import { activity, listMutes, lists, users } from "@/db/schema";
 import { isAllowedEmail } from "@/lib/allowlist";
 import type { PushPayload } from "@/shared/push";
 import { log } from "../log";
+import { readDisplayName } from "../profiles";
 import { canPushTo, sendToUser } from "../push";
 import { collapse } from "./collapse";
 import { renderFallback } from "./templates";
@@ -213,11 +214,8 @@ export class Notifier {
       return;
     }
 
-    const actor = db
-      .select({ name: users.name })
-      .from(users)
-      .where(eq(users.id, actorId))
-      .get();
+    // The display name, else the Google name (#212).
+    const actorName = readDisplayName(actorId, db);
     // A user who is no longer in ALLOWED_EMAILS gets nothing.
     const allowlist = this.#allowlist();
     const recipients = db
@@ -260,7 +258,7 @@ export class Notifier {
       try {
         const payload = await buildPayload(
           events,
-          actor?.name ?? copy.people.someone,
+          actorName ?? copy.people.someone,
           this.#summarize,
         );
         if (payload) {

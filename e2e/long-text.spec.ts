@@ -12,6 +12,7 @@ import {
   itemAction,
   gotoReady,
 } from "./helpers";
+import { DISPLAY_NAME_MAX } from "../src/shared/profile";
 
 // Long names and notes wrap (#129). No element goes past the right edge of
 // a narrow screen, and the page does not scroll to the side.
@@ -271,8 +272,22 @@ test("long names and notes wrap on a narrow screen", async ({ page }) => {
       page.getByRole("switch", { name: copy.settings.deviceSwitch(device) }),
     ).toBeVisible();
     await noOverflow(page, "settings");
+
+    // A long display name (#212): the header and General.
+    const longName = "W".repeat(DISPLAY_NAME_MAX);
+    const res = await page.request.put("/api/profile", {
+      data: { displayName: longName },
+    });
+    expect(res.ok()).toBe(true);
+    await page.goto("/settings");
+    await expect(
+      page.getByRole("textbox", { name: copy.settings.displayName }),
+    ).toHaveValue(longName);
+    await noOverflow(page, "display name");
   } finally {
     await removeFakeSubscription(page, endpoint);
+    // The other tests of the worker use the same users.
+    await page.request.put("/api/profile", { data: { displayName: "" } });
   }
 });
 

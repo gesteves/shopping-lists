@@ -17,9 +17,10 @@ import {
   sql,
 } from "drizzle-orm";
 import { getDb, type Reader } from "@/db/client";
-import { admins, items, lists, serverSeq, users } from "@/db/schema";
+import { admins, items, lists, profiles, serverSeq, users } from "@/db/schema";
 import { DAY_MS } from "@/shared/expiry";
 import type { ItemRecord, ListRecord, UserRecord } from "@/shared/sync";
+import { displayName } from "./profiles";
 import { PURGE_AFTER_DAYS } from "./purge";
 
 type ListRow = typeof lists.$inferSelect;
@@ -103,17 +104,35 @@ function toServerItemRecord(row: ItemRow): ServerItemRecord {
   return { ...toItemRecord(row), uncheckedAt: ms(row.uncheckedAt) };
 }
 
-/** All users, without their emails. `admin` is true for an admin (#200). */
+/**
+ * All users, without their emails. `name` is the display name (#212).
+ * `admin` is true for an admin (#200).
+ */
 export function readUsers(db: Reader = getDb()): UserRecord[] {
+  return readPeople(db).map(({ id, name, image, admin }) => ({
+    id,
+    name,
+    image,
+    admin,
+  }));
+}
+
+/** A user for the server: also the Google name (#212). */
+export type PersonRecord = UserRecord & { googleName: string };
+
+/** All users, with the Google name. Only the server gets the Google name. */
+export function readPeople(db: Reader = getDb()): PersonRecord[] {
   return db
     .select({
       id: users.id,
-      name: users.name,
+      name: displayName,
+      googleName: users.name,
       image: users.image,
       admin: sql<boolean>`${admins.userId} IS NOT NULL`.mapWith(Boolean),
     })
     .from(users)
     .leftJoin(admins, eq(admins.userId, users.id))
+    .leftJoin(profiles, eq(profiles.userId, users.id))
     .orderBy(asc(users.createdAt), asc(users.id))
     .all();
 }

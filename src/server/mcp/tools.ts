@@ -78,10 +78,12 @@ import {
   readListSeq,
   readLiveListRecords,
   readLiveLists,
+  readPeople,
   readUsers,
   readSectionItemCounts,
   readUncheckedByList,
   searchLiveItems,
+  type PersonRecord,
   type ServerItemRecord,
 } from "../queries";
 
@@ -496,13 +498,19 @@ function resolveHistoryItems(
   );
 }
 
-/** The user ID for "me" or a name (the full name, or the first word). */
+/**
+ * The user ID for "me" or a name (the full name, or the first word). The
+ * name is the display name or the Google name (#212).
+ */
 function resolvePerson(ctx: ToolContext, ref: string): string {
   const key = nameKey(ref);
   if (key === "me") return ctx.userId;
-  const users = readUsers(ctx.db);
-  const full = users.filter((u) => nameKey(u.name) === key);
-  const first = users.filter((u) => nameKey(u.name).split(" ")[0] === key);
+  const users = readPeople(ctx.db);
+  const names = (u: PersonRecord) => [nameKey(u.name), nameKey(u.googleName)];
+  const full = users.filter((u) => names(u).includes(key));
+  const first = users.filter((u) =>
+    names(u).some((n) => n.split(" ")[0] === key),
+  );
   const matches = full.length > 0 ? full : first;
   if (matches.length === 1) return matches[0].id;
   throw new ToolError(

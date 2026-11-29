@@ -7,6 +7,7 @@ import { getDb } from "@/db/client";
 import { listConnectedApps } from "@/server/connected-apps";
 import { KeepScreenOnSetting } from "../_components/keep-screen-on";
 import { ConnectedApps } from "./connected-apps";
+import { DisplayNameSetting } from "./display-name";
 import { NotificationSettings } from "./notification-settings";
 import { SettingsTabs } from "./settings-tabs";
 import { StoreSectionsSetting } from "./store-sections";
@@ -33,7 +34,12 @@ async function Settings() {
   return (
     <SettingsTabs
       panels={{
-        general: <KeepScreenOnSetting />,
+        general: (
+          <>
+            <DisplayNameSetting name={user.name} googleName={user.googleName} />
+            <KeepScreenOnSetting />
+          </>
+        ),
         notifications: <NotificationSettings />,
         apps: (
           <ConnectedApps
