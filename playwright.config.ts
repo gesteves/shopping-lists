@@ -10,7 +10,7 @@ export default defineConfig({
   workers: process.env.E2E_WORKERS
     ? Number(process.env.E2E_WORKERS)
     : process.env.CI
-      ? 4
+      ? 3
       : undefined,
   // Make the build one time. The test servers start from it.
   globalSetup: "./e2e/global-setup.ts",
