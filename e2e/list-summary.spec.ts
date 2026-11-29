@@ -11,8 +11,8 @@ import {
   createList,
   listIndex,
   openList,
+  gotoReady,
   scan,
-  signIn,
   synced,
 } from "./helpers";
 
@@ -80,7 +80,7 @@ test.use({ serviceWorkers: "block" });
 test("an old summary is never shown; a skeleton waits for the new one", async ({
   page,
 }) => {
-  await signIn(page);
+  await gotoReady(page, "/");
   const name = `Summary ${randomUUID().slice(0, 8)}`;
   const setSummary = await serveSummary(page, name);
   await setSummary("Milk and eggs", [one("Milk"), one("Eggs")]);

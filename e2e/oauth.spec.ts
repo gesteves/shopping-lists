@@ -4,92 +4,68 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "./fixtures";
 import { copy } from "../src/copy";
 import {
-  authorizePath,
+  connectClient,
   dialog,
-  mcpCall,
-  OAUTH_REDIRECT,
-  registerClient,
-  signIn,
   gotoReady,
+  mcpCall,
+  openConsent,
+  settled,
 } from "./helpers";
 
-test("connect an app, then disconnect it in settings", async ({
-  page,
-  request,
-  baseURL,
-}) => {
-  await signIn(page);
-  const { name, clientId } = await registerClient(request);
-  const callbacks: URL[] = [];
-  await page.route("http://127.0.0.1:59999/**", (route) => {
-    callbacks.push(new URL(route.request().url()));
-    return route.fulfill({ body: "The app got the code." });
-  });
+// The browser does not change the flow: desktop only. The consent page
+// passes axe on both browsers (the last test).
+test(
+  "connect an app, then disconnect it in settings",
+  { tag: "@once" },
+  async ({ page, request, baseURL }) => {
+    // The consent page tells what the app gets. Then the redirect has the
+    // state and the issuer, and the token works.
+    const { name, callback, accessToken } = await connectClient(
+      page,
+      request,
+      baseURL!,
+      async () => {
+        await expect(
+          page.getByText("127.0.0.1:59999", { exact: true }),
+        ).toBeVisible();
+        await expect(page.getByText(copy.consent.loopback)).toBeVisible();
+        await expect(page.getByText(copy.consent.scopes.read)).toBeVisible();
+        // A DCR client has no host to check.
+        await expect(
+          page.getByText(copy.consent.unverified, { exact: true }),
+        ).toBeVisible();
+      },
+    );
+    expect(callback.searchParams.get("state")).toBe("e2e-state");
+    expect(callback.searchParams.get("iss")).toBe(baseURL);
+    const mcp = (token: string) => mcpCall(request, token, "tools/list");
+    expect((await mcp(accessToken)).status()).toBe(200);
 
-  const { path, verifier } = authorizePath(clientId, baseURL!);
-  await page.goto(path);
-  await expect(page).toHaveURL(/\/oauth\/consent\?/);
-  await expect(
-    page.getByRole("heading", { name: copy.consent.heading(name) }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("127.0.0.1:59999", { exact: true }),
-  ).toBeVisible();
-  await expect(page.getByText(copy.consent.loopback)).toBeVisible();
-  await expect(page.getByText(copy.consent.scopes.read)).toBeVisible();
-  // A DCR client has no host to check.
-  await expect(
-    page.getByText(copy.consent.unverified, { exact: true }),
-  ).toBeVisible();
+    // Disconnect it.
+    await gotoReady(page, "/settings");
+    const row = page.getByRole("listitem").filter({ hasText: name });
+    await expect(row).toBeVisible();
+    await row
+      .getByRole("button", { name: copy.settings.disconnectApp(name) })
+      .click();
+    const confirm = dialog(page, copy.settings.disconnectTitle(name));
+    await confirm
+      .getByRole("button", { name: copy.settings.disconnect })
+      .click();
+    // The toast, not its copy in the screen reader live region.
+    await expect(
+      page
+        .locator("wa-toast-item")
+        .filter({ hasText: copy.settings.disconnected(name) }),
+    ).toBeVisible();
+    await expect(row).toHaveCount(0);
 
-  await page
-    .getByRole("button", { name: copy.consent.connect, exact: true })
-    .click();
-  await expect.poll(() => callbacks.length).toBe(1);
-  const callback = callbacks[0];
-  expect(callback.searchParams.get("state")).toBe("e2e-state");
-  expect(callback.searchParams.get("iss")).toBe(baseURL);
-  const code = callback.searchParams.get("code");
-  expect(code).toBeTruthy();
-
-  // The client gets its tokens.
-  const tokens = await request.post("/api/auth/oauth2/token", {
-    form: {
-      grant_type: "authorization_code",
-      code: code!,
-      redirect_uri: OAUTH_REDIRECT,
-      code_verifier: verifier,
-      client_id: clientId,
-      resource: `${baseURL}/mcp`,
-    },
-  });
-  expect(tokens.status()).toBe(200);
-  const { access_token } = (await tokens.json()) as { access_token: string };
-  const mcp = (token: string) => mcpCall(request, token, "tools/list");
-  expect((await mcp(access_token)).status()).toBe(200);
-
-  // Disconnect it.
-  await gotoReady(page, "/settings");
-  const row = page.getByRole("listitem").filter({ hasText: name });
-  await expect(row).toBeVisible();
-  await row
-    .getByRole("button", { name: copy.settings.disconnectApp(name) })
-    .click();
-  const confirm = dialog(page, copy.settings.disconnectTitle(name));
-  await confirm.getByRole("button", { name: copy.settings.disconnect }).click();
-  // The toast, not its copy in the screen reader live region.
-  await expect(
-    page
-      .locator("wa-toast-item")
-      .filter({ hasText: copy.settings.disconnected(name) }),
-  ).toBeVisible();
-  await expect(row).toHaveCount(0);
-
-  // The token that worked a moment ago does not work now.
-  const after = await mcp(access_token);
-  expect(after.status()).toBe(401);
-  expect(after.headers()["www-authenticate"]).toContain("resource_metadata=");
-});
+    // The token that worked a moment ago does not work now.
+    const after = await mcp(accessToken);
+    expect(after.status()).toBe(401);
+    expect(after.headers()["www-authenticate"]).toContain("resource_metadata=");
+  },
+);
 
 test(
   "/mcp needs a token, and gives 405 for GET",
@@ -107,26 +83,20 @@ test(
 );
 
 test("the consent page passes the contrast scan in light and dark", async ({
-  browser,
+  page,
   request,
   baseURL,
 }) => {
+  await openConsent(page, request, baseURL!);
+  await expect(
+    page.getByRole("button", { name: copy.consent.connect, exact: true }),
+  ).toBeVisible();
   for (const colorScheme of ["light", "dark"] as const) {
-    const context = await browser.newContext({ colorScheme });
-    const page = await context.newPage();
-    try {
-      await signIn(page);
-      const { clientId } = await registerClient(request);
-      await page.goto(authorizePath(clientId, baseURL!).path);
-      await expect(
-        page.getByRole("button", { name: copy.consent.connect, exact: true }),
-      ).toBeVisible();
-      const scan = await new AxeBuilder({ page })
-        .withTags(["wcag2a", "wcag2aa"])
-        .analyze();
-      expect(scan.violations, colorScheme).toEqual([]);
-    } finally {
-      await context.close();
-    }
+    await page.emulateMedia({ colorScheme });
+    await settled(page);
+    const scan = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa"])
+      .analyze();
+    expect(scan.violations, colorScheme).toEqual([]);
   }
 });

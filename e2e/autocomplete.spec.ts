@@ -1,22 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page, E2E_SECOND_EMAIL } from "./fixtures";
+import { expect, test, type Page } from "./fixtures";
 import { copy } from "../src/copy";
-import {
-  createList,
-  dialog,
-  openList,
-  signIn,
-  synced,
-  gotoReady,
-  reloadReady,
-  pullAll,
-} from "./helpers";
+import { dialog, gotoReady, openNewList, pushLists, synced } from "./helpers";
 
-async function newList(page: Page, prefix: string) {
-  const name = `${prefix} ${randomUUID().slice(0, 8)}`;
-  await createList(page, name);
-  return name;
-}
+// Two people who add the same name make one row: src/server/ops.test.ts
+// ("dedupe on addItem").
+
+const unique = (prefix: string) => `${prefix} ${randomUUID().slice(0, 8)}`;
 
 function item(page: Page, name: string) {
   return page.getByRole("checkbox", { name: new RegExp(`^${name}\\b`) });
@@ -28,17 +18,13 @@ async function add(page: Page, name: string) {
 }
 
 test("typing suggests past items from every list", async ({ page }) => {
-  await signIn(page);
   // A rare name, so other tests do not change the order.
   const word = `Kohlrabi${randomUUID().slice(0, 4)}`;
-  const first = await newList(page, "Past");
-  await openList(page, first);
-  await add(page, `${word} purple`);
-  await expect(item(page, `${word} purple`)).toBeVisible();
-
-  await gotoReady(page, "/");
-  const second = await newList(page, "Next");
-  await openList(page, second);
+  const [, second] = await pushLists(page.request, [
+    { name: unique("Past"), items: [`${word} purple`] },
+    { name: unique("Next") },
+  ]);
+  await gotoReady(page, `/lists/${second}`);
   const box = page.getByRole("combobox", { name: copy.addBar.name });
   await box.fill(word.toLowerCase());
   const options = page.getByRole("listbox", { name: copy.addBar.suggestions });
@@ -56,20 +42,38 @@ test("typing suggests past items from every list", async ({ page }) => {
   await expect(box).toHaveValue("");
 });
 
-test("a name already on the list asks first", async ({ page }) => {
-  await signIn(page);
-  const name = await newList(page, "Dupes");
-  await openList(page, name);
-  await add(page, "Butter");
+test("a name already on the list asks first; Cancel keeps the fields", async ({
+  page,
+}) => {
+  await openNewList(page, unique("Dupes"), ["Butter"]);
   await expect(item(page, "Butter")).toBeVisible();
 
-  // Unchecked: offer one more.
-  await add(page, "butter");
+  // Unchecked: offer more. Cancel keeps the name, quantity, and notes.
+  const bar = page.getByRole("form", { name: copy.addBar.label });
+  const box = bar.getByRole("combobox", { name: copy.addBar.name });
+  await box.fill("butter");
+  await bar.getByRole("button", { name: copy.addBar.details }).click();
+  await bar.getByRole("button", { name: copy.stepper.increment }).click();
+  await bar.getByRole("textbox", { name: copy.addBar.notes }).fill("Salted");
+  await bar.getByRole("button", { name: copy.addBar.add, exact: true }).click();
   const more = dialog(page, copy.addBar.duplicateTitle("Butter"));
+  await expect(more.getByText(copy.addBar.duplicateBody(2, 3))).toBeVisible();
+  await more.getByRole("button", { name: copy.common.cancel }).click();
+  await expect(more).toBeHidden();
+  await expect(box).toHaveValue("butter");
+  await expect(
+    bar.getByRole("textbox", { name: copy.addBar.notes }),
+  ).toHaveValue("Salted");
+  await expect(
+    bar.getByRole("spinbutton", { name: copy.addBar.quantity }),
+  ).toHaveValue("2");
+
+  // Add again, and confirm: one row with the sum.
+  await bar.getByRole("button", { name: copy.addBar.add, exact: true }).click();
   await more
     .getByRole("button", { name: copy.addBar.duplicateConfirm })
     .click();
-  await expect(item(page, "Butter")).toContainText(copy.item.quantity(2));
+  await expect(item(page, "Butter")).toContainText(copy.item.quantity(3));
 
   // Checked: offer to uncheck it.
   await item(page, "Butter").click();
@@ -85,10 +89,7 @@ test("a name already on the list asks first", async ({ page }) => {
 test("a checked duplicate keeps the quantity and the notes that the user typed", async ({
   page,
 }) => {
-  await signIn(page);
-  const name = await newList(page, "Dupes");
-  await openList(page, name);
-  await add(page, "Flour");
+  await openNewList(page, unique("Dupes"), ["Flour"]);
   await item(page, "Flour").click();
   await expect(item(page, "Flour")).toHaveAttribute("aria-checked", "true");
 
@@ -120,43 +121,4 @@ test("a checked duplicate keeps the quantity and the notes that the user typed",
   await expect(item(page, "Flour")).toHaveAttribute("aria-checked", "false");
   await expect(item(page, "Flour")).toContainText(copy.item.quantity(3));
   await expect(item(page, "Flour")).toContainText("Rye");
-});
-
-test("two people adding the same name make one row", async ({ browser }) => {
-  const a = await browser.newPage();
-  const b = await browser.newPage();
-  try {
-    await signIn(a);
-    await signIn(b, E2E_SECOND_EMAIL, "Haley");
-    const name = await newList(a, "Race");
-    await synced(a);
-    await openList(a, name);
-    // Realtime has its own test. Here a reload gets the list.
-    await reloadReady(b);
-    await openList(b, name);
-
-    // Both add before either one syncs.
-    await Promise.all([add(a, "Avocados"), add(b, "avocados")]);
-    await synced(a);
-    await synced(b);
-    await a.reload();
-    await b.reload();
-    await expect(a.getByRole("checkbox", { name: /^avocados/i })).toHaveCount(
-      1,
-    );
-    await expect(b.getByRole("checkbox", { name: /^avocados/i })).toHaveCount(
-      1,
-    );
-    const listId = new URL(a.url()).pathname.split("/").at(-1);
-    const rows = (await pullAll(a.request)).items.filter(
-      (i: { name: string; listId: string; deletedAt: number | null }) =>
-        i.listId === listId &&
-        i.name.toLowerCase() === "avocados" &&
-        i.deletedAt === null,
-    );
-    expect(rows).toHaveLength(1);
-  } finally {
-    await a.close();
-    await b.close();
-  }
 });

@@ -1,76 +1,9 @@
 // MCP changes in the app (#19): a change that Claude makes for one person
 // appears live for the other person, marked "via Claude".
-import { createHash, randomBytes, randomUUID } from "node:crypto";
-import {
-  expect,
-  test,
-  type APIRequestContext,
-  type Page,
-  E2E_SECOND_EMAIL,
-} from "./fixtures";
+import { randomUUID } from "node:crypto";
+import { expect, test, type APIRequestContext } from "./fixtures";
 import { copy } from "../src/copy";
-import {
-  createList,
-  mcpCall,
-  openList,
-  signIn,
-  synced,
-  itemAction,
-  gotoReady,
-} from "./helpers";
-
-const REDIRECT = "http://127.0.0.1:59999/callback";
-
-/**
- * Connects a new MCP client for the person signed in on `page`. `request`
- * must have no cookies, as a real client: it registers and gets the token.
- */
-async function connectClaude(
-  page: Page,
-  request: APIRequestContext,
-  baseURL: string,
-): Promise<string> {
-  const reg = await request.post("/api/auth/oauth2/register", {
-    data: {
-      client_name: "Claude",
-      redirect_uris: [REDIRECT],
-      token_endpoint_auth_method: "none",
-      application_type: "native",
-    },
-  });
-  const { client_id } = (await reg.json()) as { client_id: string };
-  const verifier = randomBytes(32).toString("base64url");
-  const params = new URLSearchParams({
-    response_type: "code",
-    client_id,
-    redirect_uri: REDIRECT,
-    scope: "lists:read lists:write offline_access",
-    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
-    code_challenge_method: "S256",
-    resource: `${baseURL}/mcp`,
-  });
-  let code = "";
-  await page.route("http://127.0.0.1:59999/**", (route) => {
-    code = new URL(route.request().url()).searchParams.get("code") ?? "";
-    return route.fulfill({ body: "ok" });
-  });
-  await gotoReady(page, `/api/auth/oauth2/authorize?${params}`);
-  await page
-    .getByRole("button", { name: copy.consent.connect, exact: true })
-    .click();
-  await expect.poll(() => code).not.toBe("");
-  const tokens = await request.post("/api/auth/oauth2/token", {
-    form: {
-      grant_type: "authorization_code",
-      code,
-      redirect_uri: REDIRECT,
-      code_verifier: verifier,
-      client_id,
-      resource: `${baseURL}/mcp`,
-    },
-  });
-  return ((await tokens.json()) as { access_token: string }).access_token;
-}
+import { connectClient, itemAction, mcpCall, openNewList } from "./helpers";
 
 /** Calls a tool, and checks that it worked. */
 async function callTool(
@@ -91,43 +24,34 @@ async function callTool(
   return body.result.structuredContent;
 }
 
-test("a change through Claude appears live, marked via Claude", async ({
-  page,
-  browser,
-  request,
-  baseURL,
-}) => {
-  // Emily has the list open.
-  await signIn(page);
-  const list = `MCP ${randomUUID().slice(0, 8)}`;
-  await createList(page, list);
-  await openList(page, list);
-  // The list must be on the server before Claude can find it.
-  await synced(page);
+// The browser does not change the result: desktop only. Live updates in
+// the app on both browsers: e2e/realtime.spec.ts.
+test(
+  "a change through Claude appears live, marked via Claude",
+  { tag: "@once" },
+  async ({ page, signedInPage, request, baseURL }) => {
+    // Emily has the list open. It is on the server, so Claude can find it.
+    const list = `MCP ${randomUUID().slice(0, 8)}`;
+    await openNewList(page, list);
 
-  // Haley asks their Claude to add two items.
-  const haley = await browser.newContext();
-  try {
-    const haleyPage = await haley.newPage();
-    await signIn(haleyPage, E2E_SECOND_EMAIL, "Haley");
-    const token = await connectClaude(haleyPage, request, baseURL!);
-    await callTool(request, token, "add_items", {
+    // Haley asks their Claude to add two items.
+    const haley = await signedInPage("haley");
+    const { accessToken } = await connectClient(haley, request, baseURL!);
+    await callTool(request, accessToken, "add_items", {
       list: list.toLowerCase(),
       items: [{ name: "Oat milk" }, { name: "Eggs", quantity: 12 }],
     });
-  } finally {
-    await haley.close();
-  }
 
-  // Emily sees them without a reload, marked via Claude.
-  const oat = page.getByRole("checkbox", { name: /^Oat milk\b/ });
-  await expect(oat).toBeVisible({ timeout: 5_000 });
-  await expect(page.getByRole("checkbox", { name: /^Eggs\b/ })).toBeVisible();
-  await itemAction(page, "Oat milk", copy.item.edit);
-  await expect(
-    page.getByText(
-      copy.item.updated(copy.people.viaClaude("Haley"), copy.time.justNow),
-      { exact: true },
-    ),
-  ).toBeVisible();
-});
+    // Emily sees them without a reload, marked via Claude.
+    const oat = page.getByRole("checkbox", { name: /^Oat milk\b/ });
+    await expect(oat).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole("checkbox", { name: /^Eggs\b/ })).toBeVisible();
+    await itemAction(page, "Oat milk", copy.item.edit);
+    await expect(
+      page.getByText(
+        copy.item.updated(copy.people.viaClaude("Haley"), copy.time.justNow),
+        { exact: true },
+      ),
+    ).toBeVisible();
+  },
+);

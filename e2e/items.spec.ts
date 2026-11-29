@@ -1,26 +1,23 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page, E2E_SECOND_EMAIL } from "./fixtures";
+import { expect, test, type Page } from "./fixtures";
 import { copy } from "../src/copy";
-import { serialize } from "../src/shared/hlc";
 import {
   anyCount,
-  createList,
   dialog,
   escapeRegExp,
   listIndex,
-  openList,
-  signIn,
+  openNewList,
+  pushOps,
   synced,
   itemAction,
   gotoReady,
 } from "./helpers";
 
-/** Make a list in the UI and open it. */
-async function openNewList(page: Page) {
+/** Make a list with these items through the sync API, and open it. */
+async function newList(page: Page, items: string[] = []) {
   const name = `Items ${randomUUID().slice(0, 8)}`;
-  await createList(page, name);
-  await openList(page, name);
-  return name;
+  const id = await openNewList(page, name, items);
+  return { name, id };
 }
 
 async function add(page: Page, name: string) {
@@ -50,8 +47,7 @@ async function order(page: Page) {
 test("add, check, uncheck, edit, and delete items, in order", async ({
   page,
 }) => {
-  await signIn(page);
-  await openNewList(page);
+  await newList(page);
 
   await add(page, "Milk");
   await add(page, "Eggs");
@@ -102,11 +98,7 @@ test("every item action works offline and syncs when online", async ({
   page,
   context,
 }) => {
-  await signIn(page);
-  await openNewList(page);
-  await add(page, "Apples");
-  await add(page, "Pears");
-  await synced(page);
+  await newList(page, ["Apples", "Pears"]);
 
   await context.setOffline(true);
   await add(page, "Plums");
@@ -131,8 +123,7 @@ test("every item action works offline and syncs when online", async ({
 });
 
 test("the lists page shows the name of one item", async ({ page }) => {
-  await signIn(page);
-  const name = await openNewList(page);
+  const { name } = await newList(page);
   await add(page, "Milk");
   await page.goto("/");
   const row = page
@@ -144,8 +135,7 @@ test("the lists page shows the name of one item", async ({ page }) => {
 });
 
 test("fast entry keeps every item", async ({ page }) => {
-  await signIn(page);
-  await openNewList(page);
+  await newList(page);
   const names = ["Bananas", "Greek yogurt", "Sourdough", "Coffee beans"];
   for (const name of names) {
     await page.getByLabel(copy.addBar.name).fill(name);
@@ -159,8 +149,7 @@ test("fast entry keeps every item", async ({ page }) => {
 test("a paste of many lines adds one item for each line (#184)", async ({
   page,
 }) => {
-  await signIn(page);
-  await openNewList(page);
+  await newList(page);
   await add(page, "Eggs");
   const field = page.getByLabel(copy.addBar.name);
   // A paste event with the text of the clipboard. WebKit gives no
@@ -185,8 +174,7 @@ test("a paste of many lines adds one item for each line (#184)", async ({
 test("the quantity badge is centered on the last line of the name", async ({
   page,
 }) => {
-  await signIn(page);
-  await openNewList(page);
+  await newList(page);
   const short = "Coffee";
   const long =
     "Extra large family size box of whole grain breakfast cereal with dried strawberries, almonds, and honey clusters";
@@ -240,62 +228,50 @@ function localItemNames(page: Page): Promise<string[]> {
 
 test("the sheet keeps the edits of the other person", async ({
   page,
-  browser,
+  signedInPage,
 }) => {
-  await signIn(page);
-  await openNewList(page);
-  await add(page, "Milk");
-  await add(page, "Eggs");
-  await synced(page);
+  await newList(page, ["Milk", "Eggs"]);
   const sheet = dialog(page, copy.itemSheet.title);
 
-  const haley = await browser.newPage();
-  try {
-    await signIn(haley, E2E_SECOND_EMAIL, "Haley");
-    await gotoReady(haley, page.url());
-    const haleySheet = dialog(haley, copy.itemSheet.title);
-    await itemAction(haley, "Milk", copy.item.edit);
-    await expect(haleySheet.getByLabel(copy.itemSheet.name)).toBeVisible();
+  const haley = await signedInPage("haley");
+  await gotoReady(haley, page.url());
+  const haleySheet = dialog(haley, copy.itemSheet.title);
+  await itemAction(haley, "Milk", copy.item.edit);
+  await expect(haleySheet.getByLabel(copy.itemSheet.name)).toBeVisible();
 
-    // Emily renames the item while the sheet of Haley is open.
-    await itemAction(page, "Milk", copy.item.edit);
-    await sheet.getByLabel(copy.itemSheet.name).fill("Oat milk");
-    await sheet.getByRole("button", { name: copy.common.save }).click();
-    await expect(sheet).toBeHidden();
-    await synced(page);
-    await expect.poll(() => localItemNames(haley)).toContain("Oat milk");
+  // Emily renames the item while the sheet of Haley is open.
+  await itemAction(page, "Milk", copy.item.edit);
+  await sheet.getByLabel(copy.itemSheet.name).fill("Oat milk");
+  await sheet.getByRole("button", { name: copy.common.save }).click();
+  await expect(sheet).toBeHidden();
+  await synced(page);
+  await expect.poll(() => localItemNames(haley)).toContain("Oat milk");
 
-    // Haley changes only the quantity. The rename stays.
-    await haleySheet
-      .getByRole("button", { name: copy.stepper.increment })
-      .click();
-    await haleySheet.getByRole("button", { name: copy.common.save }).click();
-    await expect(haleySheet).toBeHidden();
-    await expect(item(haley, "Oat milk")).toContainText(copy.item.quantity(2));
-    await expect(item(page, "Oat milk")).toContainText(copy.item.quantity(2));
+  // Haley changes only the quantity. The rename stays.
+  await haleySheet
+    .getByRole("button", { name: copy.stepper.increment })
+    .click();
+  await haleySheet.getByRole("button", { name: copy.common.save }).click();
+  await expect(haleySheet).toBeHidden();
+  await expect(item(haley, "Oat milk")).toContainText(copy.item.quantity(2));
+  await expect(item(page, "Oat milk")).toContainText(copy.item.quantity(2));
 
-    // Emily deletes an item while the sheet of Haley is open: it closes.
-    await itemAction(haley, "Eggs", copy.item.edit);
-    await expect(haleySheet.getByLabel(copy.itemSheet.name)).toBeVisible();
-    await itemAction(page, "Eggs", copy.common.delete);
-    await expect(haleySheet).toBeHidden();
-    await expect(
-      haley.locator("wa-toast-item", { hasText: copy.itemSheet.gone("Eggs") }),
-    ).toBeVisible();
-    await expect(item(haley, "Eggs")).toHaveCount(0);
-  } finally {
-    await haley.close();
-  }
+  // Emily deletes an item while the sheet of Haley is open: it closes.
+  await itemAction(haley, "Eggs", copy.item.edit);
+  await expect(haleySheet.getByLabel(copy.itemSheet.name)).toBeVisible();
+  await itemAction(page, "Eggs", copy.common.delete);
+  await expect(haleySheet).toBeHidden();
+  await expect(
+    haley.locator("wa-toast-item", { hasText: copy.itemSheet.gone("Eggs") }),
+  ).toBeVisible();
+  await expect(item(haley, "Eggs")).toHaveCount(0);
 });
 
 test("the sync status does not make the header wrap", async ({
   page,
   context,
 }) => {
-  await signIn(page);
-  await openNewList(page);
-  await add(page, "Apples");
-  await synced(page);
+  await newList(page, ["Apples"]);
   const title = page.getByRole("banner").getByRole("link", {
     name: copy.app.name,
   });
@@ -319,7 +295,7 @@ test.describe("sync errors", () => {
   test.use({ serviceWorkers: "block" });
 
   test("the header shows a sync error", async ({ page }) => {
-    await signIn(page);
+    await gotoReady(page, "/");
     await page.route("**/api/sync/pull*", (route) =>
       route.fulfill({ status: 500 }),
     );
@@ -330,38 +306,8 @@ test.describe("sync errors", () => {
   });
 });
 
-test("Cancel in the dedupe prompt keeps the name, quantity, and notes", async ({
-  page,
-}) => {
-  await signIn(page);
-  await openNewList(page);
-  await add(page, "Milk");
-  const bar = page.getByRole("form", { name: copy.addBar.label });
-
-  await bar.getByRole("combobox", { name: copy.addBar.name }).fill("milk");
-  await bar.getByRole("button", { name: copy.addBar.details }).click();
-  await bar.getByRole("button", { name: copy.stepper.increment }).click();
-  await bar.getByRole("textbox", { name: copy.addBar.notes }).fill("Oat");
-  await bar.getByRole("button", { name: copy.addBar.add, exact: true }).click();
-  const prompt = dialog(page, copy.addBar.duplicateTitle("Milk"));
-  await expect(prompt.getByText(copy.addBar.duplicateBody(2, 3))).toBeVisible();
-  await prompt.getByRole("button", { name: copy.common.cancel }).click();
-  await expect(prompt).toBeHidden();
-
-  await expect(
-    bar.getByRole("combobox", { name: copy.addBar.name }),
-  ).toHaveValue("milk");
-  await expect(
-    bar.getByRole("textbox", { name: copy.addBar.notes }),
-  ).toHaveValue("Oat");
-  await expect(
-    bar.getByRole("spinbutton", { name: copy.addBar.quantity }),
-  ).toHaveValue("2");
-});
-
 test("an add that fails on the device shows a toast", async ({ page }) => {
-  await signIn(page);
-  await openNewList(page);
+  await newList(page);
   await synced(page);
   // IndexedDB refuses each new row, as when the disk is full. The outbox
   // entry of a write is a new row.
@@ -381,12 +327,9 @@ test("an add that fails on the device shows a toast", async ({ page }) => {
 test("adds to a list deleted offline give one toast and one new list", async ({
   page,
   context,
-  browser,
+  signedInPage,
 }) => {
-  await signIn(page);
-  const name = await openNewList(page);
-  await synced(page);
-  const listId = new URL(page.url()).pathname.split("/").pop()!;
+  const { name, id: listId } = await newList(page);
 
   // Offline, this device adds three items. Then Haley deletes the list.
   await context.setOffline(true);
@@ -395,28 +338,8 @@ test("adds to a list deleted offline give one toast and one new list", async ({
     await page.getByLabel(copy.addBar.name).press("Enter");
     await expect(item(page, thing)).toBeVisible();
   }
-  const haley = await browser.newPage();
-  try {
-    await signIn(haley, E2E_SECOND_EMAIL, "Haley");
-    const clientId = randomUUID();
-    const res = await haley.request.post("/api/sync/push", {
-      data: {
-        clientId,
-        ops: [
-          {
-            opId: randomUUID(),
-            clientId,
-            hlc: serialize({ wall: Date.now(), counter: 0, node: clientId }),
-            type: "deleteList",
-            args: { listId },
-          },
-        ],
-      },
-    });
-    expect(res.status()).toBe(200);
-  } finally {
-    await haley.close();
-  }
+  const haley = await signedInPage("haley");
+  await pushOps(haley.request, [{ type: "deleteList", args: { listId } }]);
 
   // Online, the server refuses the three adds. One toast offers a new list.
   await context.setOffline(false);

@@ -8,9 +8,14 @@ import {
 } from "@playwright/test";
 import { E2E_ALLOWED_EMAIL } from "./server";
 import { copy } from "../src/copy";
+import { serialize } from "../src/shared/hlc";
 import type { PullResponse } from "../src/shared/sync";
 
-/** Sign in through the stub, as Google would. */
+/**
+ * Sign in through the stub, as Google would. Most tests do not need it: the
+ * page of a test is signed in (e2e/fixtures.ts). Use it for a test of the
+ * sign-in, and for a test that signs out (it must have its own session).
+ */
 export async function signIn(
   page: Page,
   email = E2E_ALLOWED_EMAIL,
@@ -221,6 +226,79 @@ export async function pullAll(request: APIRequestContext) {
   }
 }
 
+/** An op for the sync API, with no ID, client, or clock. */
+export type TestOp = { type: string; args: object; wall?: number };
+
+/**
+ * Send ops through the sync API as a new device (#177): faster than the UI.
+ * `wall` sets the time of an op (default: now). It returns the push result.
+ */
+export async function pushOps(request: APIRequestContext, ops: TestOp[]) {
+  const clientId = randomUUID();
+  let counter = 0;
+  const res = await request.post("/api/sync/push", {
+    data: {
+      clientId,
+      ops: ops.map(({ type, args, wall = Date.now() }) => ({
+        opId: randomUUID(),
+        clientId,
+        hlc: serialize({
+          wall: Math.floor(wall),
+          counter: counter++,
+          node: clientId,
+        }),
+        type,
+        args,
+      })),
+    },
+  });
+  expect(res.status()).toBe(200);
+  return (await res.json()) as { results: { status: string }[] };
+}
+
+/** An item of `pushLists`: a name, or the fields of an addItem op. */
+export type TestItem =
+  string | { name: string; quantity?: number; notes?: string; url?: string };
+
+/**
+ * Make lists and their items through the sync API (#177). A test that is
+ * not about making a list uses it, then opens `/lists/<id>`. It returns the
+ * ID of each list, in order.
+ */
+export async function pushLists(
+  request: APIRequestContext,
+  lists: { name: string; items?: TestItem[] }[],
+) {
+  const ids = lists.map(() => randomUUID());
+  await pushOps(
+    request,
+    lists.flatMap(({ name, items = [] }, i) => [
+      { type: "createList", args: { listId: ids[i], name } },
+      ...items.map((item) => ({
+        type: "addItem",
+        args: {
+          itemId: randomUUID(),
+          listId: ids[i],
+          ...(typeof item === "string" ? { name: item } : item),
+        },
+      })),
+    ]),
+  );
+  return ids;
+}
+
+/** Make one list with `pushLists`, then open it. It returns the ID. */
+export async function openNewList(
+  page: Page,
+  name: string,
+  items: TestItem[] = [],
+) {
+  const [id] = await pushLists(page.request, [{ name, items }]);
+  await gotoReady(page, `/lists/${id}`);
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  return id;
+}
+
 /** Wait until the server has every local change. */
 export async function synced(page: Page) {
   await expect.poll(() => outboxCount(page), { timeout: 10_000 }).toBe(0);
@@ -425,6 +503,18 @@ export async function scan(page: Page, screen: string) {
   ).toEqual([]);
 }
 
+/**
+ * `scan` in light, then in dark (#177): each screen must pass in both. Then
+ * the page goes back to the color scheme of the context.
+ */
+export async function scanSchemes(page: Page, screen: string) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await scan(page, `${screen} (${colorScheme})`);
+  }
+  await page.emulateMedia({ colorScheme: null });
+}
+
 // The OAuth client of an MCP app (#18).
 
 // Nothing listens on this port: page.route answers for it. (Not a port that
@@ -447,6 +537,7 @@ export async function registerClient(request: APIRequestContext) {
   return { name, clientId: client_id };
 }
 
+/** The URL of the authorize request of a client, and its PKCE verifier. */
 export function authorizePath(clientId: string, baseURL: string) {
   const verifier = randomBytes(32).toString("base64url");
   const params = new URLSearchParams({
@@ -460,4 +551,64 @@ export function authorizePath(clientId: string, baseURL: string) {
     resource: `${baseURL}/mcp`,
   });
   return { path: `/api/auth/oauth2/authorize?${params}`, verifier };
+}
+
+/**
+ * Register a new client, and open its consent page on `page` (signed in).
+ * `request` must have no cookies, as a real client.
+ */
+export async function openConsent(
+  page: Page,
+  request: APIRequestContext,
+  baseURL: string,
+) {
+  const client = await registerClient(request);
+  const { path, verifier } = authorizePath(client.clientId, baseURL);
+  await gotoReady(page, path);
+  await expect(page).toHaveURL(/\/oauth\/consent\?/);
+  await expect(
+    page.getByRole("heading", { name: copy.consent.heading(client.name) }),
+  ).toBeVisible();
+  return { ...client, verifier };
+}
+
+/**
+ * The OAuth connect flow of an MCP client (#18), for the person signed in
+ * on `page`: register, consent, the redirect with the code, and the tokens.
+ * `onConsent` runs on the consent page, before Connect. It returns the
+ * client, the URL of the redirect, and the access token.
+ */
+export async function connectClient(
+  page: Page,
+  request: APIRequestContext,
+  baseURL: string,
+  onConsent: () => Promise<void> = async () => {},
+) {
+  const callbacks: URL[] = [];
+  await page.route(`${new URL(OAUTH_REDIRECT).origin}/**`, (route) => {
+    callbacks.push(new URL(route.request().url()));
+    return route.fulfill({ body: "The app got the code." });
+  });
+  const client = await openConsent(page, request, baseURL);
+  await onConsent();
+  await page
+    .getByRole("button", { name: copy.consent.connect, exact: true })
+    .click();
+  await expect.poll(() => callbacks.length).toBe(1);
+  const callback = callbacks[0];
+  const code = callback.searchParams.get("code");
+  expect(code).toBeTruthy();
+  const tokens = await request.post("/api/auth/oauth2/token", {
+    form: {
+      grant_type: "authorization_code",
+      code: code!,
+      redirect_uri: OAUTH_REDIRECT,
+      code_verifier: client.verifier,
+      client_id: client.clientId,
+      resource: `${baseURL}/mcp`,
+    },
+  });
+  expect(tokens.status()).toBe(200);
+  const { access_token } = (await tokens.json()) as { access_token: string };
+  return { ...client, callback, accessToken: access_token };
 }

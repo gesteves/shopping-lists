@@ -1,15 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page, E2E_SECOND_EMAIL } from "./fixtures";
 import { copy } from "../src/copy";
-import { serialize } from "../src/shared/hlc";
 import {
-  authorizePath,
   createList,
   escapeRegExp,
   listIndex,
   openList,
+  openConsent,
   outboxCount,
-  registerClient,
+  pushLists,
   signIn,
   synced,
   gotoReady,
@@ -55,54 +54,33 @@ test(
   },
 );
 
+// The check uses the Chrome protocol: desktop only.
 test(
-  "the manifest has what an install needs",
+  "Chrome finds no installability errors",
   { tag: "@once" },
-  async ({ request }) => {
-    const manifest = await (await request.get("/manifest.webmanifest")).json();
-    expect(manifest).toMatchObject({
-      name: copy.app.name,
-      short_name: copy.app.shortName,
-      start_url: "/",
-      display: "standalone",
-    });
-    const sizes = (purpose: string) =>
-      manifest.icons
-        .filter((i: { purpose?: string }) => (i.purpose ?? "any") === purpose)
-        .map((i: { sizes: string }) => i.sizes);
-    expect(sizes("any")).toEqual(
-      expect.arrayContaining(["192x192", "512x512"]),
+  async ({ page }) => {
+    await gotoReady(page, "/");
+    await controlled(page);
+    const cdp = await page.context().newCDPSession(page);
+    const { installabilityErrors } = await cdp.send(
+      "Page.getInstallabilityErrors",
     );
-    expect(sizes("maskable")).toContain("512x512");
-    for (const icon of manifest.icons) {
-      expect((await request.get(icon.src)).status(), icon.src).toBe(200);
-    }
+    expect(installabilityErrors).toEqual([]);
   },
 );
-
-test("Chrome finds no installability errors", async ({ page, browserName }) => {
-  test.skip(browserName !== "chromium", "The check uses the Chrome protocol.");
-  await signIn(page);
-  await controlled(page);
-  const cdp = await page.context().newCDPSession(page);
-  const { installabilityErrors } = await cdp.send(
-    "Page.getInstallabilityErrors",
-  );
-  expect(installabilityErrors).toEqual([]);
-});
 
 test("the app opens offline, takes a change, and syncs it online", async ({
   page,
   context,
 }) => {
-  await signIn(page);
+  await gotoReady(page, "/");
   await controlled(page);
 
   const name = `Camping ${randomUUID().slice(0, 8)}`;
   await createList(page, name);
   // A list that this device does not open online, as from the other person.
   const other = `Hiking ${randomUUID().slice(0, 8)}`;
-  const otherId = await pushList(page, other);
+  const [otherId] = await pushLists(page.request, [{ name: other }]);
   await expect(
     listIndex(page).getByRole("link", { name: other }),
   ).toBeVisible();
@@ -155,28 +133,6 @@ test("the app opens offline, takes a change, and syncs it online", async ({
   );
 });
 
-/** Make a list through the sync API, as another device does. */
-async function pushList(page: Page, name: string) {
-  const clientId = randomUUID();
-  const listId = randomUUID();
-  const res = await page.request.post("/api/sync/push", {
-    data: {
-      clientId,
-      ops: [
-        {
-          opId: randomUUID(),
-          clientId,
-          hlc: serialize({ wall: Date.now(), counter: 0, node: clientId }),
-          type: "createList",
-          args: { listId, name },
-        },
-      ],
-    },
-  });
-  expect(res.status()).toBe(200);
-  return listId;
-}
-
 /** The names of the lists in IndexedDB, and the page caches. */
 function deviceState(page: Page) {
   return page.evaluate(async () => {
@@ -210,6 +166,7 @@ test("sign-out leaves no data of the user on the device", async ({
   page,
   context,
 }) => {
+  // A sign-out ends the session: sign in for this test only.
   await signIn(page);
   await controlled(page);
   const name = `Private ${randomUUID().slice(0, 8)}`;
@@ -251,6 +208,7 @@ test("an offline sign-out deletes nothing and tells the user (#181)", async ({
   page,
   context,
 }) => {
+  // Its own session, if the sign-out gets to the server.
   await signIn(page);
   await controlled(page);
   const name = `Offline ${randomUUID().slice(0, 8)}`;
@@ -292,7 +250,7 @@ test("a cached page of the last user does not delete the outbox of the next user
   context,
 }) => {
   // Emily opens Settings. The worker keeps the page, with the user ID of Emily.
-  await signIn(page);
+  await gotoReady(page, "/");
   await controlled(page);
   await page.goto("/settings");
   await reloadReady(page);
@@ -343,10 +301,10 @@ test("an expired session does not replace a cached list page (#117)", async ({
   page,
   context,
 }) => {
-  await signIn(page);
+  await gotoReady(page, "/");
   await controlled(page);
   const name = `Picnic ${randomUUID().slice(0, 8)}`;
-  const listId = await pushList(page, name);
+  const [listId] = await pushLists(page.request, [{ name }]);
   const heading = page.getByRole("heading", { level: 1, name });
   await page.goto(`/lists/${listId}`);
   await expect(heading).toBeVisible();
@@ -403,15 +361,12 @@ test("the worker does not cache the consent page or the OAuth metadata (#117)", 
   request,
   baseURL,
 }) => {
-  await signIn(page);
+  await gotoReady(page, "/");
   await controlled(page);
-  const { name, clientId } = await registerClient(request);
-  await page.goto(authorizePath(clientId, baseURL!).path);
-  await expect(page).toHaveURL(/\/oauth\/consent\?/);
+  const { name } = await openConsent(page, request, baseURL!);
   const heading = page.getByRole("heading", {
     name: copy.consent.heading(name),
   });
-  await expect(heading).toBeVisible();
   await page.reload();
   await expect(heading).toBeVisible();
   await page.goto("/.well-known/oauth-authorization-server");
