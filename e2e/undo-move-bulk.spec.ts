@@ -13,6 +13,8 @@ import {
   signIn,
   synced,
   itemAction,
+  gotoReady,
+  reloadReady,
 } from "./helpers";
 
 async function add(page: Page, ...names: string[]) {
@@ -49,8 +51,9 @@ test("delete then undo brings the item back for both people", async ({
 
     await itemAction(a, "Lemons", copy.common.delete);
     await expect(item(a, "Lemons")).toHaveCount(0);
-    await expect(item(b, "Lemons")).toHaveCount(0);
 
+    // Undo first: the toast closes after 5 s, and a wait for the other
+    // person can take that long (#176).
     await toast(a, copy.item.deleted("Lemons"))
       .getByRole("button", { name: copy.common.undo })
       .click();
@@ -94,7 +97,7 @@ test("move an item to a different list", async ({ page }) => {
 
   await page.reload();
   await expect(item(page, "Tortillas")).toHaveCount(0);
-  await page.goto("/");
+  await gotoReady(page, "/");
   await openList(page, to);
   await expect(item(page, "Tortillas")).toBeVisible();
 });
@@ -220,7 +223,7 @@ test("check all, uncheck all, and delete checked items, with undo", async ({
   await menu(copy.list.uncheckAll);
   await expect(item(page, "Rice")).toHaveAttribute("aria-checked", "false");
   await synced(page);
-  await page.reload();
+  await reloadReady(page);
   await expect(item(page, "Rice")).toHaveAttribute("aria-checked", "false");
 
   // Delete the checked items, after a confirmation, then undo.

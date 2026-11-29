@@ -11,6 +11,9 @@ import {
   signIn,
   switchControl,
   userMenu,
+  gotoReady,
+  reloadReady,
+  synced,
 } from "./helpers";
 
 /** A device with a fake push endpoint, saved through the API. */
@@ -71,7 +74,7 @@ test("turn a device off and on, send a test, and remove it", async ({
   await switchControl(page, toggleName).click();
   await expect(toggle).not.toBeChecked();
   await saved;
-  await page.reload();
+  await reloadReady(page);
   await expect(toggle).not.toBeChecked();
   await switchControl(page, toggleName).click();
   await expect(toggle).toBeChecked();
@@ -118,14 +121,7 @@ test("mute and unmute a list", async ({ page }, testInfo) => {
   await saveFakeSubscription(page, endpoint, "Mute test device");
   const name = `Mute ${randomUUID().slice(0, 8)}`;
   await createList(page, name);
-  await expect
-    .poll(async () => {
-      const pull = await page.request.get("/api/sync/pull?since=0");
-      return (await pull.json()).lists.some(
-        (l: { name: string }) => l.name === name,
-      );
-    })
-    .toBe(true);
+  await synced(page);
 
   await userMenu(page, copy.header.settings);
   const toggleName = copy.settings.listSwitch(name);
@@ -137,7 +133,7 @@ test("mute and unmute a list", async ({ page }, testInfo) => {
   await switchControl(page, toggleName).click();
   await expect(toggle).not.toBeChecked();
   await saved;
-  await page.reload();
+  await reloadReady(page);
   await expect(toggle).not.toBeChecked();
   saved = savedMute(page);
   await switchControl(page, toggleName).click();
@@ -206,14 +202,7 @@ test.describe("errors", () => {
     await saveFakeSubscription(page, endpoint, label);
     const name = `Errors ${randomUUID().slice(0, 8)}`;
     await createList(page, name);
-    await expect
-      .poll(async () => {
-        const pull = await page.request.get("/api/sync/pull?since=0");
-        return (await pull.json()).lists.some(
-          (l: { name: string }) => l.name === name,
-        );
-      })
-      .toBe(true);
+    await synced(page);
     try {
       await page.route("**/api/push/subscriptions/*", (route) =>
         route.fulfill({ status: 500 }),
@@ -223,7 +212,7 @@ test.describe("errors", () => {
           ? route.fulfill({ status: 500 })
           : route.fallback(),
       );
-      await page.goto("/settings");
+      await gotoReady(page, "/settings");
 
       const deviceName = copy.settings.deviceSwitch(label);
       const device = page.getByRole("switch", { name: deviceName });
@@ -299,7 +288,7 @@ test("the connector URL shows, and the copy button copies it", async ({
     });
   });
   await signIn(page);
-  await page.goto("/settings");
+  await gotoReady(page, "/settings");
   const url = `${baseURL}/mcp`;
   await expect(
     page.getByRole("textbox", { name: copy.settings.connectorUrl }),

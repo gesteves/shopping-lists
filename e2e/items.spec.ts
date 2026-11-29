@@ -12,6 +12,7 @@ import {
   signIn,
   synced,
   itemAction,
+  gotoReady,
 } from "./helpers";
 
 /** Make a list in the UI and open it. */
@@ -225,7 +226,7 @@ test("the sheet keeps the edits of the other person", async ({
   const haley = await browser.newPage();
   try {
     await signIn(haley, E2E_SECOND_EMAIL, "Haley");
-    await haley.goto(page.url());
+    await gotoReady(haley, page.url());
     const haleySheet = dialog(haley, copy.itemSheet.title);
     await itemAction(haley, "Milk", copy.item.edit);
     await expect(haleySheet.getByLabel(copy.itemSheet.name)).toBeVisible();

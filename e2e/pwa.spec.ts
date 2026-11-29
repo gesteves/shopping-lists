@@ -12,8 +12,30 @@ import {
   registerClient,
   signIn,
   synced,
-  userMenu,
+  gotoReady,
+  reloadReady,
+  signOut,
+  pullAll,
 } from "./helpers";
+
+// The service worker is blocked by default (playwright.config.ts).
+test.use({ serviceWorkers: "allow" });
+
+/**
+ * Check `read` again and again for `ms`: a check that the worker must not
+ * change something (#176). A fixed wait checks only one time.
+ */
+async function holds<T>(
+  read: () => Promise<T>,
+  check: (value: T) => void,
+  ms = 1_000,
+) {
+  const end = Date.now() + ms;
+  do {
+    check(await read());
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  } while (Date.now() < end);
+}
 
 /** Wait until the service worker controls the page. */
 async function controlled(page: Page) {
@@ -127,9 +149,7 @@ test("the app opens offline, takes a change, and syncs it online", async ({
   await context.setOffline(false);
   await page.goto(listUrl);
   await synced(page);
-  const pull = await page.request.get("/api/sync/pull?since=0");
-  const body = await pull.json();
-  expect(body.items).toContainEqual(
+  expect((await pullAll(page.request)).items).toContainEqual(
     expect.objectContaining({ name: "Candles" }),
   );
 });
@@ -198,9 +218,8 @@ test("sign-out leaves no data of the user on the device", async ({
   await page.reload();
   expect((await deviceState(page)).lists).toContain(name);
 
-  await page.goto("/settings");
-  await userMenu(page, copy.header.signOut);
-  await expect(page).toHaveURL("/sign-in");
+  await gotoReady(page, "/settings");
+  await signOut(page);
   const after = await deviceState(page);
   expect(after.lists).toEqual([]);
   // The worker does not cache the sign-in page either (#117).
@@ -224,7 +243,7 @@ test("a cached page of the last user does not delete the outbox of the next user
   await signIn(page);
   await controlled(page);
   await page.goto("/settings");
-  await page.reload();
+  await reloadReady(page);
 
   // Haley signs in on the same browser, with no sign-out, and makes a change
   // offline.
@@ -232,7 +251,7 @@ test("a cached page of the last user does not delete the outbox of the next user
   const name = `Haley ${randomUUID().slice(0, 8)}`;
   await createList(page, name);
   await synced(page);
-  await page.reload();
+  await reloadReady(page);
   await expect(listIndex(page).getByRole("link", { name })).toBeVisible();
   await context.setOffline(true);
   await openList(page, name);
@@ -242,16 +261,17 @@ test("a cached page of the last user does not delete the outbox of the next user
 
   // Offline, the cached Settings page of Emily starts. The session cannot show
   // the user, thus the data of Haley stays.
-  await page.goto("/settings");
-  await page.waitForTimeout(500);
-  expect(await outboxCount(page)).toBe(1);
+  await gotoReady(page, "/settings");
+  await holds(
+    () => outboxCount(page),
+    (count) => expect(count).toBe(1),
+  );
 
   // Online, a page of Haley syncs the change.
   await context.setOffline(false);
   await page.goto("/");
   await synced(page);
-  const pull = await page.request.get("/api/sync/pull?since=0");
-  expect((await pull.json()).items).toContainEqual(
+  expect((await pullAll(page.request)).items).toContainEqual(
     expect.objectContaining({ name: "Rope" }),
   );
 });
@@ -293,9 +313,11 @@ test("an expired session does not replace a cached list page (#117)", async ({
   await context.clearCookies();
   await page.goto(listUrl);
   await expect(page).toHaveURL("/sign-in");
-  // The worker writes the cache after the response.
-  await page.waitForTimeout(1000);
-  expect(await cachedPage(page, listUrl)).toMatchObject({ status: 200 });
+  // The worker writes the cache after the response: the copy must stay.
+  await holds(
+    () => cachedPage(page, listUrl),
+    (cached) => expect(cached).toMatchObject({ status: 200 }),
+  );
   // A cookie with no session: the page gives 200, and redirects in the
   // stream.
   await context.addCookies(
@@ -305,15 +327,17 @@ test("an expired session does not replace a cached list page (#117)", async ({
   );
   await page.goto(listUrl);
   await expect(page).toHaveURL("/sign-in");
-  await page.waitForTimeout(1000);
-
-  const cached = await cachedPage(page, listUrl);
-  expect(cached).toMatchObject({
-    status: 200,
-    type: "basic",
-    redirected: false,
-  });
-  expect(cached?.body).not.toContain("NEXT_REDIRECT");
+  await holds(
+    () => cachedPage(page, listUrl),
+    (cached) => {
+      expect(cached).toMatchObject({
+        status: 200,
+        type: "basic",
+        redirected: false,
+      });
+      expect(cached?.body).not.toContain("NEXT_REDIRECT");
+    },
+  );
 
   // Offline, the cached page opens the list.
   await context.setOffline(true);
@@ -341,8 +365,13 @@ test("the worker does not cache the consent page or the OAuth metadata (#117)", 
   await page.goto("/.well-known/oauth-authorization-server");
   await page.goto("/");
   await expect(listIndex(page)).toBeVisible();
-  // The worker writes the cache after the response.
-  await page.waitForTimeout(1000);
+  // The worker writes the cache after the response. The pages of before
+  // were written before this one.
+  await expect
+    .poll(async () =>
+      (await deviceState(page)).pages.map((url) => new URL(url).pathname),
+    )
+    .toContain("/");
 
   const paths = (await deviceState(page)).pages.map(
     (url) => new URL(url).pathname,

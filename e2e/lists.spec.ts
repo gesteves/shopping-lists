@@ -9,6 +9,7 @@ import {
   signIn,
   synced,
   userMenuButton,
+  reloadReady,
 } from "./helpers";
 
 /** The visible list index: the page on a phone, the sidebar on a desktop. */
@@ -32,7 +33,7 @@ test("create, rename, and delete a list, and keep them after a reload", async ({
   const row = lists(page).getByRole("listitem").filter({ hasText: name });
   await expect(row).toContainText(copy.lists.nothingToGet);
   await synced(page);
-  await page.reload();
+  await reloadReady(page);
   await expect(lists(page).getByRole("link", { name })).toBeVisible();
 
   // Rename.
@@ -42,7 +43,7 @@ test("create, rename, and delete a list, and keep them after a reload", async ({
   await input.press("Enter");
   await expect(lists(page).getByRole("link", { name: renamed })).toBeVisible();
   await synced(page);
-  await page.reload();
+  await reloadReady(page);
   await expect(lists(page).getByRole("link", { name: renamed })).toBeVisible();
 
   // Delete, after a confirmation.
@@ -97,10 +98,7 @@ for (const { width, height, sidebar } of [
       contentType: "image/png",
     });
 
-    // Under heavy parallel load, a late navigation can interrupt this one.
-    await expect(async () => {
-      await page.goto("/");
-    }).toPass();
+    await page.goto("/");
     await expect(lists(page).getByRole("link", { name })).toBeVisible();
     const home = testInfo.outputPath(`home-${width}.png`);
     await page.screenshot({ path: home });

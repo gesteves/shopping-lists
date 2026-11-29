@@ -1,20 +1,27 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "./fixtures";
 import { copy } from "../src/copy";
-import {
-  DAY_MS,
-  daysLeft,
-  expiresAt,
-  expiryVariant,
-} from "../src/shared/expiry";
+import { DAY_MS, expiresAt, expiryVariant } from "../src/shared/expiry";
 import { serialize } from "../src/shared/hlc";
 import { dialog, itemAction, pickList, scan, signIn, synced } from "./helpers";
 
-// Days are local calendar days (#112). The browser and this test use the
-// same time zone, so that the expected badges are the same on each machine.
+// Days are local calendar days (#112). The browser has a fixed time zone,
+// so that the badges are the same on each machine. The test counts the days
+// in the browser too (#176): the zone of the test process does not change.
 const ZONE = "America/Denver";
-process.env.TZ = ZONE;
 test.use({ timezoneId: ZONE });
+
+/** daysLeft(), in the time zone of the browser. */
+function browserDaysLeft(page: Page, at: number, now: number) {
+  return page.evaluate(
+    ([at, now]) => {
+      const startOfDay = (time: number) => new Date(time).setHours(0, 0, 0, 0);
+      const days = Math.round((startOfDay(at) - startOfDay(now)) / 86_400_000);
+      return Math.max(0, days);
+    },
+    [at, now],
+  );
+}
 
 /** Days that are left for each item: brand, warning, danger (tomorrow and today). */
 const ITEMS = [
@@ -94,7 +101,11 @@ test("old checked items show in Older items with a badge, and leave it on a chan
     .toEqual(ITEMS.map((i) => i.name));
 
   for (const item of ITEMS) {
-    const days = daysLeft(expiresAt(checks[item.name]), Date.now());
+    const days = await browserDaysLeft(
+      page,
+      expiresAt(checks[item.name]),
+      Date.now(),
+    );
     const badge = section
       .getByRole("listitem")
       .filter({ has: row(page, item.name) })

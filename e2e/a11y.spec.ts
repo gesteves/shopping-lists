@@ -15,6 +15,7 @@ import {
   synced,
   itemAction,
   userMenu,
+  gotoReady,
 } from "./helpers";
 
 for (const colorScheme of ["light", "dark"] as const) {
@@ -203,7 +204,7 @@ test("Keep screen on holds the wake lock and is remembered", async ({
   const wake = await fakeWakeLock(page);
 
   await signIn(page);
-  await page.goto("/settings");
+  await gotoReady(page, "/settings");
   const setting = page.getByRole("switch", {
     name: copy.settings.keepScreenOn,
   });
@@ -212,17 +213,14 @@ test("Keep screen on holds the wake lock and is remembered", async ({
     '[part~="control"]',
   );
   await expect(setting).not.toBeChecked();
-  // A click before hydration ends is lost: try again until it is on.
-  await expect(async () => {
-    await screenSwitch.click();
-    await expect(setting).toBeChecked({ timeout: 1_000 });
-  }).toPass();
+  await screenSwitch.click();
+  await expect(setting).toBeChecked();
   await expect.poll(wake).toBe(1);
 
   // The lock stays on other pages, and after a reload (kept on the device).
   await page.goto("/");
   await expect.poll(wake).toBe(1);
-  await page.goto("/settings");
+  await gotoReady(page, "/settings");
   await expect(setting).toBeChecked();
   await expect.poll(wake).toBe(1);
 
@@ -256,7 +254,7 @@ test("Keep screen on is disabled until its state is known (#136)", async ({
 
   // The list page knows the state at its first render.
   const name = `Wake ${randomUUID().slice(0, 8)}`;
-  await page.goto("/");
+  await gotoReady(page, "/");
   await createList(page, name);
   await openList(page, name);
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
@@ -283,7 +281,7 @@ test("Keep screen on is disabled without the Wake Lock API (#136)", async ({
   await expect(setting).not.toBeChecked();
 
   const name = `No wake ${randomUUID().slice(0, 8)}`;
-  await page.goto("/");
+  await gotoReady(page, "/");
   await createList(page, name);
   await openList(page, name);
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
@@ -305,10 +303,8 @@ test("Keep screen on is on the list page too", async ({ page }) => {
     '[part~="control"]',
   );
   await expect(setting).not.toBeChecked();
-  await expect(async () => {
-    await screenSwitch.click();
-    await expect(setting).toBeChecked({ timeout: 1_000 });
-  }).toPass();
+  await screenSwitch.click();
+  await expect(setting).toBeChecked();
   await expect.poll(wake).toBe(1);
 
   // Settings shows the same setting. Wait for the page: the hidden list page
