@@ -15,6 +15,19 @@ describe("initials", () => {
   });
 });
 
+// Relative times count local calendar days: they depend on the time zone.
+// Fix it for this file, thus the host zone (UTC in CI) does not matter.
+// Make each local time in a test, not when the file loads: the zone
+// changes in beforeAll.
+const previousTz = process.env.TZ;
+beforeAll(() => {
+  process.env.TZ = "America/Denver";
+});
+afterAll(() => {
+  if (previousTz === undefined) delete process.env.TZ;
+  else process.env.TZ = previousTz;
+});
+
 const NOW = Date.UTC(2026, 10, 26, 18, 0, 0);
 const MIN = 60_000;
 
@@ -28,29 +41,22 @@ describe("relativeTime", () => {
   });
 
   describe("in local calendar days (#184)", () => {
-    // Local calendar days depend on the time zone. Fix it here.
-    const previousTz = process.env.TZ;
-    beforeAll(() => {
-      process.env.TZ = "America/Denver";
-    });
-    afterAll(() => {
-      process.env.TZ = previousTz;
-    });
     const local = (d: number, h: number, min = 0) =>
       new Date(2026, 11, d, h, min).getTime();
     // Tuesday 2026-12-08 at 08:00.
-    const tuesday = local(8, 8);
+    // A function: the zone is set in beforeAll, after this code runs.
+    const tuesday = () => local(8, 8);
 
     it("gives hours for the same calendar day only", () => {
-      expect(relativeTime(local(8, 0, 30), tuesday)).toBe("7 hr. ago");
+      expect(relativeTime(local(8, 0, 30), tuesday())).toBe("7 hr. ago");
       // Monday 09:00 is 23 hours ago, but on the day before.
-      expect(relativeTime(local(7, 9), tuesday)).toBe("yesterday");
+      expect(relativeTime(local(7, 9), tuesday())).toBe("yesterday");
     });
 
     it("gives yesterday for the calendar day before today", () => {
-      expect(relativeTime(local(7, 0, 1), tuesday)).toBe("yesterday");
+      expect(relativeTime(local(7, 0, 1), tuesday())).toBe("yesterday");
       // Sunday 23:00 is 33 hours ago, but two days before.
-      expect(relativeTime(local(6, 23), tuesday)).toBe("2 days ago");
+      expect(relativeTime(local(6, 23), tuesday())).toBe("2 days ago");
     });
 
     it("gives minutes across midnight", () => {
@@ -60,8 +66,8 @@ describe("relativeTime", () => {
     });
 
     it("counts days, not 24-hour periods, up to a week", () => {
-      expect(relativeTime(local(2, 9), tuesday)).toBe("6 days ago");
-      expect(relativeTime(local(1, 23), tuesday)).toBe("Dec 1");
+      expect(relativeTime(local(2, 9), tuesday())).toBe("6 days ago");
+      expect(relativeTime(local(1, 23), tuesday())).toBe("Dec 1");
     });
 
     it("is right across a DST change", () => {
