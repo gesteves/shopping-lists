@@ -67,19 +67,20 @@ async function showTool(
   token: string,
   name: string,
   args: Record<string, unknown>,
-  options: { fullscreen?: boolean } = {},
+  options: { fullscreen?: boolean; sameOrigin?: boolean } = {},
 ) {
   const res = await mcpCall(page.request, token, "tools/call", {
     name,
     arguments: args,
   });
   const { result } = (await res.json()) as { result: unknown };
+  // The host gives the tool name, as Claude does (toolInfo, #206).
   await page.evaluate(([html, r, o]) => window.startView(html, r as never, o), [
     VIEW_HTML,
     result,
-    options,
+    { ...options, tool: name },
   ] as const);
-  return page.frameLocator("iframe");
+  return page.frameLocator("iframe").last();
 }
 
 test("check, change, and add items in the view", async ({
@@ -284,4 +285,80 @@ test("a change of the other person shows without a reload (#204)", async ({
   await expect(
     view.getByRole("checkbox", { name: t.check("Leeks") }),
   ).toBeVisible();
+});
+
+test("add_items shows the whole list (#206)", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const [listId] = await pushLists(page.request, [
+    { name: `Add ${randomUUID().slice(0, 8)}`, items: ["Milk"] },
+  ]);
+  const { accessToken } = await connectClient(page, request, baseURL!);
+  await openHost(page, accessToken);
+  const view = await showTool(page, accessToken, "add_items", {
+    list: listId,
+    items: [{ name: "Bread" }],
+  });
+  await expect(
+    view.getByRole("checkbox", { name: t.check("Bread") }),
+  ).toBeVisible();
+  await expect(
+    view.getByRole("checkbox", { name: t.check("Milk") }),
+  ).toBeVisible();
+});
+
+test("create_list shows the new list (#206)", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const name = `New ${randomUUID().slice(0, 8)}`;
+  const { accessToken } = await connectClient(page, request, baseURL!);
+  await openHost(page, accessToken);
+  const view = await showTool(page, accessToken, "create_list", { name });
+  await expect(view.getByRole("heading", { level: 1, name })).toBeVisible();
+  await expect(view.getByText(t.empty)).toBeVisible();
+  await expect(view.getByLabel(t.addLabel)).toBeVisible();
+});
+
+test("an older view of the same list steps back (#206)", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const [listId] = await pushLists(page.request, [
+    { name: `Twice ${randomUUID().slice(0, 8)}`, items: ["Milk"] },
+  ]);
+  const { accessToken } = await connectClient(page, request, baseURL!);
+  await openHost(page, accessToken);
+  const first = await showTool(
+    page,
+    accessToken,
+    "get_list",
+    { list: listId },
+    { sameOrigin: true },
+  );
+  await expect(
+    first.getByRole("checkbox", { name: t.check("Milk") }),
+  ).toBeVisible();
+  await expect(first.getByText(t.superseded)).toBeHidden();
+
+  const second = await showTool(
+    page,
+    accessToken,
+    "add_items",
+    { list: listId, items: [{ name: "Bread" }] },
+    { sameOrigin: true },
+  );
+  await expect(
+    second.getByRole("checkbox", { name: t.check("Bread") }),
+  ).toBeVisible();
+  const older = page.frameLocator("iframe").first();
+  await expect(older.getByText(t.superseded)).toBeVisible();
+  // Inert: no input on the list of the older view.
+  await expect(older.locator(".content")).toHaveAttribute("inert", "");
+  await expect(second.locator(".content")).not.toHaveAttribute("inert");
+  await expect(second.getByText(t.superseded)).toBeHidden();
 });

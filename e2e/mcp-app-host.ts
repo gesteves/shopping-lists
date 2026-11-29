@@ -32,7 +32,7 @@ declare global {
     startView: (
       html: string,
       result: ToolResult,
-      options?: { fullscreen?: boolean },
+      options?: { fullscreen?: boolean; tool?: string; sameOrigin?: boolean },
     ) => Promise<void>;
   }
 }
@@ -41,10 +41,15 @@ window.modelContext = "";
 window.openedLinks = [];
 window.sentMessages = [];
 
+let calls = 0;
+
 window.startView = async (html, result, options = {}) => {
+  calls += 1;
   const frame = document.createElement("iframe");
   frame.title = "View";
   frame.sandbox.add("allow-scripts");
+  // As in Claude, the views of one connector can share an origin (#206).
+  if (options.sameOrigin) frame.sandbox.add("allow-same-origin");
   frame.style.cssText = "width: 100%; height: 640px; border: 0";
   document.body.append(frame);
 
@@ -56,6 +61,12 @@ window.startView = async (html, result, options = {}) => {
       hostContext: {
         platform: "web",
         displayMode: "inline",
+        ...(options.tool && {
+          toolInfo: {
+            id: calls,
+            tool: { name: options.tool, inputSchema: { type: "object" } },
+          },
+        }),
         availableDisplayModes: options.fullscreen
           ? ["inline", "fullscreen"]
           : ["inline"],

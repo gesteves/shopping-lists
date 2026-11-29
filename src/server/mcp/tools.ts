@@ -1100,6 +1100,8 @@ export const TOOLS = [
     description:
       "Make a new shopping list. Returns its list_id. Fails if a list with the same name exists. A private list is only for the user: the other person does not see it, and it sends no notifications. Use it for a surprise, such as gifts.",
     scope: "lists:write",
+    // A host that supports MCP Apps shows the list (#206).
+    view: true,
     annotations: write(false, false),
     input: z.object({
       name: listName,
@@ -1270,6 +1272,8 @@ export const TOOLS = [
     description:
       "Add items to a list. An item whose name is already on the list is not added again: if it was checked off, it is unchecked. Its quantity, notes, and url do not change; use update_item for that.",
     scope: "lists:write",
+    // A host that supports MCP Apps shows the list (#206).
+    view: true,
     annotations: write(false, false),
     input: z.object({
       list: listRef,

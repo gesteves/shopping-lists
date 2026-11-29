@@ -443,6 +443,8 @@ export const en = {
     /** A tap on a list in the index: a message in the chat (#204). */
     showList: (name: string) => `Show the ${q(name)} shopping list.`,
     messageFailed: "Claude didn’t get the message. Try again.",
+    /** An older view of a list, when a newer view shows it (#206). */
+    superseded: "There’s a newer view of this list below.",
     /** The button under the first items of a long list (#204). */
     showAll: (n: number) => `Show all ${items(n)}`,
     addLabel: "New item",

@@ -39,8 +39,9 @@ export type ViewData =
   { mode: "list"; list: ViewList } | { mode: "index"; lists: ViewListRow[] };
 
 /**
- * The view for the structured output of a tool, or null if it is not the
- * output of get_list or list_lists.
+ * The view for the structured output of get_list or list_lists, or null.
+ * A list needs its `version`: the output of add_items also has `list_id`
+ * and `items` (#206).
  */
 export function viewData(out: unknown): ViewData | null {
   if (!out || typeof out !== "object") return null;
@@ -48,8 +49,38 @@ export function viewData(out: unknown): ViewData | null {
   if (Array.isArray(value.lists)) {
     return { mode: "index", lists: value.lists as ViewListRow[] };
   }
-  if (typeof value.list_id === "string" && Array.isArray(value.items)) {
+  if (
+    typeof value.list_id === "string" &&
+    Array.isArray(value.items) &&
+    typeof value.version === "string"
+  ) {
     return { mode: "list", list: value as unknown as ViewList };
+  }
+  return null;
+}
+
+/** The tools whose result names a list that the view then loads (#206). */
+const LOAD_TOOLS = new Set(["add_items", "create_list"]);
+
+/** What the view does with the result of the tool that opened it. */
+export type Route =
+  { kind: "show"; data: ViewData } | { kind: "load"; listId: string };
+
+/**
+ * The route for a tool result (#206). The tool name comes from the host
+ * (`hostContext.toolInfo`); with no name, the shape of the output tells.
+ */
+export function routeResult(
+  tool: string | undefined,
+  out: unknown,
+): Route | null {
+  const data = viewData(out);
+  if (data && (!tool || !LOAD_TOOLS.has(tool))) return { kind: "show", data };
+  if (!out || typeof out !== "object") return null;
+  const listId = (out as Record<string, unknown>).list_id;
+  if (typeof listId !== "string") return null;
+  if (tool === undefined || LOAD_TOOLS.has(tool)) {
+    return { kind: "load", listId };
   }
   return null;
 }

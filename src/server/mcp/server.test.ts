@@ -1323,8 +1323,15 @@ describe("MCP Apps view (#204)", () => {
     const withMeta = tools
       .filter((t) => t._meta?.ui !== undefined)
       .map((t) => t.name);
-    expect(withMeta).toEqual(["list_lists", "get_list", "list_version"]);
-    for (const name of ["list_lists", "get_list"]) {
+    expect(withMeta).toEqual([
+      "list_lists",
+      "get_list",
+      "list_version",
+      "create_list",
+      "add_items",
+    ]);
+    // add_items and create_list show the list too (#206).
+    for (const name of ["list_lists", "get_list", "create_list", "add_items"]) {
       const tool = tools.find((t) => t.name === name)!;
       expect(tool._meta).toEqual({
         ui: { resourceUri: VIEW_URI },

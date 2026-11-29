@@ -28,9 +28,12 @@ const QUANTITY_DELAY_MS = 600;
 export function ListView({
   list,
   actions,
+  superseded = false,
 }: {
   list: ViewList;
   actions: ViewActions;
+  /** A newer view shows this list (#206): this one takes no input. */
+  superseded?: boolean;
 }) {
   const [overrides, setOverrides] = useState<Map<string, Partial<ViewItem>>>(
     new Map(),
@@ -143,71 +146,79 @@ export function ListView({
     );
 
   return (
-    <section aria-labelledby="list-name">
-      <h1 id="list-name">
-        {list.name}
-        {list.private && <span className="badge">{t.private}</span>}
-      </h1>
+    <section
+      aria-labelledby="list-name"
+      className={superseded ? "superseded" : undefined}
+    >
+      {superseded && <p className="quiet note">{t.superseded}</p>}
+      {/* inert: no input, and out of the accessibility tree. The note
+          stays out of it, thus a screen reader still reads it. */}
+      <div className="content" inert={superseded}>
+        <h1 id="list-name">
+          {list.name}
+          {list.private && <span className="badge">{t.private}</span>}
+        </h1>
 
-      {items.length === 0 ? (
-        <p className="quiet">{t.empty}</p>
-      ) : open.length === 0 ? (
-        <p className="quiet">{t.allChecked}</p>
-      ) : (
-        groups.map((group) => (
-          <div className="group" key={group.label ?? ""}>
-            {group.label !== null || all.length > 1 ? (
-              <h2>{group.label ?? copy.sections.other}</h2>
-            ) : null}
-            <ul>{group.items.map(row)}</ul>
-          </div>
-        ))
-      )}
+        {items.length === 0 ? (
+          <p className="quiet">{t.empty}</p>
+        ) : open.length === 0 ? (
+          <p className="quiet">{t.allChecked}</p>
+        ) : (
+          groups.map((group) => (
+            <div className="group" key={group.label ?? ""}>
+              {group.label !== null || all.length > 1 ? (
+                <h2>{group.label ?? copy.sections.other}</h2>
+              ) : null}
+              <ul>{group.items.map(row)}</ul>
+            </div>
+          ))
+        )}
 
-      {hidden > 0 && (
-        <button type="button" className="secondary wide" onClick={showAll}>
-          {t.showAll(open.length)}
-        </button>
-      )}
-
-      {done.length > 0 && (
-        <div className="group done">
-          <button
-            type="button"
-            className="fold"
-            aria-expanded={showDone}
-            onClick={() => setShowDone((v) => !v)}
-          >
-            <svg viewBox="0 0 10 10" aria-hidden="true">
-              <path d="M3.5 2 6.5 5l-3 3" />
-            </svg>
-            {t.checked(done.length)}
+        {hidden > 0 && (
+          <button type="button" className="secondary wide" onClick={showAll}>
+            {t.showAll(open.length)}
           </button>
-          {showDone && <ul>{done.map(row)}</ul>}
-        </div>
-      )}
+        )}
 
-      {/* The action at the bottom of the card (design guidelines). No
+        {done.length > 0 && (
+          <div className="group done">
+            <button
+              type="button"
+              className="fold"
+              aria-expanded={showDone}
+              onClick={() => setShowDone((v) => !v)}
+            >
+              <svg viewBox="0 0 10 10" aria-hidden="true">
+                <path d="M3.5 2 6.5 5l-3 3" />
+              </svg>
+              {t.checked(done.length)}
+            </button>
+            {showDone && <ul>{done.map(row)}</ul>}
+          </div>
+        )}
+
+        {/* The action at the bottom of the card (design guidelines). No
           <form> submit: the frame of a host can block forms (no
           allow-forms in its sandbox). Enter and the button do it. */}
-      <div className="add">
-        <input
-          aria-label={t.addLabel}
-          placeholder={t.addPlaceholder}
-          value={draft}
-          maxLength={ITEM_NAME_MAX}
-          enterKeyHint="done"
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={onEnter(add)}
-        />
-        <button
-          type="button"
-          className="primary"
-          disabled={!draft.trim()}
-          onClick={add}
-        >
-          {t.add}
-        </button>
+        <div className="add">
+          <input
+            aria-label={t.addLabel}
+            placeholder={t.addPlaceholder}
+            value={draft}
+            maxLength={ITEM_NAME_MAX}
+            enterKeyHint="done"
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={onEnter(add)}
+          />
+          <button
+            type="button"
+            className="primary"
+            disabled={!draft.trim()}
+            onClick={add}
+          >
+            {t.add}
+          </button>
+        </div>
       </div>
     </section>
   );
