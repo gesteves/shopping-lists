@@ -62,6 +62,21 @@ export async function listAction(page: Page, name: string, action: string) {
   await item.dispatchEvent("click");
 }
 
+/** The avatar button in the header, which opens the menu of the user. */
+export function userMenuButton(page: Page) {
+  return page.getByRole("button", {
+    name: new RegExp(`^${escapeRegExp(copy.header.menu(""))}`),
+  });
+}
+
+/** Open the menu of the user (the avatar), then select an item. */
+export async function userMenu(page: Page, action: string) {
+  await userMenuButton(page).click();
+  const item = page.getByRole("menuitem", { name: action, exact: true });
+  await expect(item).toBeVisible();
+  await item.click();
+}
+
 /**
  * Open the "…" menu of an item on the list page, then select an action
  * (#131). Next.js keeps the last page hidden in the DOM, thus find only a

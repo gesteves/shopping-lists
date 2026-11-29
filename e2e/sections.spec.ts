@@ -154,7 +154,7 @@ test("shows Group by section only while the unchecked items make 2 groups or mor
   await expect.poll(() => headings(page)).toHaveLength(2);
 });
 
-test("adds, renames, deletes, and restores a section in Settings", async ({
+test("adds, renames, deletes, and restores a section in the editor", async ({
   page,
 }) => {
   await signIn(page);

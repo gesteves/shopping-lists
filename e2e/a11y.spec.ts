@@ -14,6 +14,7 @@ import {
   switchControl,
   synced,
   itemAction,
+  userMenu,
 } from "./helpers";
 
 for (const colorScheme of ["light", "dark"] as const) {
@@ -312,7 +313,7 @@ test("Keep screen on is on the list page too", async ({ page }) => {
 
   // Settings shows the same setting. Wait for the page: the hidden list page
   // keeps its switch in the DOM.
-  await page.getByRole("link", { name: copy.header.settings }).click();
+  await userMenu(page, copy.header.settings);
   await expect(
     page.getByRole("heading", { level: 1, name: copy.settings.title }),
   ).toBeVisible();

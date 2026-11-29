@@ -94,8 +94,34 @@ export const en = {
   },
 
   header: {
+    /** The avatar button that opens the menu of the user. */
+    menu: (name: string) => `Menu of ${name}`,
     settings: "Settings",
-    signedInAs: (name: string) => `Signed in as ${name}`,
+    /**
+     * The top of the menu of the user: one at random, a new one at each
+     * open (as the account menu of the Web Awesome site).
+     */
+    greetings: (name: string) => [
+      `Hello there, ${name}!`,
+      `Oh hi, ${name}!`,
+      `Ahoy-hoy, ${name}!`,
+      `Well met, ${name}!`,
+      `Salutations, ${name}!`,
+      `Beep boop, ${name}!`,
+      `Fresh greetings, ${name}!`,
+      `Lettuce begin, ${name}!`,
+      `Olive you, ${name}!`,
+      `What’s cookin’, ${name}?`,
+      `Mellow greetings, ${name}!`,
+      `What’s your boggle, ${name}?`,
+    ],
+    /** Screen readers only, before the email in the menu of the user. */
+    signedInAs: "Signed in as",
+    signOut: "Sign out",
+    /** Sign-out with ops that did not sync (#115). */
+    signOutPendingTitle: "Sign out with changes that didn’t sync?",
+    signOutPendingBody: (n: number) =>
+      `${plural(n, { one: `${n} change`, other: `${n} changes` })} on this device didn’t sync. If you sign out now, ${plural(n, { one: "it’s", other: "they’re" })} lost.`,
   },
 
   sync: {
@@ -479,13 +505,6 @@ export const en = {
       "It can’t see or change your lists until you connect it again.",
     disconnected: (app: string) => `Disconnected ${app}.`,
     disconnectFailed: "The app didn’t disconnect. Try again.",
-    account: "Account",
-    signedInAs: (name: string) => `Signed in as ${name}`,
-    signOut: "Sign out",
-    /** Sign-out with ops that did not sync (#115). */
-    signOutPendingTitle: "Sign out with changes that didn’t sync?",
-    signOutPendingBody: (n: number) =>
-      `${plural(n, { one: `${n} change`, other: `${n} changes` })} on this device didn’t sync. If you sign out now, ${plural(n, { one: "it’s", other: "they’re" })} lost.`,
   },
 
   devices: {

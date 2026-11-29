@@ -8,7 +8,6 @@ import { listConnectedApps } from "@/server/connected-apps";
 import { KeepScreenOnSetting } from "../_components/keep-screen-on";
 import { ConnectedApps } from "./connected-apps";
 import { NotificationSettings } from "./notification-settings";
-import { SignOutForm } from "./sign-out-form";
 import { StoreSectionsSetting } from "./store-sections";
 
 export const metadata: Metadata = {
@@ -39,12 +38,6 @@ async function Settings() {
         apps={listConnectedApps(getDb(), user.id)}
         mcpUrl={mcpResource()}
       />
-      <section aria-labelledby="account" className="flex flex-col gap-3">
-        <h2 id="account" className="text-xl font-semibold">
-          {copy.settings.account}
-        </h2>
-        <SignOutForm name={user.name} />
-      </section>
     </>
   );
 }

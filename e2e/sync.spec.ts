@@ -10,6 +10,7 @@ import {
   outboxCount,
   signIn,
   synced,
+  userMenu,
 } from "./helpers";
 
 test(
@@ -141,15 +142,16 @@ test.describe("sign-out", () => {
       .getByRole("button", { name: copy.addBar.add, exact: true })
       .click();
     await expect.poll(() => outboxCount(page)).toBe(1);
-    await page.getByRole("link", { name: copy.header.settings }).click();
-    const signOut = page.getByRole("button", { name: copy.settings.signOut });
-    await expect(signOut).toBeVisible();
+    await userMenu(page, copy.header.settings);
+    await expect(
+      page.getByRole("heading", { level: 1, name: copy.settings.title }),
+    ).toBeVisible();
 
     // Offline: no sync. The dialog asks, and Cancel keeps everything.
     await context.setOffline(true);
-    await signOut.click();
-    const confirm = dialog(page, copy.settings.signOutPendingTitle);
-    await expect(confirm).toContainText(copy.settings.signOutPendingBody(1));
+    await userMenu(page, copy.header.signOut);
+    const confirm = dialog(page, copy.header.signOutPendingTitle);
+    await expect(confirm).toContainText(copy.header.signOutPendingBody(1));
     await confirm.getByRole("button", { name: copy.common.cancel }).click();
     await expect(confirm).toBeHidden();
     // Wait for the end of the hide animation: an open during it does nothing.
@@ -159,9 +161,9 @@ test.describe("sign-out", () => {
 
     // Online, but the last sync fails: it asks again. Sign out deletes it.
     await context.setOffline(false);
-    await signOut.click();
-    await expect(confirm).toContainText(copy.settings.signOutPendingBody(1));
-    await confirm.getByRole("button", { name: copy.settings.signOut }).click();
+    await userMenu(page, copy.header.signOut);
+    await expect(confirm).toContainText(copy.header.signOutPendingBody(1));
+    await confirm.getByRole("button", { name: copy.header.signOut }).click();
     await expect(page).toHaveURL("/sign-in");
     expect(await outboxCount(page)).toBe(0);
   });

@@ -1,11 +1,14 @@
 import Link from "next/link";
-import { initials } from "@/client/format";
 import { copy } from "@/copy";
 import { requireUser } from "@/lib/session";
 import { SyncStarter } from "../sync-starter";
 import { SyncStatus } from "./sync-status";
+import { UserMenu } from "./user-menu";
 
-/** The top bar: the app name, sync status, settings, and the avatar. */
+/**
+ * The top bar: the app name, sync status, and the avatar with the menu of
+ * the user (Settings, Sign out).
+ */
 export async function AppHeader() {
   const user = await requireUser();
   return (
@@ -13,14 +16,7 @@ export async function AppHeader() {
       <SyncStarter userId={user.id} />
       <HeaderFrame>
         <SyncStatus />
-        <Link
-          href="/settings"
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-accent underline-offset-4 hover:underline"
-        >
-          <wa-icon suppressHydrationWarning name="gear"></wa-icon>
-          {copy.header.settings}
-        </Link>
-        <Avatar name={user.name} image={user.image} />
+        <UserMenu name={user.name} email={user.email} image={user.image} />
       </HeaderFrame>
     </>
   );
@@ -40,17 +36,5 @@ export function HeaderFrame({ children }: { children?: React.ReactNode }) {
         <div className="flex items-center gap-3">{children}</div>
       </div>
     </header>
-  );
-}
-
-function Avatar({ name, image }: { name: string; image: string | null }) {
-  return (
-    <wa-avatar
-      suppressHydrationWarning
-      image={image ?? undefined}
-      initials={initials(name)}
-      label={copy.header.signedInAs(name)}
-      style={{ "--size": "2rem" }}
-    ></wa-avatar>
   );
 }

@@ -13,6 +13,7 @@ import {
   registerClient,
   signIn,
   synced,
+  userMenu,
 } from "./helpers";
 
 /** Wait until the service worker controls the page. */
@@ -194,7 +195,7 @@ test("sign-out leaves no data of the user on the device", async ({
   expect((await deviceState(page)).lists).toContain(name);
 
   await page.goto("/settings");
-  await page.getByRole("button", { name: copy.settings.signOut }).click();
+  await userMenu(page, copy.header.signOut);
   await expect(page).toHaveURL("/sign-in");
   const after = await deviceState(page);
   expect(after.lists).toEqual([]);
