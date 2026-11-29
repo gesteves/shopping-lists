@@ -326,10 +326,6 @@ export const en = {
     /** The label of the dropdown in the add bar and the item sheet. */
     label: "Section",
     auto: "Auto",
-    /** The section that Claude selected, in the item sheet. */
-    autoWith: (section: string) => `Auto (${section})`,
-    autoNone: "Auto (no section)",
-    autoPending: "Auto (sorting…)",
     none: "No section",
     /** The last group of the grouped view. */
     other: "Other",

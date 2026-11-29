@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { QUANTITY_MAX } from "./ops";
-import { clampQuantity } from "./quantity";
+import { INPUT_QUANTITY_MAX, clampQuantity } from "./quantity";
 
 describe("clampQuantity", () => {
   it("keeps a good quantity", () => {
@@ -11,7 +10,8 @@ describe("clampQuantity", () => {
   it("clamps to 1 and to the maximum", () => {
     expect(clampQuantity("0", 4)).toBe(1);
     expect(clampQuantity("-5", 4)).toBe(1);
-    expect(clampQuantity("1000", 4)).toBe(QUANTITY_MAX);
+    expect(clampQuantity("100", 4)).toBe(INPUT_QUANTITY_MAX);
+    expect(INPUT_QUANTITY_MAX).toBe(99);
     expect(clampQuantity("2.7", 4)).toBe(2);
   });
 

@@ -6,13 +6,12 @@ import { useSections, useUsers } from "@/client/hooks";
 import {
   NO_SECTIONS,
   isValidSection,
-  sectionFor,
   type SectionIndex,
 } from "@/client/sections";
 import { mutate } from "@/client/sync";
 import { useMedia } from "@/client/use-media";
 import { copy } from "@/copy";
-import { ITEM_NAME_MAX, NOTES_MAX, SECTION_NONE } from "@/shared/ops";
+import { ITEM_NAME_MAX, NOTES_MAX } from "@/shared/ops";
 import type { ItemRecord } from "@/shared/sync";
 import { normalizeUrl } from "@/shared/url";
 import { Stepper } from "../../_components/stepper";
@@ -90,16 +89,6 @@ function selectValue(item: ItemRecord, sections: SectionIndex): string {
     : AUTO;
 }
 
-/** The text of the Auto option: the section that Claude selected. */
-function autoLabel(item: ItemRecord, sections: SectionIndex): string {
-  if (item.sectionAuto === false) return copy.sections.auto;
-  if (item.section === SECTION_NONE) return copy.sections.autoNone;
-  const section = sectionFor(item.section, sections);
-  return section
-    ? copy.sections.autoWith(section.label)
-    : copy.sections.autoPending;
-}
-
 function Field({ children }: { children: ReactNode }) {
   return <div className="flex flex-col gap-1">{children}</div>;
 }
@@ -170,11 +159,7 @@ function SheetForm({ item, onDone }: { item: ItemRecord; onDone: () => void }) {
           label={copy.itemSheet.quantity}
         />
         <div className="min-w-0 flex-1">
-          <SectionSelect
-            value={section}
-            onChange={setSection}
-            autoLabel={autoLabel(item, sections)}
-          />
+          <SectionSelect value={section} onChange={setSection} />
         </div>
       </div>
       <Field>

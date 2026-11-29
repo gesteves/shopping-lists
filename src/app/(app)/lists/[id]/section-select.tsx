@@ -30,13 +30,10 @@ export function sectionArg(value: string): string | null {
 export function SectionSelect({
   value,
   onChange,
-  autoLabel = copy.sections.auto,
 }: {
   /** AUTO, a section key, or SECTION_NONE. */
   value: string;
   onChange: (value: string) => void;
-  /** The text of the Auto option, for example with the current section. */
-  autoLabel?: string;
 }) {
   const sections = useSections();
   const router = useRouter();
@@ -60,7 +57,7 @@ export function SectionSelect({
       value={value}
     >
       <wa-option suppressHydrationWarning value={AUTO}>
-        {autoLabel}
+        {copy.sections.auto}
       </wa-option>
       <wa-divider suppressHydrationWarning></wa-divider>
       {sections?.sorted.map((section) => (
