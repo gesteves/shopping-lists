@@ -5,14 +5,14 @@ import { useState } from "react";
 import { useMyUserId, useOtherUserNames } from "@/client/hooks";
 import type { ListView } from "@/client/queries";
 import { showToast } from "@/client/toasts";
-import { write } from "@/client/write";
+import { showUndo, write } from "@/client/write";
 import { copy } from "@/copy";
 import {
   DeleteDialog,
   PrivateIcon,
   RenameForm,
-} from "../../_components/list-index";
-import { ConfirmDialog, useWaEvents } from "../../_components/wa";
+} from "../../_components/list-actions";
+import { ConfirmDialog, useMenu } from "../../_components/wa";
 
 /**
  * The list name, and a menu: rename, check all, uncheck all, delete the
@@ -38,40 +38,26 @@ export function ListHeader({ view }: { view: ListView }) {
     if (!(await write({ type: "checkAll", args: { listId: list.id } }))) {
       return;
     }
-    showToast({
-      message: copy.list.checkedAll(unchecked.length),
-      action: {
-        label: copy.common.undo,
-        run: async () => {
-          await write(
-            unchecked.map((itemId) => ({
-              type: "uncheck" as const,
-              args: { itemId },
-            })),
-          );
-        },
-      },
-    });
+    showUndo(
+      copy.list.checkedAll(unchecked.length),
+      ...unchecked.map((itemId) => ({
+        type: "uncheck" as const,
+        args: { itemId },
+      })),
+    );
   }
 
   async function uncheckAll() {
     if (!(await write({ type: "uncheckAll", args: { listId: list.id } }))) {
       return;
     }
-    showToast({
-      message: copy.list.unchecked(checked.length),
-      action: {
-        label: copy.common.undo,
-        run: async () => {
-          await write(
-            checked.map((itemId) => ({
-              type: "check" as const,
-              args: { itemId },
-            })),
-          );
-        },
-      },
-    });
+    showUndo(
+      copy.list.unchecked(checked.length),
+      ...checked.map((itemId) => ({
+        type: "check" as const,
+        args: { itemId },
+      })),
+    );
   }
 
   async function deleteChecked() {
@@ -79,33 +65,22 @@ export function ListHeader({ view }: { view: ListView }) {
     if (!(await write({ type: "clearChecked", args: { listId: list.id } }))) {
       return;
     }
-    showToast({
-      message: copy.list.deletedChecked(checked.length),
-      action: {
-        label: copy.common.undo,
-        run: async () => {
-          await write(
-            checked.map((itemId) => ({
-              type: "restoreItem" as const,
-              args: { itemId },
-            })),
-          );
-        },
-      },
-    });
+    showUndo(
+      copy.list.deletedChecked(checked.length),
+      ...checked.map((itemId) => ({
+        type: "restoreItem" as const,
+        args: { itemId },
+      })),
+    );
   }
 
-  const menu = useWaEvents<HTMLElement>({
-    "wa-select": (event) => {
-      const value = (event as CustomEvent<{ item: { value: string } }>).detail
-        .item.value;
-      if (value === "rename") setRenaming(true);
-      if (value === "check-all") void checkAll();
-      if (value === "uncheck-all") void uncheckAll();
-      if (value === "delete-checked") setClearing(true);
-      if (value === "privacy") setPrivacy(true);
-      if (value === "delete") setDeleting(true);
-    },
+  const menu = useMenu((value) => {
+    if (value === "rename") setRenaming(true);
+    if (value === "check-all") void checkAll();
+    if (value === "uncheck-all") void uncheckAll();
+    if (value === "delete-checked") setClearing(true);
+    if (value === "privacy") setPrivacy(true);
+    if (value === "delete") setDeleting(true);
   });
 
   if (renaming) {

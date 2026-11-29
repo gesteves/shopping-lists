@@ -7,6 +7,7 @@ import { usePushDevice } from "@/client/push-device";
 import { showToast } from "@/client/toasts";
 import { copy } from "@/copy";
 import type { SubscriptionInfo } from "@/shared/push";
+import { Switch } from "../_components/wa";
 
 /** Push on this device, all devices, and muted lists (#15, #98). */
 export function NotificationSettings() {
@@ -137,15 +138,9 @@ export function NotificationSettings() {
                       </span>
                     )}
                   </span>
-                  <wa-switch
-                    suppressHydrationWarning
+                  <Switch
                     checked={device.enabled}
-                    onChange={(event) =>
-                      void toggle(
-                        device,
-                        event.currentTarget as unknown as HTMLInputElement,
-                      )
-                    }
+                    onToggle={(_, control) => void toggle(device, control)}
                   >
                     <span className="sr-only">
                       {copy.settings.deviceSwitch(label)}
@@ -153,7 +148,7 @@ export function NotificationSettings() {
                     <span aria-hidden="true" className="text-sm text-ink-muted">
                       {device.enabled ? copy.settings.on : copy.settings.off}
                     </span>
-                  </wa-switch>
+                  </Switch>
                   <wa-button
                     suppressHydrationWarning
                     variant="danger"
@@ -229,21 +224,15 @@ function MutedLists() {
               >
                 {list.name}
               </span>
-              <wa-switch
-                suppressHydrationWarning
+              <Switch
                 disabled={!muted}
                 checked={muted ? !muted.has(list.id) : false}
-                onChange={(event) =>
-                  void toggleList(
-                    list.id,
-                    event.currentTarget as unknown as HTMLInputElement,
-                  )
-                }
+                onToggle={(_, control) => void toggleList(list.id, control)}
               >
                 <span className="sr-only">
                   {copy.settings.listSwitch(list.name)}
                 </span>
-              </wa-switch>
+              </Switch>
             </div>
           </li>
         ))}

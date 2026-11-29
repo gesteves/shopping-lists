@@ -8,6 +8,7 @@ import {
   readWakeLockSetting,
   wakeLockSupported,
 } from "@/client/wake-lock";
+import { Switch } from "./wa";
 
 // "Keep screen on" (#20). The switch is in Settings and on the list page
 // (#82). The keeper is in the app layout: it holds the lock on every page
@@ -93,19 +94,14 @@ function useKeepScreenOn() {
 export function KeepScreenOnSwitch({ hint }: { hint?: string }) {
   const on = useKeepScreenOn();
   return (
-    <wa-switch
-      suppressHydrationWarning
+    <Switch
       disabled={on == null}
       checked={on === true}
-      onChange={(event) =>
-        setKeepScreenOn(
-          (event.currentTarget as unknown as HTMLInputElement).checked,
-        )
-      }
+      onToggle={setKeepScreenOn}
       hint={hint}
     >
       {copy.settings.keepScreenOn}
-    </wa-switch>
+    </Switch>
   );
 }
 

@@ -29,3 +29,16 @@ export async function write(
     return false;
   }
 }
+
+/** Show `message` in a toast with an Undo button that writes `ops`. */
+export function showUndo(message: string, ...ops: OpRequest[]): void {
+  showToast({
+    message,
+    action: {
+      label: copy.common.undo,
+      run: async () => {
+        await write(ops);
+      },
+    },
+  });
+}

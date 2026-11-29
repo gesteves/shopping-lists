@@ -1,13 +1,13 @@
 "use client";
 
 import { showToast } from "@/client/toasts";
-import { write } from "@/client/write";
+import { showUndo, write } from "@/client/write";
 import { copy } from "@/copy";
 import { expiryVariant } from "@/shared/expiry";
 import type { ItemRecord } from "@/shared/sync";
 import { isWebUrl, urlHost } from "@/shared/url";
 import { EditingBadge } from "../../_components/presence";
-import { useWaEvents } from "../../_components/wa";
+import { useMenu } from "../../_components/wa";
 import type { PickMode } from "./list-picker";
 
 /**
@@ -57,13 +57,9 @@ export function ItemRow({
     if (!(await write({ type: "deleteItem", args: { itemId: item.id } }))) {
       return;
     }
-    showToast({
-      message: copy.item.deleted(item.name),
-      action: {
-        label: copy.common.undo,
-        run: () =>
-          void write({ type: "restoreItem", args: { itemId: item.id } }),
-      },
+    showUndo(copy.item.deleted(item.name), {
+      type: "restoreItem",
+      args: { itemId: item.id },
     });
   }
 
@@ -89,20 +85,16 @@ export function ItemRow({
     });
   }
 
-  const menu = useWaEvents<HTMLElement>({
-    "wa-select": (event) => {
-      const value = (event as CustomEvent<{ item: { value: string } }>).detail
-        .item.value;
-      if (value === "edit") onEdit(item);
-      // In the select event of the tap, thus the browser allows the tab.
-      if (value === "visit" && url)
-        window.open(url, "_blank", "noopener,noreferrer");
-      if (value === "move" || value === "copy") onPick(item, value);
-      if (value === "out-of-stock") void markOutOfStock();
-      if (value === "in-stock")
-        void write({ type: "markInStock", args: { itemId: item.id } });
-      if (value === "delete") void remove();
-    },
+  const menu = useMenu((value) => {
+    if (value === "edit") onEdit(item);
+    // In the select event of the tap, thus the browser allows the tab.
+    if (value === "visit" && url)
+      window.open(url, "_blank", "noopener,noreferrer");
+    if (value === "move" || value === "copy") onPick(item, value);
+    if (value === "out-of-stock") void markOutOfStock();
+    if (value === "in-stock")
+      void write({ type: "markInStock", args: { itemId: item.id } });
+    if (value === "delete") void remove();
   });
 
   return (
