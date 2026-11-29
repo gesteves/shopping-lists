@@ -17,7 +17,7 @@
     "db:migrate": "node --env-file-if-exists=.env.local --import tsx src/db/migrate.ts",
     "admin": "node --env-file-if-exists=.env.local scripts/admin.mjs",
     "predev": "npm run assets",
-    "assets": "node scripts/build-icons.mjs && node scripts/build-wa-dark.mjs && node scripts/build-base-css.mjs",
+    "assets": "node scripts/build-icons.mjs && node scripts/build-wa-dark.mjs && node scripts/build-base-css.mjs && node scripts/build-mcp-app.mjs",
     "try:summaries": "tsx --conditions=react-server scripts/try-summaries.ts"
   },
   "dependencies": {
@@ -25,6 +25,7 @@
     "@better-auth/cimd": "^1.7.28",
     "@better-auth/mcp": "^1.7.28",
     "@better-auth/oauth-provider": "^1.7.28",
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
     "@modelcontextprotocol/server": "^2.4.0",
     "@serwist/window": "^9.6.0",
     "@web.awesome.me/webawesome-pro": "3.15.0",

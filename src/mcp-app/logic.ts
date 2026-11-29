@@ -1,0 +1,184 @@
+// The logic of the list view in Claude (MCP Apps, #204), with no React and
+// no DOM. The shapes are the outputs of get_list and list_lists
+// (src/server/mcp/tools.ts).
+import { SECTION_NONE } from "@/shared/ops";
+import { stepperMax } from "@/shared/quantity";
+
+export interface ViewItem {
+  item_id: string;
+  name: string;
+  quantity: number;
+  notes: string;
+  url: string;
+  checked: boolean;
+  out_of_stock: boolean;
+  section: string | null;
+  section_label: string | null;
+}
+
+export interface ViewList {
+  list_id: string;
+  name: string;
+  private: boolean;
+  items: ViewItem[];
+}
+
+export interface ViewListRow {
+  list_id: string;
+  name: string;
+  private: boolean;
+  items: number;
+  unchecked: number;
+}
+
+export type ViewData =
+  { mode: "list"; list: ViewList } | { mode: "index"; lists: ViewListRow[] };
+
+/**
+ * The view for the structured output of a tool, or null if it is not the
+ * output of get_list or list_lists.
+ */
+export function viewData(out: unknown): ViewData | null {
+  if (!out || typeof out !== "object") return null;
+  const value = out as Record<string, unknown>;
+  if (Array.isArray(value.lists)) {
+    return { mode: "index", lists: value.lists as ViewListRow[] };
+  }
+  if (typeof value.list_id === "string" && Array.isArray(value.items)) {
+    return { mode: "list", list: value as unknown as ViewList };
+  }
+  return null;
+}
+
+export interface ItemGroup {
+  /** The section label, or null for "Other". */
+  label: string | null;
+  items: ViewItem[];
+}
+
+/**
+ * The unchecked items in groups, by section label, as in the app: "Other"
+ * is last (no section yet, or "none"). Each group keeps the order of
+ * `items`. With fewer than 2 groups, there is one group with no label.
+ */
+export function groupItems(items: readonly ViewItem[]): ItemGroup[] {
+  const groups = new Map<string, ViewItem[]>();
+  const other: ViewItem[] = [];
+  for (const item of items) {
+    const label =
+      item.section && item.section !== SECTION_NONE ? item.section_label : null;
+    if (!label) {
+      other.push(item);
+      continue;
+    }
+    const group = groups.get(label);
+    if (group) group.push(item);
+    else groups.set(label, [item]);
+  }
+  const result: ItemGroup[] = [...groups.keys()]
+    .sort((a, b) => a.localeCompare(b, "en"))
+    .map((label) => ({ label, items: groups.get(label)! }));
+  if (other.length > 0) result.push({ label: null, items: other });
+  if (result.length < 2) return [{ label: null, items: [...items] }];
+  return result;
+}
+
+/** The unchecked and the checked items, each in the order of the list. */
+export function splitChecked(items: readonly ViewItem[]): {
+  open: ViewItem[];
+  done: ViewItem[];
+} {
+  return {
+    open: items.filter((i) => !i.checked),
+    done: items.filter((i) => i.checked),
+  };
+}
+
+/**
+ * The next quantity of the stepper: 1 to INPUT_QUANTITY_MAX, or to the
+ * start value if it is larger (as in the app, #184).
+ */
+export function stepQuantity(current: number, delta: number): number {
+  return Math.min(stepperMax(current), Math.max(1, current + delta));
+}
+
+/** A tool call of the view. Each write has its own idempotency_key. */
+export interface ToolCall {
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+const key = () => crypto.randomUUID();
+
+/** What a view can do. main.tsx makes them. */
+export interface ViewActions {
+  /** Runs a write, then loads the list again. False if it failed. */
+  write: (call: ToolCall, context: string) => Promise<boolean>;
+  open: (listId: string) => void;
+  index: () => void;
+  refresh: () => void;
+  openLink: (url: string) => void;
+}
+
+export const calls = {
+  getList: (listId: string): ToolCall => ({
+    name: "get_list",
+    arguments: { list: listId },
+  }),
+  listLists: (): ToolCall => ({ name: "list_lists", arguments: {} }),
+  setChecked: (listId: string, itemId: string, checked: boolean): ToolCall => ({
+    name: checked ? "check_items" : "uncheck_items",
+    arguments: { list: listId, items: [itemId], idempotency_key: key() },
+  }),
+  add: (listId: string, name: string): ToolCall => ({
+    name: "add_items",
+    arguments: { list: listId, items: [{ name }], idempotency_key: key() },
+  }),
+  update: (
+    listId: string,
+    itemId: string,
+    fields: ItemEdit & { quantity?: number },
+  ): ToolCall => ({
+    name: "update_item",
+    arguments: {
+      list: listId,
+      item: itemId,
+      ...fields,
+      idempotency_key: key(),
+    },
+  }),
+};
+
+export interface ItemEdit {
+  name?: string;
+  notes?: string;
+  out_of_stock?: boolean;
+}
+
+/**
+ * The fields of an edit that are different from the item, or null if
+ * nothing changed. The name is trimmed; an empty name does not change it.
+ */
+export function editFields(
+  item: ViewItem,
+  draft: { name: string; notes: string; out_of_stock: boolean },
+): ItemEdit | null {
+  const fields: ItemEdit = {};
+  const name = draft.name.trim();
+  if (name && name !== item.name) fields.name = name;
+  const notes = draft.notes.trim();
+  if (notes !== item.notes) fields.notes = notes;
+  if (draft.out_of_stock !== item.out_of_stock) {
+    fields.out_of_stock = draft.out_of_stock;
+  }
+  return Object.keys(fields).length > 0 ? fields : null;
+}
+
+/** The host of a URL, for the link button, or "" if it is not a URL. */
+export function urlHost(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}

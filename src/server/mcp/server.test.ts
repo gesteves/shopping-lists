@@ -44,6 +44,7 @@ import {
   createMcpRoute,
 } from "./server";
 import { TOOLS, ToolError, runTool, type ToolDef } from "./tools";
+import { VIEW_URI } from "./view";
 
 const MODERN = "2026-07-28";
 const LEGACY = "2025-11-25";
@@ -1309,6 +1310,72 @@ describe("legacy clients (2025-11-25)", () => {
     const text = await res.text();
     expect(text).toContain(LEGACY);
     expect(res.headers.get("mcp-session-id")).toBeNull();
+  });
+});
+
+describe("MCP Apps view (#204)", () => {
+  it("links get_list and list_lists to the view, and no other tool", async () => {
+    const client = await connect("modern");
+    const { tools } = await client.listTools();
+    const withView = tools
+      .filter((t) => t._meta?.ui !== undefined)
+      .map((t) => t.name);
+    expect(withView).toEqual(["list_lists", "get_list"]);
+    for (const name of withView) {
+      const tool = tools.find((t) => t.name === name)!;
+      expect(tool._meta).toEqual({
+        ui: { resourceUri: VIEW_URI },
+        "ui/resourceUri": VIEW_URI,
+      });
+    }
+  });
+
+  it("lists the view, and gives it as one HTML page", async () => {
+    const client = await connect("modern");
+    const { resources } = await client.listResources();
+    expect(resources).toEqual([
+      expect.objectContaining({
+        uri: VIEW_URI,
+        mimeType: "text/html;profile=mcp-app",
+      }),
+    ]);
+    const { contents } = await client.readResource({ uri: VIEW_URI });
+    expect(contents).toHaveLength(1);
+    const [page] = contents as {
+      uri: string;
+      mimeType: string;
+      text: string;
+      _meta?: unknown;
+    }[];
+    expect(page.uri).toBe(VIEW_URI);
+    expect(page.mimeType).toBe("text/html;profile=mcp-app");
+    expect(page.text).toMatch(/^<!doctype html>/);
+    expect(page.text).toContain('<div id="root"></div>');
+    // The page loads no file: the frame of the host has no network.
+    expect(page.text).not.toMatch(/<script[^>]+src=|<link[^>]+href=/);
+    expect(page._meta).toEqual({ ui: { prefersBorder: true } });
+  });
+
+  it("gives the same text and structured output as before", async () => {
+    const client = await connect("modern");
+    const made = await callTool(client, "create_list", { name: "View #204" });
+    const listId = made.structuredContent.list_id as string;
+    await callTool(client, "add_items", {
+      list: listId,
+      items: [{ name: "Pears" }],
+    });
+    const got = await callTool(client, "get_list", { list: listId });
+    expect(got.structuredContent).toMatchObject({
+      list_id: listId,
+      name: "View #204",
+      items: [expect.objectContaining({ name: "Pears" })],
+    });
+  });
+
+  it("reads the view for a legacy client too", async () => {
+    const client = await connect("legacy");
+    const { contents } = await client.readResource({ uri: VIEW_URI });
+    expect(contents[0]).toMatchObject({ uri: VIEW_URI });
   });
 });
 

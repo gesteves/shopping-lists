@@ -48,3 +48,6 @@ public/icons/
 
 # Built from the Web Awesome Pro theme (scripts/build-wa-dark.mjs).
 src/app/generated/
+
+# The MCP Apps list view (scripts/build-mcp-app.mjs).
+src/server/mcp/generated/
