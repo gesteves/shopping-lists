@@ -3,15 +3,19 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { initials } from "@/client/format";
-import { clearDeviceForSignOut, syncBeforeSignOut } from "@/client/sign-out";
+import { signOutAndClear, syncBeforeSignOut } from "@/client/sign-out";
+import { showToast } from "@/client/toasts";
 import { copy } from "@/copy";
-import { signOut } from "../../actions";
 import { ConfirmDialog, useWaEvents } from "./wa";
 
-/** The browser part of sign-out (#103), then the server sign-out. */
+/**
+ * The server sign-out, then the browser part (#103, #181). A full load of
+ * the sign-in page: no state of the user stays in memory. If the server
+ * cannot be reached, nothing is deleted, and a toast tells the user.
+ */
 async function finishSignOut() {
-  await clearDeviceForSignOut();
-  await signOut();
+  if (await signOutAndClear()) window.location.replace("/sign-in");
+  else showToast({ message: copy.header.signOutFailed });
 }
 
 /**
@@ -19,10 +23,11 @@ async function finishSignOut() {
  * out. The store sections are in Settings (owner's choice: a person edits
  * them seldom).
  *
- * Sign out: first the browser syncs. If changes did not sync, a dialog asks
- * first: the sign-out deletes them (#115). Then the browser deletes the
- * data, the pages, and the push subscription of the user (#103), and the
- * server ends the session.
+ * Sign out: offline, a toast says that it needs the internet (#181).
+ * Online, the browser syncs first. If changes did not sync, a dialog asks
+ * first: the sign-out deletes them (#115). Then the server ends the
+ * session, and only after that the browser deletes the data, the pages,
+ * and the push subscription of the user (#103).
  */
 export function UserMenu({
   name,
@@ -38,6 +43,11 @@ export function UserMenu({
   const [, startTransition] = useTransition();
 
   async function startSignOut() {
+    // Offline, the server cannot end the session: ask nothing.
+    if (!navigator.onLine) {
+      showToast({ message: copy.header.signOutFailed });
+      return;
+    }
     const count = await syncBeforeSignOut();
     if (count > 0) setPending(count);
     else await finishSignOut();
