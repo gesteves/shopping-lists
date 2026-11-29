@@ -7,7 +7,8 @@ import {
 } from "@modelcontextprotocol/client";
 import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { activity, items, users } from "@/db/schema";
+import { activity, items, lists, users } from "@/db/schema";
+import { HlcClock } from "@/shared/hlc";
 import {
   ALLOWED,
   RESOURCE,
@@ -18,6 +19,7 @@ import {
 import type { PushPayload } from "@/shared/push";
 import { bus } from "../bus";
 import { Notifier, QUIET_MS } from "../notify/worker";
+import { purgeTombstones } from "../purge";
 import { prompts } from "@/prompts";
 import { MAX_MCP_BODY_BYTES, UNEXPECTED_ERROR, createMcpRoute } from "./server";
 import { TOOLS } from "./tools";
@@ -1687,6 +1689,35 @@ describe("check_all, copy, restore, and move_items (#162)", () => {
       list: "Never #162",
     });
     expect(unknown.isError).toBe(true);
+  });
+
+  it("restore_list never gives a list that lost its items to the purge (#179)", async () => {
+    const made = await callTool(emily, "create_list", { name: "Purged #179" });
+    const listId = made.structuredContent.list_id as string;
+    await callTool(emily, "add_items", {
+      list: listId,
+      items: [{ name: "Flour" }],
+    });
+    await callTool(emily, "delete_list", { list: listId });
+    const old = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
+    h.db
+      .update(lists)
+      .set({ deletedAt: old, tombstonedAt: old })
+      .where(eq(lists.id, listId))
+      .run();
+    // The purge makes the items of the list tombstones.
+    purgeTombstones(30, {
+      db: h.db,
+      clock: new HlcClock("server", undefined, () => Date.now()),
+    });
+    for (const list of [listId, "Purged #179"]) {
+      const result = await callTool(emily, "restore_list", { list });
+      expect(result.isError, list).toBe(true);
+      expect(errorText(result)).toMatch(/30 days/);
+    }
+    expect(
+      h.db.select().from(lists).where(eq(lists.id, listId)).get()?.deletedAt,
+    ).not.toBeNull();
   });
 
   it("the other person cannot restore a deleted private list", async () => {

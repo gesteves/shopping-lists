@@ -300,6 +300,7 @@ export function setListSummary(
  * `version` is the catalog version of the request. If the sections changed
  * during the request, the rows keep the old version, and the sweep sorts
  * them again. A section that was deleted in the meantime is skipped.
+ * A deleted item stays: a restore takes the section of name_sections.
  */
 export function setAutoSections(
   results: readonly { key: string; section: string }[],
@@ -325,7 +326,13 @@ export function setAutoSections(
         .where(eq(nameSections.nameKey, result.key))
         .get();
       if (!memo || memo.auto) {
-        const values = { section, auto: true, version, updatedAt: now };
+        // The answer of Claude, not the selection: Auto must give it.
+        const values = {
+          section: result.section,
+          auto: true,
+          version,
+          updatedAt: now,
+        };
         tx.insert(nameSections)
           .values({ nameKey: result.key, ...values })
           .onConflictDoUpdate({ target: nameSections.nameKey, set: values })
@@ -340,7 +347,9 @@ export function setAutoSections(
           sectionAuto: items.sectionAuto,
         })
         .from(items)
-        .where(eq(items.nameKey, nameKey))
+        // Only live items: a new seq on a tombstone moves purged_seq up,
+        // and each client resets (#119, #179).
+        .where(and(eq(items.nameKey, nameKey), isNull(items.deletedAt)))
         .all();
       for (const row of rows) {
         if (!picked && sectionKey(row.name, row.notes) !== result.key) continue;
@@ -702,7 +711,7 @@ function changeList(
  *   device that has them. Thus `purged_seq` goes to the seq of this write,
  *   and each client resets one time: the reset deletes each row that it
  *   does not get.
- * - Shared: each item gets a new seq, thus the other users pull them.
+ * - Shared: each live item gets a new seq, thus the other users pull them.
  *
  * Each activity row of the list gets the new `private_to`: the history
  * follows the privacy now.
@@ -729,10 +738,12 @@ function setListPrivate(ctx: Ctx, op: OpOf<"setListPrivate">): Outcome {
       .where(eq(serverSeq.id, 1))
       .run();
   } else {
+    // Only live items: the other users do not need the tombstones, and a
+    // new seq on a tombstone moves purged_seq up at the purge (#179).
     const rows = ctx.tx
       .select({ id: items.id })
       .from(items)
-      .where(eq(items.listId, row.id))
+      .where(and(eq(items.listId, row.id), isNull(items.deletedAt)))
       .all();
     for (const item of rows) {
       ctx.tx
@@ -1069,6 +1080,12 @@ function changeItem(
       break;
   }
 
+  // setAutoSections skips a deleted item: an auto item that comes back
+  // takes the section of now (#179).
+  const revived = row.deletedAt && set.deletedAt === null;
+  if (revived && row.sectionAuto && set.sectionAuto !== false) {
+    autoSection(ctx, row, set);
+  }
   const changed = saveItem(ctx, op, row, set, clocks);
   if (!changed) return { result: applied(op, false) };
   // A section-only change: no activity row, thus no push (store sections).
@@ -1372,6 +1389,15 @@ function changeSection(
       ) {
         return reject(op, "section_exists");
       }
+      // The edit brings the section back: its label must be free, as in a
+      // restore (#179). A new label is newer here, thus it is the label.
+      if (
+        row.deletedAt &&
+        newer(op.hlc, clocks.deleted) &&
+        sectionWithLabel(ctx, label ?? row.label, row.key)
+      ) {
+        return reject(op, "section_exists");
+      }
       writeSectionFields(op, row, set, clocks, op.args.fields);
       // An edit is newer than a delete: the section comes back, as an item.
       markSectionAlive(row, set, clocks, op.hlc);
@@ -1403,12 +1429,20 @@ function changeSection(
  * item where a person selected it, and the classifier sorts it again. The
  * rows of the section in name_sections go too. It writes no clock, no
  * activity row, and no `updatedAt`, as setAutoSections. It returns the
- * number of items.
+ * number of items that the actor can see, on live lists (#179): the same
+ * count as list_sections. The items on the private lists of another user
+ * do not count, else the count tells about them.
  */
 function resetSectionItems(ctx: Ctx, key: string): number {
   const rows = ctx.tx
-    .select({ id: items.id })
+    .select({
+      id: items.id,
+      listDeleted: lists.deletedAt,
+      private: lists.private,
+      createdBy: lists.createdBy,
+    })
     .from(items)
+    .innerJoin(lists, eq(lists.id, items.listId))
     .where(and(eq(items.section, key), isNull(items.deletedAt)))
     .all();
   for (const row of rows) {
@@ -1420,5 +1454,7 @@ function resetSectionItems(ctx: Ctx, key: string): number {
     ctx.unsorted.add(row.id);
   }
   forgetSection(ctx.tx, key);
-  return rows.length;
+  return rows.filter(
+    (row) => row.listDeleted === null && canSee(ctx.actor.id, row),
+  ).length;
 }

@@ -170,6 +170,17 @@ describe("applyOps", () => {
     expect(seqState().purgedSeq).toBe(purged);
   });
 
+  it("gives no new seq to a deleted item when the list is shared (#179)", () => {
+    seed();
+    act(SAM, "addItem", { itemId: ITEM_2, listId: GIFTS, name: "Socks" });
+    act(SAM, "deleteItem", { itemId: ITEM_2 });
+    const seqOf = (id: string) =>
+      db.select().from(items).where(eq(items.id, id)).get()!.seq;
+    const old = seqOf(ITEM_2);
+    act(SAM, "setListPrivate", { listId: GIFTS, private: false });
+    expect(seqOf(ITEM_2)).toBe(old);
+  });
+
   it("sets private_to on the activity rows, and clears it on a share", () => {
     seed();
     const rowsOf = (listId: string) =>
