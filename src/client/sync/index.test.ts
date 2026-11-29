@@ -16,14 +16,25 @@ vi.mock("../db", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../db")>();
   return { ...actual, getClientDb: () => db };
 });
-vi.mock("../realtime", () => ({ startRealtime: () => () => {} }));
+/** The stop calls of the fakes, in order. */
+const stopped: string[] = [];
+/** The run in flight of the fake engine. */
+let running: Promise<void> = Promise.resolve();
+
+vi.mock("../realtime", () => ({
+  startRealtime: () => () => stopped.push("realtime"),
+}));
 vi.mock("../presence", () => ({
   presenceStore: { set: () => {} },
-  startPresence: () => () => {},
+  startPresence: () => () => stopped.push("presence"),
 }));
 vi.mock("./engine", () => ({
   SyncEngine: class {
-    start = vi.fn(() => () => {});
+    start = vi.fn(() => () => void this.stop());
+    stop = vi.fn(() => {
+      stopped.push("engine");
+      return running;
+    });
     notifyWrite() {}
     poke() {}
   },
@@ -45,6 +56,8 @@ beforeEach(async () => {
     ),
   );
   sessionUser = null;
+  stopped.length = 0;
+  running = Promise.resolve();
   vi.resetModules();
   db = new ClientDb(`index-test-${++dbCount}`);
   // Sam used this browser, and has a pending op.
@@ -111,5 +124,29 @@ describe("startSync with a different user", () => {
     await until(async () => (await getMeta(db, "userId")) === ALEX.id);
     expect(await db.outbox.count()).toBe(0);
     stop();
+  });
+});
+
+describe("stopSync (#181)", () => {
+  it("stops realtime and presence first, then waits for the run in flight", async () => {
+    const sync = await import("./index");
+    sync.startSync(SAM.id);
+    const engine = sync.getSyncEngine();
+    await until(async () => vi.mocked(engine.start).mock.calls.length > 0);
+
+    let finish = () => {};
+    running = new Promise((resolve) => (finish = resolve));
+    let done = false;
+    const stop = sync.stopSync().then(() => (done = true));
+    await new Promise((resolve) => setImmediate(resolve));
+    // Realtime first: a poke must not start a new run.
+    expect(stopped.indexOf("realtime")).toBeGreaterThanOrEqual(0);
+    expect(stopped.indexOf("realtime")).toBeLessThan(stopped.indexOf("engine"));
+    expect(stopped.indexOf("presence")).toBeLessThan(stopped.indexOf("engine"));
+    expect(done).toBe(false);
+
+    finish();
+    await stop;
+    expect(done).toBe(true);
   });
 });

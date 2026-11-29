@@ -121,6 +121,9 @@ export const en = {
     signOutPendingTitle: "Sign out with changes that didn’t sync?",
     signOutPendingBody: (n: number) =>
       `${plural(n, { one: `${n} change`, other: `${n} changes` })} on this device didn’t sync. If you sign out now, ${plural(n, { one: "it’s", other: "they’re" })} lost.`,
+    /** The server did not end the session: nothing was deleted (#181). */
+    signOutFailed:
+      "You’re still signed in. Connect to the internet and try again.",
   },
 
   sync: {

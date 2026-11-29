@@ -200,6 +200,7 @@ test("sign-out leaves no data of the user on the device", async ({
   expect((await deviceState(page)).lists).toContain(name);
 
   await page.goto("/settings");
+  const cookies = await context.cookies();
   await userMenu(page, copy.header.signOut);
   await expect(page).toHaveURL("/sign-in");
   const after = await deviceState(page);
@@ -215,6 +216,53 @@ test("sign-out leaves no data of the user on the device", async ({
   ).toBeVisible();
   await expect(page.getByText(name)).toHaveCount(0);
   await context.setOffline(false);
+
+  // The session is gone on the server too: the old cookie does not work
+  // (#181).
+  await context.addCookies(cookies);
+  await page.goto("/");
+  await expect(page).toHaveURL("/sign-in");
+});
+
+test("an offline sign-out deletes nothing and tells the user (#181)", async ({
+  page,
+  context,
+}) => {
+  await signIn(page);
+  await controlled(page);
+  const name = `Offline ${randomUUID().slice(0, 8)}`;
+  await createList(page, name);
+  await openList(page, name);
+  await synced(page);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+
+  await context.setOffline(true);
+  await page.getByLabel(copy.addBar.name).fill("Lantern");
+  await page.getByLabel(copy.addBar.name).press("Enter");
+  await expect.poll(() => outboxCount(page)).toBe(1);
+  const before = await deviceState(page);
+  const url = page.url();
+  await userMenu(page, copy.header.signOut);
+  await expect(
+    page.locator("wa-toast-item", { hasText: copy.header.signOutFailed }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(url);
+  // The list, the change that did not sync, and the cached pages stay.
+  expect(await outboxCount(page)).toBe(1);
+  const state = await deviceState(page);
+  expect(state.lists).toContain(name);
+  expect(state.pages).toEqual(expect.arrayContaining(before.pages));
+
+  // Online, the session is still there, and the change syncs.
+  await context.setOffline(false);
+  await page.goto("/");
+  await expect(page).toHaveURL("/");
+  await synced(page);
+  const pull = await page.request.get("/api/sync/pull?since=0");
+  expect((await pull.json()).items).toContainEqual(
+    expect.objectContaining({ name: "Lantern" }),
+  );
 });
 
 test("a cached page of the last user does not delete the outbox of the next user", async ({

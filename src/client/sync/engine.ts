@@ -134,6 +134,10 @@ export class SyncEngine {
   #again = false;
   #timer: unknown = null;
   #failures = 0;
+  /** True after stop(): no new run starts (#181). */
+  #stopped = false;
+  /** Removes the browser triggers of start(). */
+  #removeTriggers: (() => void) | null = null;
 
   constructor(options: SyncEngineOptions) {
     this.#db = options.db;
@@ -171,6 +175,8 @@ export class SyncEngine {
    * stops them.
    */
   start(): () => void {
+    this.#removeTriggers?.();
+    this.#stopped = false;
     const onOnline = () => this.schedule(0);
     const onOffline = () => this.#setStatus({ state: "offline" });
     const onVisible = () => {
@@ -181,13 +187,30 @@ export class SyncEngine {
     document.addEventListener("visibilitychange", onVisible);
     // Ask the browser to keep the data. Safari can delete it otherwise.
     void navigator.storage?.persist?.().catch(() => undefined);
-    this.schedule(0);
-    return () => {
+    const remove = () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
       document.removeEventListener("visibilitychange", onVisible);
-      this.#cancelTimer();
     };
+    this.#removeTriggers = remove;
+    this.schedule(0);
+    return () => {
+      if (this.#removeTriggers === remove) void this.stop();
+    };
+  }
+
+  /**
+   * Stop the triggers and the timer. No new run starts until the next
+   * start(), also when a run in flight asks for one (#181). It gives the
+   * promise of the run in flight. Sign-out must wait for it before it
+   * deletes the data: else the run writes rows of the last user again.
+   */
+  stop(): Promise<void> {
+    this.#stopped = true;
+    this.#removeTriggers?.();
+    this.#removeTriggers = null;
+    this.#cancelTimer();
+    return this.#running ?? Promise.resolve();
   }
 
   /** The server has changes (#11). */
@@ -201,6 +224,7 @@ export class SyncEngine {
   }
 
   schedule(ms: number): void {
+    if (this.#stopped) return;
     this.#cancelTimer();
     this.#timer = this.#timers.set(() => {
       this.#timer = null;
@@ -217,9 +241,11 @@ export class SyncEngine {
 
   /**
    * Sync now. If a run is in progress, it runs one more time after it. The
-   * promise does not reject: errors go to the status.
+   * promise does not reject: errors go to the status. After stop(), it
+   * starts no run.
    */
   sync(): Promise<void> {
+    if (this.#stopped) return this.#running ?? Promise.resolve();
     if (this.#running) {
       this.#again = true;
       return this.#running;
@@ -231,7 +257,7 @@ export class SyncEngine {
           this.#again = false;
           ok = await this.#runOnce();
           // After a failure, wait for the backoff timer.
-        } while (this.#again && ok);
+        } while (this.#again && ok && !this.#stopped);
       } finally {
         this.#running = null;
       }

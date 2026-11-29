@@ -1,11 +1,14 @@
-// The client part of sign-out (#103). It runs before the server sign-out,
-// thus the next person on this device gets no data, no pages, and no pushes
-// of the last user.
+// Sign-out (#103, #181). The server ends the session first. Only then the
+// browser deletes the data, the pages, and the push subscription of the
+// user. Thus a sign-out that cannot reach the server deletes nothing, and
+// the next person on this device gets no data and no pushes of the last
+// user.
 import { CLEAR_PAGES_MESSAGE } from "@/shared/offline";
 import { clearAppBadge } from "./badge";
 import type { SubscriptionInfo } from "@/shared/push";
 import { getClientDb } from "./db";
 import { reportError } from "./report";
+import { clearGroupBySection } from "./sections";
 import { getSyncEngine, stopSync } from "./sync";
 import { clearForSignOut, pendingCount } from "./sync/local";
 
@@ -19,22 +22,73 @@ async function step(name: string, fn: () => Promise<unknown>) {
   }
 }
 
-/** Remove the push subscription of this browser, here and on the server. */
-async function removePush() {
+/** The longest wait for each server request of the sign-out. */
+const SERVER_TIMEOUT_MS = 10_000;
+
+/** The push subscription of this browser, or null. */
+async function pushSubscription(): Promise<PushSubscription | null> {
   const registration = await navigator.serviceWorker?.getRegistration();
-  const subscription = await registration?.pushManager?.getSubscription();
+  return (await registration?.pushManager?.getSubscription()) ?? null;
+}
+
+/**
+ * Delete the device row of this browser on the server. It needs the
+ * session, thus it runs before the server sign-out.
+ */
+async function removePushRow() {
+  const subscription = await pushSubscription();
   if (!subscription) return;
-  const res = await fetch("/api/push/subscriptions", { cache: "no-store" });
-  if (res.ok) {
-    const { subscriptions } = (await res.json()) as {
-      subscriptions: SubscriptionInfo[];
-    };
-    const row = subscriptions.find((s) => s.endpoint === subscription.endpoint);
-    if (row) {
-      await fetch(`/api/push/subscriptions/${row.id}`, { method: "DELETE" });
-    }
+  const res = await fetch("/api/push/subscriptions", {
+    cache: "no-store",
+    signal: AbortSignal.timeout(SERVER_TIMEOUT_MS),
+  });
+  if (!res.ok) return;
+  const { subscriptions } = (await res.json()) as {
+    subscriptions: SubscriptionInfo[];
+  };
+  const row = subscriptions.find((s) => s.endpoint === subscription.endpoint);
+  if (row) {
+    await fetch(`/api/push/subscriptions/${row.id}`, {
+      method: "DELETE",
+      signal: AbortSignal.timeout(SERVER_TIMEOUT_MS),
+    });
   }
-  await subscription.unsubscribe();
+}
+
+/**
+ * Remove the push subscription of this browser. It runs after the server
+ * sign-out, also when removePushRow() failed (#181): the device must not
+ * get the pushes of the last user. The server deletes a row whose
+ * subscription is gone at the next push (404 or 410).
+ */
+async function unsubscribePush() {
+  await (await pushSubscription())?.unsubscribe();
+}
+
+/**
+ * End the session on the server (Better Auth). True if the server
+ * answered with success. A session that is already gone is a success too.
+ */
+async function endSession(): Promise<boolean> {
+  try {
+    const res = await fetch("/api/auth/sign-out", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ disableRedirect: true }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(SERVER_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      reportError(
+        "sign-out",
+        Object.assign(new Error(`HTTP ${res.status}`), { status: res.status }),
+      );
+    }
+    return res.ok;
+  } catch (error) {
+    reportError("sign-out", error);
+    return false;
+  }
 }
 
 /** The time that the sign-out waits for the service worker. */
@@ -91,14 +145,25 @@ export async function syncBeforeSignOut(): Promise<number> {
 }
 
 /**
- * Stop sync, then delete the push subscription, the app icon badge (#161),
- * the cached pages, and the local data. Call syncBeforeSignOut() first. The device keeps its client
- * ID and its clock.
+ * Sign out: the server first, then the device. Call syncBeforeSignOut()
+ * first. It gives false, and deletes nothing, if the browser is offline or
+ * the server did not end the session (#181). Then the user can sign out
+ * later, and no change is lost.
+ *
+ * After the server sign-out: stop sync and wait for its run in flight,
+ * then delete the push subscription, the app icon badge (#161), the cached
+ * pages, the local data, and the "Group by section" setting. The device
+ * keeps its client ID, its clock, and "Keep screen on".
  */
-export async function clearDeviceForSignOut(): Promise<void> {
-  stopSync();
-  await step("push", removePush);
+export async function signOutAndClear(): Promise<boolean> {
+  if (navigator.onLine === false) return false;
+  await step("push row", removePushRow);
+  if (!(await endSession())) return false;
+  await step("sync", stopSync);
+  await step("push", unsubscribePush);
   await clearAppBadge();
   await step("caches", clearPageCaches);
   await step("data", () => clearForSignOut(getClientDb()));
+  clearGroupBySection();
+  return true;
 }

@@ -81,9 +81,14 @@ let ready: Promise<void> =
         setTimeout(resolve, FIRST_START_MS);
       });
 
-/** Stop sync, the realtime stream, and presence (sign-out, #103). */
-export function stopSync(): void {
+/**
+ * Stop sync, the realtime stream, and presence (sign-out, #103). It
+ * resolves after the sync run in flight (#181): then no run writes rows
+ * after the sign-out deletes the data.
+ */
+export async function stopSync(): Promise<void> {
   stopActive?.();
+  await engine?.stop();
 }
 
 /**
@@ -110,7 +115,9 @@ export function startSync(userId: string): () => void {
   const stop = () => {
     stopped = true;
     cancelRetry();
-    for (const fn of stops) fn();
+    // The last first: realtime and presence stop before the engine, thus
+    // a poke cannot start a new run (#181).
+    for (const fn of [...stops].reverse()) fn();
     if (stopActive === stop) stopActive = null;
   };
   stopActive = stop;

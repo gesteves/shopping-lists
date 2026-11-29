@@ -127,7 +127,6 @@ test.describe("sign-out", () => {
 
   test("sign-out with a change that did not sync asks first (#115)", async ({
     page,
-    context,
   }) => {
     await signIn(page);
     const name = `Sign-out ${randomUUID().slice(0, 8)}`;
@@ -147,8 +146,8 @@ test.describe("sign-out", () => {
       page.getByRole("heading", { level: 1, name: copy.settings.title }),
     ).toBeVisible();
 
-    // Offline: no sync. The dialog asks, and Cancel keeps everything.
-    await context.setOffline(true);
+    // The last sync fails: the dialog asks, and Cancel keeps everything.
+    // (Offline, sign-out shows a toast and asks nothing, #181: pwa.spec.ts.)
     await userMenu(page, copy.header.signOut);
     const confirm = dialog(page, copy.header.signOutPendingTitle);
     await expect(confirm).toContainText(copy.header.signOutPendingBody(1));
@@ -159,8 +158,7 @@ test.describe("sign-out", () => {
     await expect(page).toHaveURL("/settings");
     expect(await outboxCount(page)).toBe(1);
 
-    // Online, but the last sync fails: it asks again. Sign out deletes it.
-    await context.setOffline(false);
+    // It asks again. Sign out deletes it.
     await userMenu(page, copy.header.signOut);
     await expect(confirm).toContainText(copy.header.signOutPendingBody(1));
     await confirm.getByRole("button", { name: copy.header.signOut }).click();

@@ -20,6 +20,7 @@ import {
   type Timers,
 } from "./engine";
 import {
+  clearForSignOut,
   loadClock,
   mutateLocal,
   rebuildView,
@@ -1070,3 +1071,179 @@ describe("rebuildView and the sections (#182)", () => {
     expect((await db.sections.get("bakery"))?.hints).toEqual(server.hints);
   });
 });
+
+describe("stop and sign-out (#181)", () => {
+  /** A fetch whose pulls wait until `release()`. */
+  function gatedFetch() {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let waiting = 0;
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      if (String(input).includes("/api/sync/pull")) {
+        waiting++;
+        await gate;
+      }
+      return fakeFetch(input, init);
+    };
+    return { fetch, release, waiting: () => waiting };
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal(
+      "document",
+      Object.assign(new EventTarget(), { visibilityState: "visible" }),
+    );
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Seed, then a change on the server that the next pull brings. */
+  async function seedWithChange() {
+    await seed();
+    serverWrite({
+      type: "addItem",
+      args: { itemId: ITEM_2, listId: LIST, name: "Eggs" },
+    });
+  }
+
+  /** Start the engine, and wait until its pull waits. */
+  async function startWithPullInFlight() {
+    const gated = gatedFetch();
+    const timers = manualTimers();
+    const engine = new SyncEngine({ db, fetch: gated.fetch, timers });
+    const stop = engine.start();
+    timers.runAll();
+    await vi.waitFor(() => expect(gated.waiting()).toBe(1));
+    return { engine, timers, gated, stop };
+  }
+
+  it("stop waits for the run in flight and starts no new run", async () => {
+    await seedWithChange();
+    const { engine, timers, gated } = await startWithPullInFlight();
+    // A poke and a write during the run ask for one more run.
+    engine.poke();
+    engine.notifyWrite();
+    void engine.sync();
+
+    const stopped = engine.stop();
+    let done = false;
+    void stopped.then(() => (done = true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(done).toBe(false);
+    gated.release();
+    await stopped;
+
+    expect(net.pulls).toBe(1);
+    expect(timers.pending.size).toBe(0);
+    // After the stop, nothing starts a run.
+    engine.poke();
+    window.dispatchEvent(new Event("online"));
+    await engine.sync();
+    expect(timers.pending.size).toBe(0);
+    expect(net.pulls).toBe(1);
+  });
+
+  it("a sign-out that waits for the stop leaves no row of the last user", async () => {
+    await seedWithChange();
+    const { engine, gated } = await startWithPullInFlight();
+    const stopped = engine.stop();
+    gated.release();
+    await stopped;
+    await clearForSignOut(db);
+
+    for (const table of db.tables) {
+      if (table.name !== "meta") expect(await table.count()).toBe(0);
+    }
+    const keys = await db.meta.toCollection().primaryKeys();
+    expect(keys.sort()).toEqual(["clientId", "clockOffset", "hlc"]);
+  });
+
+  it("start after a stop syncs again", async () => {
+    await seedWithChange();
+    const { engine, gated } = await startWithPullInFlight();
+    gated.release();
+    await engine.stop();
+    engine.start();
+    await engine.sync();
+    expect(net.pulls).toBe(2);
+  });
+
+  it("resetForUser deletes the rows that a run wrote after the sign-out", async () => {
+    await seedWithChange();
+    // A run that nobody waits for, for example in another tab.
+    const { stop, gated } = await startWithPullInFlight();
+    stop();
+    await clearForSignOut(db);
+    gated.release();
+    await vi.waitFor(async () =>
+      expect(await db.serverItems.count()).toBeGreaterThan(0),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    await resetForUser(db, ALEX.id);
+    expect(await db.serverItems.count()).toBe(0);
+    expect(await db.items.count()).toBe(0);
+    expect(await db.users.count()).toBe(0);
+    expect(await getMeta(db, "cursor")).toBeUndefined();
+    expect(await getMeta(db, "userId")).toBe(ALEX.id);
+  });
+});
+
+describe("resetForUser with no stored user (#181)", () => {
+  const LIST_2 = "22222222-2222-4222-8222-222222222222";
+
+  beforeEach(async () => {
+    await seed();
+    await clearForSignOut(db);
+  });
+
+  it("deletes nothing on a clean device", async () => {
+    await resetForUser(db, ALEX.id);
+    expect(await getMeta(db, "userId")).toBe(ALEX.id);
+    expect(await getMeta(db, "clientId")).toBeDefined();
+  });
+
+  it("deletes the rows and keeps the ops of the new page", async () => {
+    // A leftover row and cursor of the last user.
+    await db.serverLists.put({
+      ...(await readServerList()),
+      id: LIST,
+    });
+    await setMeta(db, "cursor", 5);
+    // The page of the new user made two writes before the check: one with
+    // the user, one before the user was known.
+    await mutateLocal(
+      db,
+      { type: "createList", args: { listId: LIST_2, name: "JojaMart" } },
+      ALEX.id,
+    );
+    await mutateLocal(db, {
+      type: "renameList",
+      args: { listId: LIST_2, name: "Joja" },
+    });
+
+    await resetForUser(db, ALEX.id);
+    expect(await db.serverLists.count()).toBe(0);
+    expect(await getMeta(db, "cursor")).toBeUndefined();
+    expect((await db.outbox.toArray()).map((e) => e.op.type)).toEqual([
+      "createList",
+      "renameList",
+    ]);
+    expect(await db.lists.toArray()).toEqual([
+      expect.objectContaining({ id: LIST_2, name: "Joja" }),
+    ]);
+  });
+});
+
+/** A list row as the server sends it. */
+async function readServerList(): Promise<ListRecord> {
+  const page = (await (
+    await handlePull(
+      new Request("http://localhost/api/sync/pull?since=0"),
+      SAM.id,
+      { db: serverDb, now: realNow },
+    )
+  ).json()) as PullResponse;
+  return page.lists[0];
+}
