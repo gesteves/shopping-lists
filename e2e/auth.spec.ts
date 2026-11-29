@@ -30,7 +30,7 @@ test(
   "a signed-out API request gets 401",
   { tag: "@once" },
   async ({ request }) => {
-    const res = await request.get("/api/lists");
+    const res = await request.get("/api/sync/pull?since=0");
     expect(res.status()).toBe(401);
     expect(await res.json()).toEqual({ error: "unauthorized" });
   },
