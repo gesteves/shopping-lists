@@ -11,8 +11,8 @@ export const MAX_PUSH_OPS = 200;
 /** The largest push body, in bytes. */
 export const MAX_PUSH_BYTES = 1_000_000;
 /** The default and the largest page of a pull, in rows. */
-export const PULL_LIMIT = 500;
-export const MAX_PULL_LIMIT = 1000;
+const PULL_LIMIT = 500;
+const MAX_PULL_LIMIT = 1000;
 
 /** POST /api/sync/push. Each op must have the `clientId` of the request. */
 export const pushRequestSchema = z
@@ -24,8 +24,6 @@ export const pushRequestSchema = z
     message: "Each op must have the clientId of the push",
     path: ["ops"],
   });
-
-export type PushRequest = z.input<typeof pushRequestSchema>;
 
 export type RejectReason =
   | "list_not_found"

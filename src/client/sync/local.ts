@@ -34,7 +34,7 @@ export async function ensureClientId(db: ClientDb): Promise<string> {
  * stored offset (#115). A device clock that is slow or fast then gives the
  * server time. Read it in a transaction on `meta`.
  */
-export async function localNow(db: ClientDb): Promise<() => number> {
+async function localNow(db: ClientDb): Promise<() => number> {
   const offset = (await getMeta(db, "clockOffset")) ?? 0;
   return () => Date.now() + offset;
 }

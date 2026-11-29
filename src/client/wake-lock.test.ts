@@ -65,6 +65,8 @@ function fakeEnv(options: { fail?: boolean; defer?: boolean } = {}) {
     await Promise.resolve();
     await Promise.resolve();
   }
+  /** True while the page holds a lock. */
+  const held = () => sentinels.some((s) => !s.released);
   return {
     env: env as unknown as WakeLockEnv,
     store,
@@ -72,6 +74,7 @@ function fakeEnv(options: { fail?: boolean; defer?: boolean } = {}) {
     listeners,
     open,
     hideAndShow,
+    held,
   };
 }
 
@@ -82,25 +85,25 @@ describe("wake lock", () => {
   });
 
   it("gets the lock when on, and remembers the setting", async () => {
-    const { env, store } = fakeEnv();
+    const { env, store, held } = fakeEnv();
     const c = new WakeLockController(undefined, env);
     await c.set(true);
-    expect(c.held).toBe(true);
+    expect(held()).toBe(true);
     expect(store.get(WAKE_LOCK_KEY)).toBe("1");
     expect(readWakeLockSetting(env)).toBe(true);
 
     await c.set(false);
-    expect(c.held).toBe(false);
+    expect(held()).toBe(false);
     expect(readWakeLockSetting(env)).toBe(false);
   });
 
   it("gets the lock again when the page is visible again", async () => {
-    const { env, sentinels, hideAndShow } = fakeEnv();
+    const { env, sentinels, hideAndShow, held } = fakeEnv();
     const c = new WakeLockController(undefined, env);
     await c.set(true);
     await hideAndShow();
     expect(sentinels).toHaveLength(2);
-    expect(c.held).toBe(true);
+    expect(held()).toBe(true);
   });
 
   it("does not get the lock again when the setting is off", async () => {
@@ -114,37 +117,29 @@ describe("wake lock", () => {
 
   it("reports a refused request", async () => {
     const onError = vi.fn();
-    const c = new WakeLockController(onError, fakeEnv({ fail: true }).env);
+    const { env, held } = fakeEnv({ fail: true });
+    const c = new WakeLockController(onError, env);
     await c.set(true);
     expect(onError).toHaveBeenCalledOnce();
-    expect(c.held).toBe(false);
+    expect(held()).toBe(false);
   });
 
-  it("stops listening and releases the lock on dispose", async () => {
-    const { env, listeners } = fakeEnv();
-    const c = new WakeLockController(undefined, env);
-    await c.set(true);
-    c.dispose();
-    await Promise.resolve();
-    expect(listeners.size).toBe(0);
-    expect(c.held).toBe(false);
-  });
-
-  it("releases a lock that arrives after dispose", async () => {
-    const { env, sentinels, open } = fakeEnv({ defer: true });
+  it("releases a lock that arrives after the setting goes off", async () => {
+    const { env, sentinels, open, held } = fakeEnv({ defer: true });
     const c = new WakeLockController(undefined, env);
     const done = c.set(true);
     await vi.waitFor(() => expect(open).toHaveLength(1));
-    c.dispose();
+    const off = c.set(false);
     open[0]();
-    await done;
-    expect(c.on).toBe(false);
-    expect(c.held).toBe(false);
+    await Promise.all([done, off]);
+    expect(held()).toBe(false);
     expect(sentinels[0].released).toBe(true);
   });
 
   it("makes one request for two acquires at the same time", async () => {
-    const { env, sentinels, listeners, open } = fakeEnv({ defer: true });
+    const { env, sentinels, listeners, open, held } = fakeEnv({
+      defer: true,
+    });
     const c = new WakeLockController(undefined, env);
     const done = c.set(true);
     // The page becomes visible while the first request is open.
@@ -154,17 +149,17 @@ describe("wake lock", () => {
     await done;
     await Promise.resolve();
     expect(env.wakeLock!.request).toHaveBeenCalledOnce();
-    expect(c.held).toBe(true);
+    expect(held()).toBe(true);
 
     // Off releases the one lock: the screen does not stay on.
     await c.set(false);
     expect(sentinels).toHaveLength(1);
     expect(sentinels[0].released).toBe(true);
-    expect(c.held).toBe(false);
+    expect(held()).toBe(false);
   });
 
   it("keeps the lock of an open request when the setting goes off and on", async () => {
-    const { env, sentinels, open } = fakeEnv({ defer: true });
+    const { env, sentinels, open, held } = fakeEnv({ defer: true });
     const c = new WakeLockController(undefined, env);
     const first = c.set(true);
     await vi.waitFor(() => expect(open).toHaveLength(1));
@@ -173,6 +168,6 @@ describe("wake lock", () => {
     open[0]();
     await Promise.all([first, off, on]);
     expect(sentinels).toHaveLength(1);
-    expect(c.held).toBe(true);
+    expect(held()).toBe(true);
   });
 });

@@ -13,7 +13,7 @@ import type { Db } from "@/db/client";
 import type { Auth } from "@/lib/auth";
 import { appOrigin, mcpResource } from "@/lib/oauth";
 import { prompts } from "@/prompts";
-import { log } from "../log";
+import { elapsed, log } from "../log";
 import { isLoggedRefusal, withMcpAuth } from "./auth";
 import { SECTION_HINTS_MAX } from "@/shared/sections";
 import {
@@ -90,7 +90,7 @@ function register(server: McpServer, ctx: ToolContext, tool: ToolDef) {
         tool: tool.name,
         user: ctx.userId,
         client: ctx.clientId,
-        ms: Math.round(performance.now() - started),
+        ms: elapsed(started),
       });
       try {
         const out = runTool(ctx, tool, args);

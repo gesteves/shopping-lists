@@ -20,7 +20,6 @@ import "server-only";
 import { createResourceServerChallenge } from "@better-auth/oauth-provider";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { APIError } from "better-auth/api";
-import { createInsufficientScopeError } from "better-auth/oauth2";
 import { and, eq } from "drizzle-orm";
 import { decodeProtectedHeader, type JWTPayload } from "jose";
 import type { Db } from "@/db/client";
@@ -46,15 +45,6 @@ export type McpHandler = (
 
 /** The scopes that a 401 tells a client to ask for. Not offline_access. */
 const CHALLENGE_SCOPES = [SCOPES.read, SCOPES.write];
-
-/**
- * Throws the 403 `insufficient_scope` error if the caller does not have all
- * the scopes. The guard makes the challenge response from it.
- */
-export function requireScopes(caller: McpCaller, scopes: readonly string[]) {
-  const missing = scopes.filter((s) => !caller.scopes.has(s));
-  if (missing.length > 0) throw createInsufficientScopeError(missing);
-}
 
 function scopesOf(claims: JWTPayload): Set<string> {
   return new Set(

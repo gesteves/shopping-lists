@@ -58,7 +58,7 @@ export function cleanHints(hints: readonly string[]): string[] {
 }
 
 /** The kebab-case form of a label, or "" if it has no letters or digits. */
-export function slugify(label: string): string {
+function slugify(label: string): string {
   return label
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")

@@ -23,7 +23,7 @@ export interface Toast {
 }
 
 /** How long a toast stays, in ms. Long enough to tap Undo. */
-export const TOAST_MS = 5_000;
+const TOAST_MS = 5_000;
 
 let toasts: Toast[] = [];
 let nextId = 1;

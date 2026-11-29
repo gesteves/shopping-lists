@@ -2,7 +2,7 @@
 // imports it only in that runtime: the Edge build does not get this code
 // (process.exit, SQLite). See the instrumentation guide of Next.js.
 export async function registerNode() {
-  const { log, logLevel } = await import("@/server/log");
+  const { elapsed, log, logLevel } = await import("@/server/log");
   // The first line after each start. The workers keep their state in
   // memory, thus a start also starts their waits again.
   log.info("boot", "start", {
@@ -18,7 +18,7 @@ export async function registerNode() {
     const applied = runMigrations();
     log.info("boot", "migrations", {
       applied,
-      ms: Math.round(performance.now() - started),
+      ms: elapsed(started),
     });
   } catch (error) {
     // Next.js logs a throw here, and the server then starts with no
