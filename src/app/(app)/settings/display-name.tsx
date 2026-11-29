@@ -63,7 +63,7 @@ export function DisplayNameSetting({
         <wa-input
           suppressHydrationWarning
           label={copy.settings.displayName}
-          hint={copy.settings.displayNameHint(googleName)}
+          hint={copy.settings.displayNameHint}
           value={value}
           onInput={(e) => setValue((e.target as HTMLInputElement).value)}
           maxlength={DISPLAY_NAME_MAX}

@@ -210,7 +210,7 @@ test("set a display name, and clear it (#212)", async ({
     // The default is the Google first name.
     await expect(field).toHaveValue("Emily");
     await expect(
-      general.getByText(copy.settings.displayNameHint("Emily")),
+      general.getByText(copy.settings.displayNameHint),
     ).toBeVisible();
 
     await field.fill("Em");

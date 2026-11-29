@@ -610,8 +610,8 @@ export const en = {
     /** The display name (#212). */
     profile: "Profile",
     displayName: "Display name",
-    displayNameHint: (googleName: string) =>
-      `The other person sees this name, also in notifications. Leave it empty to use your Google name, ${googleName}.`,
+    displayNameHint:
+      "This is the name the other people in this app will see, including in notifications.",
     displayNameSaved: "Your name is saved.",
     displayNameFailed: "Your name didn’t change. Try again.",
     screen: "Screen",
