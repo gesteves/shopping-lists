@@ -2,49 +2,51 @@
 
 A private household shopping list app. It is a mobile-first web app that you install on the iPhone Home Screen and use in the store, with a two-pane layout for planning on a laptop. It works offline, shows changes from the other person in real time, sends push notifications, and lets Claude read and edit the lists through an MCP server.
 
-<img width="2880" height="1800" alt="image" src="https://github.com/user-attachments/assets/d6f1b053-03a1-469f-bfe1-4b235739722d" />
+<img width="2880" height="1800" alt="Screen Shot 2026-11-29 at 12 56 28" src="https://github.com/user-attachments/assets/dd54e839-b221-4a3c-90ab-785ccfe71de5" />
 
 ## Features
 
 **Lists and items**
 
 - Make, rename, and delete lists.
-- The lists page shows what is left to get on each list: the item name for one item, and a one-line summary from Claude for more.
-- Add items with a quantity and notes. The add bar suggests items that you added before, and it does not add the same item two times.
+- The lists page shows a summary of what is left to get on each list.
+- Add items with a quantity and notes.
 - Tap an item to check it off. Check all, uncheck all, or delete the checked items from the list menu.
-- Move an item to a different list.
+- Move or copy an item to a different list.
 - Each item shows who added it, who changed it last, and when.
 - Undo each delete, move, and bulk action from the toast.
-- Set up private lists for holiday shopping.
+- Set up private lists for holiday and birthday shopping.
+- Group items by store section, for easier shopping.
 
 **Offline and sync**
 
 - All changes go to the device first, so the app works with no connection. The changes sync when the connection comes back.
-- The header shows when the app is offline and how many changes it must sync.
+- The header shows when the app is offline.
 - When two people change the same item, each field keeps the latest change. For example, one person can check an item while the other changes its notes.
 
 **Real time**
 
-- Changes from the other person show in a second or two.
+- Changes from the other person show up almost instantaneously.
 - A dot shows which list the other person has open, and an "editing…" badge shows which item they are editing.
 
 **Notifications**
 
 - Push notifications when the other person changes a list, on the installed iPhone app and on desktop browsers.
-- The app waits until the other person stops for a minute, then sends one notification.
-- Turn notifications on or off for each device, and mute each list from the list page or from Settings.
+- Notification grouping—the app waits until the other person stops making changes, then sends a single notification.
+- Turn notifications on or off for each device, or mute any of the lists.
 
 **Claude**
 
-- A remote MCP server at `/mcp`. Claude (claude.ai, Claude Desktop, Claude Code, and Duet) can read the lists, add and check items, and do all other list actions.
+<img width="1536" height="1420" alt="image" src="https://github.com/user-attachments/assets/6099ea76-2780-4ea7-bc1e-5d05c0cc2a1c" />
+
+- A remote MCP server at `/mcp`. Claude (claude.ai, Claude Desktop, Claude Code, and Duet) can read the lists, add and check items, and do other list actions.
 - MCP Apps support: in a client that shows apps (such as claude.ai), Shopping Lists shows interactive widgets. In these views, you can check items off, change the quantity, edit items, and add items.
-- Changes from Claude show as "Sam (via Claude)".
 - Claude connects with OAuth through the same Google sign-in. Settings shows the connector URL and the connected apps, and you can disconnect each app.
 
 **Other**
 
-- Light and dark mode, from the system setting.
-- "Keep screen on", so the phone does not lock while you shop. The switch is on each list page and in Settings.
+- Support for light and dark mode.
+- "Keep screen on", so the phone does not lock while you shop.
 - Continuous backups of the database to Cloudflare R2, with Litestream.
 
 ## How it works
@@ -59,10 +61,10 @@ One Next.js server on one Fly.io machine, with SQLite on a volume. The browser k
 
 ### What you need
 
-- Node 24 or later, and npm.
+- Node 26 or later, and npm.
 - Tokens for the Web Awesome Pro and Font Awesome Pro npm registries. The UI uses Pro packages, so `npm install` fails without them.
 - A Google OAuth client (Google Cloud Console → APIs & Services → Credentials → OAuth client ID, type "Web application"). Add this redirect URI: `<your app URL>/api/auth/callback/google`, for example `http://localhost:3000/api/auth/callback/google`.
-- Optional: an Anthropic API key for the notification and list summaries. Without one, a notification uses a fixed sentence ("Sam added “Milk” to the “Costco” list." or "Sam made 3 changes to the “Costco” list."), and the lists page shows the item count.
+- Optional: an Anthropic API key for the notification, list summaries, and automatic classification of items in store sections.
 
 ### Install
 
