@@ -68,6 +68,11 @@ export function listIndex(page: Page) {
     .filter({ visible: true });
 }
 
+// The list index sorts its rows again after a change (a new list, a sync,
+// a presence badge). A row can move between the scroll and the click of
+// Playwright, thus these helpers use the Enter key or an event with no hit
+// test, not a click.
+
 /** Make a list on the index, then wait for its row. */
 export async function createList(page: Page, name: string) {
   const field = listIndex(page).getByLabel(copy.lists.newName);
@@ -78,7 +83,7 @@ export async function createList(page: Page, name: string) {
 
 /** Open a list from the index, then wait for its page. */
 export async function openList(page: Page, name: string) {
-  await listIndex(page).getByRole("link", { name }).click();
+  await listIndex(page).getByRole("link", { name }).press("Enter");
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 }
 
@@ -86,10 +91,10 @@ export async function openList(page: Page, name: string) {
 export async function listAction(page: Page, name: string, action: string) {
   await listIndex(page)
     .getByRole("button", { name: copy.lists.more(name) })
-    .click();
+    .dispatchEvent("click");
   const item = listIndex(page).getByRole("menuitem", { name: action });
   await expect(item).toBeVisible();
-  await item.click();
+  await item.dispatchEvent("click");
 }
 
 /** The avatar button in the header, which opens the menu of the user. */
