@@ -24,8 +24,17 @@ const WORKER_KEY = "shopping-lists.summary-worker";
 export const QUIET_MS = 15_000;
 /** Make a summary at most this long after the first change. */
 export const MAX_WAIT_MS = 3 * 60_000;
-/** After a failure, wait this long before a new try for the same items. */
+/**
+ * After the first failure, wait this long before a new try for the same
+ * items. The wait doubles after each failure, up to MAX_RETRY_MS (#180).
+ */
 export const RETRY_MS = 10 * 60_000;
+export const MAX_RETRY_MS = 60 * 60_000;
+/**
+ * Stop after this many failures for the same key (#180). Each try is at
+ * most 2 requests (the SDK retries one time). A new key starts again.
+ */
+export const MAX_FAILURES = 5;
 
 /**
  * The same items, in any order, give the same key. The client makes the
@@ -73,6 +82,21 @@ export function quietMsFromEnv(
   return Math.round(seconds * 1000);
 }
 
+/** The failures of the current key of a list. */
+interface Failed {
+  key: string;
+  failures: number;
+  /** The time of the last failure. */
+  at: number;
+  /** The time of the next try. Infinity after MAX_FAILURES. */
+  until: number;
+}
+
+/** The wait after `failures` failures: RETRY_MS, then doubled. */
+function retryWait(failures: number): number {
+  return Math.min(RETRY_MS * 2 ** (failures - 1), MAX_RETRY_MS);
+}
+
 interface Pending {
   key: string;
   /** The last time that the key changed. */
@@ -87,7 +111,7 @@ export class SummaryWorker {
   readonly #summarize: ListSummarizer;
   readonly #quietMs: number;
   readonly #pending = new Map<string, Pending>();
-  readonly #failed = new Map<string, { key: string; until: number }>();
+  readonly #failed = new Map<string, Failed>();
   #running = false;
 
   constructor(options: SummaryWorkerOptions) {
@@ -125,10 +149,7 @@ export class SummaryWorker {
           this.#failed.delete(list.id);
           setListSummary(list.id, summary, list.key, { db: this.#db });
         } else {
-          this.#failed.set(list.id, {
-            key: list.key,
-            until: this.#now() + RETRY_MS,
-          });
+          this.#fail(list.id, list.key);
         }
       }
     } catch (error) {
@@ -136,6 +157,21 @@ export class SummaryWorker {
     } finally {
       this.#running = false;
     }
+  }
+
+  /** Count a failure. After MAX_FAILURES, stop for this key. */
+  #fail(id: string, key: string) {
+    const last = this.#failed.get(id);
+    const failures = last?.key === key ? last.failures + 1 : 1;
+    const at = this.#now();
+    const gaveUp = failures >= MAX_FAILURES;
+    this.#failed.set(id, {
+      key,
+      failures,
+      at,
+      until: gaveUp ? Number.POSITIVE_INFINITY : at + retryWait(failures),
+    });
+    if (gaveUp) log.warn("summary", "gave up", { list: id, failures });
   }
 
   /** The lists whose items changed and then were quiet. */
@@ -185,14 +221,16 @@ export class SummaryWorker {
       // A list with one item shows its name. Its old summary stays for later.
       const key =
         listItems.length < SUMMARY_MIN_ITEMS ? null : summaryKey(listItems);
+      const failed = this.#failed.get(list.id);
+      // A change of the items starts the count again.
+      if (failed && failed.key !== key) this.#failed.delete(list.id);
       if (key === null || key === list.key) {
         this.#pending.delete(list.id);
         continue;
       }
-      const failed = this.#failed.get(list.id);
       if (failed?.key === key) {
-        // The same items failed before: try again after RETRY_MS, with no
-        // new quiet time.
+        // The same items failed before: try again after the wait, with no
+        // new quiet time. After MAX_FAILURES, `until` is Infinity.
         if (now >= failed.until) {
           ready.push({
             id: list.id,
@@ -200,7 +238,7 @@ export class SummaryWorker {
             key,
             items: listItems,
             reason: "retry",
-            waited: now - (failed.until - RETRY_MS),
+            waited: now - failed.at,
           });
         }
         continue;
