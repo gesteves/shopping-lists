@@ -6,6 +6,7 @@ import { HlcClock, serialize } from "@/shared/hlc";
 import { opSchema, type OpInput } from "@/shared/ops";
 import type { PushPayload } from "@/shared/push";
 import { ALEX, SAM, createTestDb } from "@/test/db";
+import { captureLogs } from "@/test/logs";
 import { applyOps, expireCheckedItems } from "../ops";
 import { saveSubscription, setListMuted } from "../push";
 import { MAX_INPUT_CHANGES, summaryInput } from "./summarize";
@@ -182,6 +183,8 @@ describe("Notifier", () => {
   });
 
   it("sends nothing when the changes cancel out", async () => {
+    vi.stubEnv("LOG_LEVEL", "debug");
+    const logs = captureLogs();
     seedLists();
     const itemId = crypto.randomUUID();
     act(SAM, {
@@ -192,6 +195,12 @@ describe("Notifier", () => {
     now += QUIET_MS;
     await notifier().tick();
     expect(sent).toEqual([]);
+    // The reason is the cancel, not a mute (#180).
+    expect(logs.find("debug [notify] skipped")).toEqual([
+      `debug [notify] skipped actor=${SAM.id} via=app events=2 lists=1 ready=quiet user=${ALEX.id} reason=cancelled`,
+    ]);
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
     expect(
       db.select().from(activity).where(isNull(activity.notifiedAt)).all(),
     ).toEqual([]);
@@ -317,12 +326,19 @@ describe("Notifier", () => {
   });
 
   it("sends nothing at all when every change is on a muted list", async () => {
+    vi.stubEnv("LOG_LEVEL", "debug");
+    const logs = captureLogs();
     seedLists();
     setListMuted(ALEX.id, LIST, true, db);
     addItem("Milk", LIST);
     now += QUIET_MS;
     await notifier().tick();
     expect(sent).toEqual([]);
+    expect(logs.find("debug [notify] skipped")).toEqual([
+      `debug [notify] skipped actor=${SAM.id} via=app events=1 lists=1 ready=quiet user=${ALEX.id} reason=muted`,
+    ]);
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   it("sends nothing for a change of the server itself (#152)", async () => {

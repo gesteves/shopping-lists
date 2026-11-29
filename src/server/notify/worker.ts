@@ -245,7 +245,17 @@ export class Notifier {
           .all()
           .map((m) => m.listId),
       );
-      const events = collapse(group.filter((e) => !muted.has(e.listId)));
+      const unmuted = group.filter((e) => !muted.has(e.listId));
+      const events = collapse(unmuted);
+      if (events.length === 0) {
+        // All the lists are muted, or the changes cancel out (#180).
+        log.debug("notify", "skipped", {
+          ...burst,
+          user: recipient.id,
+          reason: unmuted.length === 0 ? "muted" : "cancelled",
+        });
+        continue;
+      }
       try {
         const payload = await buildPayload(
           events,
@@ -255,12 +265,6 @@ export class Notifier {
         if (payload) {
           await this.#send(recipient.id, payload);
           sent++;
-        } else {
-          log.debug("notify", "skipped", {
-            ...burst,
-            user: recipient.id,
-            reason: "muted",
-          });
         }
       } catch (error) {
         log.error(

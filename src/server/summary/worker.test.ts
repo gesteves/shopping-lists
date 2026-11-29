@@ -14,6 +14,8 @@ import {
   type SummaryItem,
 } from "@/shared/summary";
 import {
+  MAX_FAILURES,
+  MAX_RETRY_MS,
   MAX_WAIT_MS,
   QUIET_MS,
   RETRY_MS,
@@ -213,6 +215,71 @@ describe("SummaryWorker", () => {
     await w.tick();
     expect(calls).toHaveLength(2);
     expect(list().summary).toBe("Milk and more");
+  });
+
+  it("waits longer after each failure, and stops after MAX_FAILURES (#180)", async () => {
+    answer = null;
+    const logs = captureLogs();
+    const w = worker();
+    await seed(w);
+    now += QUIET_MS;
+    await w.tick();
+    expect(calls).toHaveLength(1);
+
+    let wait = RETRY_MS;
+    for (let n = 2; n <= MAX_FAILURES; n++) {
+      now += wait - 1;
+      await w.tick();
+      expect(calls).toHaveLength(n - 1);
+      now += 1;
+      await w.tick();
+      expect(calls).toHaveLength(n);
+      wait = Math.min(wait * 2, MAX_RETRY_MS);
+    }
+    expect(wait).toBe(MAX_RETRY_MS);
+
+    // No more requests for the same items, also after one day.
+    for (let t = 0; t < 24 * 60; t += 10) {
+      now += 10 * 60_000;
+      await w.tick();
+    }
+    expect(calls).toHaveLength(MAX_FAILURES);
+    expect(logs.find("warn [summary] gave up")).toEqual([
+      `warn [summary] gave up list=${LIST} failures=${MAX_FAILURES}`,
+    ]);
+    expect(list().summary).toBeNull();
+
+    // A change of the items (a new key) starts again.
+    answer = "Milk and more";
+    add("Lemons");
+    await w.tick();
+    now += QUIET_MS;
+    await w.tick();
+    expect(calls).toHaveLength(MAX_FAILURES + 1);
+    expect(list().summary).toBe("Milk and more");
+    vi.restoreAllMocks();
+  });
+
+  it("counts the failures again for a new key (#180)", async () => {
+    answer = null;
+    const w = worker();
+    await seed(w);
+    now += QUIET_MS;
+    await w.tick();
+    now += RETRY_MS;
+    await w.tick();
+    expect(calls).toHaveLength(2);
+
+    // New items: the first retry comes after RETRY_MS again, not after
+    // the longer wait of the old key.
+    add("Lemons");
+    await w.tick();
+    now += QUIET_MS;
+    await w.tick();
+    expect(calls).toHaveLength(3);
+    now += RETRY_MS;
+    await w.tick();
+    expect(calls).toHaveLength(4);
   });
 
   it("writes the summary with a seq and a poke, but no attribution or activity", async () => {
