@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 import { copy } from "../src/copy";
 import { DAY_MS } from "../src/shared/expiry";
 import { serialize } from "../src/shared/hlc";

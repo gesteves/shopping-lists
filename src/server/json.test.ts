@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { captureLogs } from "@/test/logs";
 import { z } from "zod";
 import { readJson } from "./json";
 
@@ -24,7 +25,32 @@ function chunked(chunks: string[], pulled: { count: number }) {
   } as RequestInit);
 }
 
+afterEach(() => vi.restoreAllMocks());
+
 describe("readJson", () => {
+  it("gives 400 with no error line when the client leaves during the read (#175)", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"name":'));
+        // As Node does when the socket closes before the end of the body.
+        controller.error(
+          Object.assign(new Error("aborted"), { code: "ECONNRESET" }),
+        );
+      },
+    });
+    const request = new Request(URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+      duplex: "half",
+    } as RequestInit);
+    const logs = captureLogs();
+    const res = await readJson(request, schema);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.response.status).toBe(400);
+    expect(logs.lines.filter((l) => !l.startsWith("debug"))).toEqual([]);
+  });
+
   it("reads a chunked body under the limit", async () => {
     const pulled = { count: 0 };
     const res = await readJson(

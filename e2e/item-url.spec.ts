@@ -1,7 +1,7 @@
 // The URL of an item (#140): a field in the item sheet, the host on the row,
 // and "Visit page" in the item menu. See "UI" in docs/PLAN.md.
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 import { copy } from "../src/copy";
 import {
   createList,

@@ -205,6 +205,7 @@ export async function rebuildView(db: ClientDb): Promise<void> {
       await writeChanged(db.lists, state.lists, (r) => r.id);
       await writeChanged(db.items, state.items, (r) => r.id, withNameKey);
       await writeChanged(db.sections, state.sections, (r) => r.key);
+      await db.meta.delete("viewStale");
     },
   );
 }
@@ -270,6 +271,14 @@ export async function savePullPage(
       const marker: MetaValues["resetting"] | undefined = page.reset
         ? { lists: [], items: [] }
         : await getMeta(db, "resetting");
+      if (
+        page.reset ||
+        page.lists.length > 0 ||
+        page.items.length > 0 ||
+        page.sections
+      ) {
+        await setMeta(db, "viewStale", true);
+      }
       await db.serverLists.bulkPut(page.lists);
       await db.serverItems.bulkPut(page.items);
       await db.users.bulkPut(page.users);

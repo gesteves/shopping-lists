@@ -6,7 +6,7 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
-import { E2E_ALLOWED_EMAIL } from "../playwright.config";
+import { E2E_ALLOWED_EMAIL } from "./server";
 import { copy } from "../src/copy";
 
 /** Sign in through the stub, as Google would. */
