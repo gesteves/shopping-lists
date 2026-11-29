@@ -1,10 +1,9 @@
 "use client";
 
-import { clampQuantity } from "@/shared/quantity";
-import { QUANTITY_MAX } from "@/shared/ops";
+import { INPUT_QUANTITY_MAX, clampQuantity } from "@/shared/quantity";
 
 /**
- * A quantity from 1 to QUANTITY_MAX. The − and + buttons are "Fewer" and
+ * A quantity from 1 to INPUT_QUANTITY_MAX (99). The − and + buttons are "Fewer" and
  * "More" (web-awesome-setup.ts). When the user ends an edit (`change`), the
  * field shows the saved value: 0, an empty field, or more than the maximum
  * give the clamped value (#104).
@@ -39,11 +38,13 @@ export function Stepper({
       label={label}
       value={String(value)}
       min={1}
-      max={QUANTITY_MAX}
+      max={INPUT_QUANTITY_MAX}
       onInput={onInput}
       onChange={onCommit}
       inputmode="numeric"
-      className="w-40"
+      // No shrink beside the section select (a flex row). The padding of the
+      // number is in globals.css.
+      className="w-40 shrink-0"
     ></wa-number-input>
   );
 }

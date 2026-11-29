@@ -152,6 +152,14 @@ wa-option::part(label) {
   overflow-wrap: anywhere;
 }
 
+/* The quantity: the field between the − and + buttons is narrow, and the
+   default padding left room for one digit. The number is centered, thus a
+   small padding is enough for 2 digits (INPUT_QUANTITY_MAX), and for
+   3 digits of an item from MCP. */
+wa-number-input::part(input) {
+  padding-inline: var(--wa-space-2xs);
+}
+
 /* The skeleton of a list summary on the way (#143) does not pulse when
    the user asks for less motion. */
 @media (prefers-reduced-motion: reduce) {
