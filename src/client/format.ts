@@ -1,14 +1,17 @@
 // Text for the UI: relative times and "who changed it" lines. The words
 // are in the dictionary (src/copy).
 import { copy, locale } from "@/copy";
-import { DAY_MS } from "@/shared/expiry";
+import { daysLeft } from "@/shared/expiry";
 import type { ItemRecord, UserRecord } from "@/shared/sync";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const DAY = DAY_MS;
 
-/** "just now", "5 min. ago", "yesterday", "3 days ago", or a date. */
+/**
+ * "just now", "5 min. ago", "3 hr. ago", "yesterday", "3 days ago", or a
+ * date. Hours are for the same local calendar day. "Yesterday" and the days
+ * count local calendar days, not 24-hour periods (#184).
+ */
 export function relativeTime(at: number, now: number = Date.now()): string {
   const diff = now - at;
   if (diff < MINUTE) return copy.time.justNow;
@@ -17,8 +20,10 @@ export function relativeTime(at: number, now: number = Date.now()): string {
     style: "short",
   });
   if (diff < HOUR) return rtf.format(-Math.floor(diff / MINUTE), "minute");
-  if (diff < DAY) return rtf.format(-Math.floor(diff / HOUR), "hour");
-  if (diff < 7 * DAY) return rtf.format(-Math.floor(diff / DAY), "day");
+  // The calendar days from the day of `at` to today.
+  const days = daysLeft(now, at);
+  if (days === 0) return rtf.format(-Math.floor(diff / HOUR), "hour");
+  if (days < 7) return rtf.format(-days, "day");
   return new Intl.DateTimeFormat(locale, {
     month: "short",
     day: "numeric",

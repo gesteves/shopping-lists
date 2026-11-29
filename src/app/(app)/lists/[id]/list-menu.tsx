@@ -4,8 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useMyUserId, useOtherUserNames } from "@/client/hooks";
 import type { ListView } from "@/client/queries";
-import { mutate } from "@/client/sync";
 import { showToast } from "@/client/toasts";
+import { write } from "@/client/write";
 import { copy } from "@/copy";
 import {
   DeleteDialog,
@@ -35,30 +35,40 @@ export function ListHeader({ view }: { view: ListView }) {
   const unchecked = items.filter((i) => !i.checked).map((i) => i.id);
 
   async function checkAll() {
-    await mutate({ type: "checkAll", args: { listId: list.id } });
+    if (!(await write({ type: "checkAll", args: { listId: list.id } }))) {
+      return;
+    }
     showToast({
       message: copy.list.checkedAll(unchecked.length),
       action: {
         label: copy.common.undo,
         run: async () => {
-          for (const itemId of unchecked) {
-            await mutate({ type: "uncheck", args: { itemId } });
-          }
+          await write(
+            unchecked.map((itemId) => ({
+              type: "uncheck" as const,
+              args: { itemId },
+            })),
+          );
         },
       },
     });
   }
 
   async function uncheckAll() {
-    await mutate({ type: "uncheckAll", args: { listId: list.id } });
+    if (!(await write({ type: "uncheckAll", args: { listId: list.id } }))) {
+      return;
+    }
     showToast({
       message: copy.list.unchecked(checked.length),
       action: {
         label: copy.common.undo,
         run: async () => {
-          for (const itemId of checked) {
-            await mutate({ type: "check", args: { itemId } });
-          }
+          await write(
+            checked.map((itemId) => ({
+              type: "check" as const,
+              args: { itemId },
+            })),
+          );
         },
       },
     });
@@ -66,15 +76,20 @@ export function ListHeader({ view }: { view: ListView }) {
 
   async function deleteChecked() {
     setClearing(false);
-    await mutate({ type: "clearChecked", args: { listId: list.id } });
+    if (!(await write({ type: "clearChecked", args: { listId: list.id } }))) {
+      return;
+    }
     showToast({
       message: copy.list.deletedChecked(checked.length),
       action: {
         label: copy.common.undo,
         run: async () => {
-          for (const itemId of checked) {
-            await mutate({ type: "restoreItem", args: { itemId } });
-          }
+          await write(
+            checked.map((itemId) => ({
+              type: "restoreItem" as const,
+              args: { itemId },
+            })),
+          );
         },
       },
     });
@@ -245,10 +260,11 @@ function PrivacyDialog({
 
   async function confirm() {
     onClose();
-    await mutate({
+    const ok = await write({
       type: "setListPrivate",
       args: { listId: list.id, private: makePrivate },
     });
+    if (!ok) return;
     showToast({
       message: (makePrivate ? copy.privacy.madePrivate : copy.privacy.shared)(
         list.name,

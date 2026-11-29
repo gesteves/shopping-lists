@@ -155,6 +155,32 @@ test("fast entry keeps every item", async ({ page }) => {
     .toEqual([...names].sort());
 });
 
+test("a paste of many lines adds one item for each line (#184)", async ({
+  page,
+}) => {
+  await signIn(page);
+  await openNewList(page);
+  await add(page, "Eggs");
+  const field = page.getByLabel(copy.addBar.name);
+  // A paste event with the text of the clipboard. WebKit gives no
+  // clipboard access to the test, thus the event carries the data.
+  await field.evaluate((el, text) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: data });
+    el.dispatchEvent(event);
+  }, "Milk\n\nbutter\r\neggs\nMilk\n");
+  await expect
+    .poll(async () => (await order(page)).sort())
+    .toEqual(["Eggs", "Milk", "butter"].sort());
+  await expect(
+    page.locator("wa-toast-item", { hasText: copy.addBar.pasted(2, 0, 1) }),
+  ).toBeVisible();
+  // The lines are not joined in the field.
+  await expect(field).toHaveValue("");
+});
+
 test("the quantity badge is centered on the last line of the name", async ({
   page,
 }) => {

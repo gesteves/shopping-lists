@@ -10,6 +10,7 @@ export const CLIENT_LOG_AREAS = [
   "sign-out",
   "recreate",
   "add",
+  "write",
 ] as const;
 
 export type ClientLogArea = (typeof CLIENT_LOG_AREAS)[number];

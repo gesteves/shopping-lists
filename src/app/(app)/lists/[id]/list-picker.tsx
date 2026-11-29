@@ -4,8 +4,8 @@ import { useCallback, useState } from "react";
 import { copyPlan } from "@/shared/copy-item";
 import { getClientDb } from "@/client/db";
 import { useLists } from "@/client/hooks";
-import { mutate } from "@/client/sync";
 import { showToast } from "@/client/toasts";
+import { write } from "@/client/write";
 import { copy } from "@/copy";
 import type { ItemRecord, ListRecord } from "@/shared/sync";
 import { PrivateIcon } from "../../_components/list-index";
@@ -159,16 +159,17 @@ export function pickTargets(
 }
 
 async function move(item: ItemRecord, target: ListRecord) {
-  await mutate({
+  const ok = await write({
     type: "moveItem",
     args: { itemId: item.id, toListId: target.id },
   });
+  if (!ok) return;
   showToast({
     message: copy.item.moved(item.name, target.name),
     action: {
       label: copy.common.undo,
       run: () =>
-        void mutate({
+        void write({
           type: "moveItem",
           args: { itemId: item.id, toListId: item.listId },
         }),
@@ -182,14 +183,14 @@ async function copyTo(item: ItemRecord, target: ListRecord) {
     .equals(target.id)
     .toArray();
   const plan = copyPlan(item, target.id, there);
-  for (const request of plan.requests) await mutate(request);
+  if (!(await write(plan.requests))) return;
   if (plan.kind === "add") {
     showToast({
       message: copy.item.copied(item.name, target.name),
       action: {
         label: copy.common.undo,
         run: () =>
-          void mutate({ type: "deleteItem", args: { itemId: plan.itemId } }),
+          void write({ type: "deleteItem", args: { itemId: plan.itemId } }),
       },
     });
   } else {
