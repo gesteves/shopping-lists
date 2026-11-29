@@ -5,10 +5,11 @@ import { usePathname } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
 import { useListSummaries, useOtherUserNames } from "@/client/hooks";
 import { listLine, type ListSummary } from "@/client/queries";
-import { mutate } from "@/client/sync";
 import { showToast } from "@/client/toasts";
 import { useNow } from "@/client/use-now";
+import { write } from "@/client/write";
 import { copy } from "@/copy";
+import { isBlankName } from "@/shared/names";
 import { LIST_NAME_MAX } from "@/shared/ops";
 import { ListViewers } from "./presence";
 import { ConfirmDialog, useWaEvents } from "./wa";
@@ -201,14 +202,16 @@ export function DeleteDialog({
   const affected = list.private === true ? [] : others;
   async function confirm() {
     onClose();
-    await mutate({ type: "deleteList", args: { listId: list.id } });
+    if (!(await write({ type: "deleteList", args: { listId: list.id } }))) {
+      return;
+    }
     onDeleted?.();
     showToast({
       message: copy.lists.deleted(list.name),
       action: {
         label: copy.common.undo,
         run: () =>
-          void mutate({ type: "restoreList", args: { listId: list.id } }),
+          void write({ type: "restoreList", args: { listId: list.id } }),
       },
     });
   }
@@ -239,11 +242,13 @@ export function RenameForm({
   async function submit(event: FormEvent) {
     event.preventDefault();
     const trimmed = name.trim();
-    if (trimmed && trimmed !== list.name) {
-      await mutate({
+    if (!isBlankName(trimmed) && trimmed !== list.name) {
+      // On a failure, the form stays open, and a toast tells why (#184).
+      const ok = await write({
         type: "renameList",
         args: { listId: list.id, name: trimmed },
       });
+      if (!ok) return;
     }
     onDone();
   }
@@ -288,18 +293,22 @@ function CreateListForm() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     const trimmed = name.trim();
-    if (!trimmed) return;
+    if (isBlankName(trimmed)) return;
     // Clear first: text typed while the write runs must stay.
     setName("");
     setPrivate(false);
-    await mutate({
-      type: "createList",
-      args: {
-        listId: crypto.randomUUID(),
-        name: trimmed,
-        private: isPrivate,
+    await write(
+      {
+        type: "createList",
+        args: {
+          listId: crypto.randomUUID(),
+          name: trimmed,
+          private: isPrivate,
+        },
       },
-    });
+      // The form is clear already: the toast has the name.
+      { message: copy.lists.createFailed(trimmed) },
+    );
   }
 
   return (
@@ -322,7 +331,7 @@ function CreateListForm() {
           type="submit"
           variant="brand"
           size="l"
-          disabled={!name.trim()}
+          disabled={isBlankName(name)}
         >
           <wa-icon suppressHydrationWarning slot="start" name="plus"></wa-icon>
           {copy.lists.create}

@@ -121,6 +121,9 @@ export const en = {
     signOutPendingTitle: "Sign out with changes that didn’t sync?",
     signOutPendingBody: (n: number) =>
       `${plural(n, { one: `${n} change`, other: `${n} changes` })} on this device didn’t sync. If you sign out now, ${plural(n, { one: "it’s", other: "they’re" })} lost.`,
+    /** The server did not end the session: nothing was deleted (#181). */
+    signOutFailed:
+      "You’re still signed in. Connect to the internet and try again.",
   },
 
   sync: {
@@ -154,6 +157,9 @@ export const en = {
     sidebar: "All lists",
     empty: "No lists yet. Make one for each store you go to.",
     pickOne: "Select a list, or make a new one.",
+    /** A write on this device failed (#184). The form is clear already. */
+    createFailed: (name: string) =>
+      `The ${q(name)} list wasn’t saved on this device. Make it again.`,
     /** The unchecked items of a list. */
     remaining: (n: number) => items(n),
     nothingToGet: "Nothing to get",
@@ -326,6 +332,25 @@ export const en = {
     /** A write on this device failed. The form is clear already. */
     failed: (name: string) =>
       `${q(name)} wasn’t saved on this device. Add it again.`,
+    /** A paste of many lines (#184): one item for each line. */
+    pasted: (added: number, unchecked: number, onList: number) =>
+      [
+        added > 0 && `Added ${items(added)}.`,
+        unchecked > 0 &&
+          `Unchecked ${items(unchecked)} that ${plural(unchecked, {
+            one: "was",
+            other: "were",
+          })} already on the list.`,
+        onList > 0 &&
+          `${items(onList)} ${plural(onList, {
+            one: "was",
+            other: "were",
+          })} already on the list.`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    /** A write of a paste failed. Some items can be on the list. */
+    pasteFailed: "Some items weren’t saved on this device. Paste them again.",
     duplicateTitle: (name: string) => `${q(name)} is already on the list.`,
     duplicateConfirm: "Add more",
     duplicateBody: (add: number, total: number) =>
@@ -403,6 +428,8 @@ export const en = {
     rejected: (reason: string) => `A change didn’t save: ${reason}.`,
     /** A reason that this version of the app does not know. */
     rejectedGeneral: "A change didn’t save.",
+    /** A write on this device failed (#184), for example a full disk. */
+    writeFailed: "The change wasn’t saved on this device. Try again.",
     /** An add or a move to a list that someone deleted while you were offline. */
     listDeletedAdd: (list: string, item: string) =>
       `The ${q(list)} list was deleted, so ${q(item)} wasn’t added.`,

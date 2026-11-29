@@ -3,10 +3,11 @@
 import { useCallback, useRef, useState, type FormEvent } from "react";
 import { useSectionCounts, useSections } from "@/client/hooks";
 import type { SectionIndex } from "@/client/sections";
-import { mutate } from "@/client/sync";
 import { showToast } from "@/client/toasts";
 import { useMedia } from "@/client/use-media";
+import { write } from "@/client/write";
 import { copy } from "@/copy";
+import { isBlankName } from "@/shared/names";
 import {
   SECTION_HINT_MAX,
   SECTION_HINTS_MAX,
@@ -234,7 +235,7 @@ function SectionForm({
   async function save(event: FormEvent) {
     event.preventDefault();
     const name = label.trim();
-    if (!name) return;
+    if (isBlankName(name)) return;
     const other = sections.sorted.find(
       (s) => s.key !== section?.key && labelKey(s.label) === labelKey(name),
     );
@@ -252,19 +253,22 @@ function SectionForm({
       .slice(0, SECTION_HINTS_MAX);
     if (!section) {
       const key = newSectionKey(name, new Set(sections.byKey.keys()));
-      await mutate({
+      const ok = await write({
         type: "addSection",
         args: { key, label: name, hints: next },
       });
+      // On a failure, the sheet stays open, and a toast tells why (#184).
+      if (!ok) return;
     } else {
       const fields: { label?: string; hints?: string[] } = {};
       if (name !== section.label) fields.label = name;
       if (next.join("\n") !== section.hints.join("\n")) fields.hints = next;
       if (Object.keys(fields).length > 0) {
-        await mutate({
+        const ok = await write({
           type: "updateSection",
           args: { key: section.key, fields },
         });
+        if (!ok) return;
       }
     }
     onDone();
@@ -273,14 +277,14 @@ function SectionForm({
   async function remove() {
     if (!section) return;
     const { key } = section;
-    await mutate({ type: "deleteSection", args: { key } });
+    if (!(await write({ type: "deleteSection", args: { key } }))) return;
     onDone();
     showToast({
       message: copy.sections.deleted(section.label, count),
       action: {
         label: copy.common.undo,
         run: async () => {
-          await mutate({ type: "restoreSection", args: { key } });
+          await write({ type: "restoreSection", args: { key } });
         },
       },
     });

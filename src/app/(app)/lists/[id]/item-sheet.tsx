@@ -8,9 +8,10 @@ import {
   isValidSection,
   type SectionIndex,
 } from "@/client/sections";
-import { mutate } from "@/client/sync";
 import { useMedia } from "@/client/use-media";
+import { write } from "@/client/write";
 import { copy } from "@/copy";
+import { isBlankName } from "@/shared/names";
 import { ITEM_NAME_MAX, NOTES_MAX } from "@/shared/ops";
 import type { ItemRecord } from "@/shared/sync";
 import { normalizeUrl } from "@/shared/url";
@@ -124,7 +125,9 @@ function SheetForm({ item, onDone }: { item: ItemRecord; onDone: () => void }) {
       url?: string;
       section?: string | null;
     } = {};
-    if (name.trim() && name.trim() !== initial.name) fields.name = name.trim();
+    if (!isBlankName(name) && name.trim() !== initial.name) {
+      fields.name = name.trim();
+    }
     if (quantity !== initial.quantity) fields.quantity = quantity;
     if (link !== (initial.url ?? "")) fields.url = link;
     if (notes.trim() !== initial.notes.trim()) fields.notes = notes.trim();
@@ -132,7 +135,13 @@ function SheetForm({ item, onDone }: { item: ItemRecord; onDone: () => void }) {
       fields.section = sectionArg(picked);
     }
     if (Object.keys(fields).length > 0) {
-      await mutate({ type: "updateItem", args: { itemId: item.id, fields } });
+      // On a failure, the sheet stays open with the changes, and a toast
+      // tells why (#184).
+      const ok = await write({
+        type: "updateItem",
+        args: { itemId: item.id, fields },
+      });
+      if (!ok) return;
     }
     onDone();
   }

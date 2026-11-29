@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { relativeTime } from "@/client/format";
 import { showToast } from "@/client/toasts";
+import { useNow } from "@/client/use-now";
 import { copy } from "@/copy";
 import type { ConnectedApp } from "@/server/connected-apps";
 import { disconnectApp } from "../../actions";
@@ -21,6 +22,9 @@ export function ConnectedApps({
   mcpUrl: string;
 }) {
   const router = useRouter();
+  // Null on the server and before mount: the server has its own clock and
+  // time zone, thus the times show after mount (#184).
+  const now = useNow();
   const [confirming, setConfirming] = useState<ConnectedApp | null>(null);
   // The built-in tooltip replaces the accessible name of the button, thus
   // it is off. A toast tells the result, also to a screen reader.
@@ -64,13 +68,15 @@ export function ConnectedApps({
                 <div className="min-w-0 flex-1">
                   <p className="font-medium break-words">{label}</p>
                   <p className="text-sm break-words text-ink-muted">
-                    {copy.settings.appUsage(
-                      app.host,
-                      relativeTime(app.connectedAt),
-                      app.lastUsedAt === null
-                        ? null
-                        : relativeTime(app.lastUsedAt),
-                    )}
+                    {now === null
+                      ? app.host
+                      : copy.settings.appUsage(
+                          app.host,
+                          relativeTime(app.connectedAt, now),
+                          app.lastUsedAt === null
+                            ? null
+                            : relativeTime(app.lastUsedAt, now),
+                        )}
                   </p>
                 </div>
                 <wa-button

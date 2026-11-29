@@ -48,12 +48,36 @@ export const toastStore = {
   },
 };
 
-/** Show a toast. Only the last three stay. */
+/** The most toasts on the screen. */
+const MAX_TOASTS = 3;
+
+/**
+ * Show a toast. Only the last three stay. A toast with no time limit (the
+ * "new version" toast) stays: the oldest of the other toasts goes (#184).
+ */
 export function showToast(toast: Omit<Toast, "id">): number {
   const id = nextId++;
-  toasts = [...toasts, { duration: TOAST_MS, ...toast, id }].slice(-3);
+  let next = [...toasts, { duration: TOAST_MS, ...toast, id }];
+  while (next.length > MAX_TOASTS) {
+    const oldest = next.findIndex((t) => t.duration !== 0);
+    next = next.filter((_, i) => i !== Math.max(0, oldest));
+  }
+  toasts = next;
   emit();
   return id;
+}
+
+/**
+ * Run an action of a toast, and close the toast. Only the first tap runs:
+ * the button stays on the screen while the toast hides, and a double tap
+ * must not make two lists (#184). Gives false if the toast is not open.
+ */
+export function runToastAction(id: number, run: ToastAction["run"]): boolean {
+  if (!toasts.some((t) => t.id === id)) return false;
+  dismissToast(id);
+  // An error that the action does not catch goes to the error report.
+  void run();
+  return true;
 }
 
 export function dismissToast(id: number): void {

@@ -16,6 +16,7 @@ import {
   reloadReady,
   signOut,
   pullAll,
+  userMenu,
 } from "./helpers";
 
 // The service worker is blocked by default (playwright.config.ts).
@@ -219,11 +220,16 @@ test("sign-out leaves no data of the user on the device", async ({
   expect((await deviceState(page)).lists).toContain(name);
 
   await gotoReady(page, "/settings");
+  const cookies = await context.cookies();
   await signOut(page);
   const after = await deviceState(page);
   expect(after.lists).toEqual([]);
-  // The worker does not cache the sign-in page either (#117).
-  expect(after.pages).toEqual([]);
+  // The worker does not cache the sign-in page either (#117). The full load
+  // of the sign-in page gets the manifest again (#181), and the worker can
+  // cache it: it has no data of the user.
+  expect(
+    after.pages.filter((url) => !url.endsWith("/manifest.webmanifest")),
+  ).toEqual([]);
 
   // Offline, the pages of the user are gone too.
   await context.setOffline(true);
@@ -233,6 +239,52 @@ test("sign-out leaves no data of the user on the device", async ({
   ).toBeVisible();
   await expect(page.getByText(name)).toHaveCount(0);
   await context.setOffline(false);
+
+  // The session is gone on the server too: the old cookie does not work
+  // (#181).
+  await context.addCookies(cookies);
+  await page.goto("/");
+  await expect(page).toHaveURL("/sign-in");
+});
+
+test("an offline sign-out deletes nothing and tells the user (#181)", async ({
+  page,
+  context,
+}) => {
+  await signIn(page);
+  await controlled(page);
+  const name = `Offline ${randomUUID().slice(0, 8)}`;
+  await createList(page, name);
+  await openList(page, name);
+  await synced(page);
+  await reloadReady(page);
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+
+  await context.setOffline(true);
+  await page.getByLabel(copy.addBar.name).fill("Lantern");
+  await page.getByLabel(copy.addBar.name).press("Enter");
+  await expect.poll(() => outboxCount(page)).toBe(1);
+  const before = await deviceState(page);
+  const url = page.url();
+  await userMenu(page, copy.header.signOut);
+  await expect(
+    page.locator("wa-toast-item", { hasText: copy.header.signOutFailed }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(url);
+  // The list, the change that did not sync, and the cached pages stay.
+  expect(await outboxCount(page)).toBe(1);
+  const state = await deviceState(page);
+  expect(state.lists).toContain(name);
+  expect(state.pages).toEqual(expect.arrayContaining(before.pages));
+
+  // Online, the session is still there, and the change syncs.
+  await context.setOffline(false);
+  await page.goto("/");
+  await expect(page).toHaveURL("/");
+  await synced(page);
+  expect((await pullAll(page.request)).items).toContainEqual(
+    expect.objectContaining({ name: "Lantern" }),
+  );
 });
 
 test("a cached page of the last user does not delete the outbox of the next user", async ({

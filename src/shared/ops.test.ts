@@ -203,6 +203,25 @@ describe("op parse output", () => {
     });
   });
 
+  it("refuses names with no visible character (#184)", () => {
+    const blank = "\u200b\u200b";
+    for (const [type, args] of [
+      ["createList", { listId: LIST, name: blank }],
+      ["renameList", { listId: LIST, name: blank }],
+      ["addItem", { itemId: ITEM, listId: LIST, name: blank }],
+      ["updateItem", { itemId: ITEM, fields: { name: blank } }],
+      ["addSection", { key: "bakery", label: blank, hints: [] }],
+      ["updateSection", { key: "bakery", fields: { label: blank } }],
+    ] as const) {
+      expect(opSchema.safeParse(op(type, args)).success, type).toBe(false);
+    }
+    expect(
+      opSchema.safeParse(
+        op("addItem", { itemId: ITEM, listId: LIST, name: "\u200bMilk" }),
+      ).success,
+    ).toBe(true);
+  });
+
   it("keeps only the given updateItem fields", () => {
     const parsed = opSchema.parse(
       op("updateItem", { itemId: ITEM, fields: { notes: "" } }),

@@ -11,6 +11,7 @@ import {
   withNameKey,
   type ClientDb,
   type MetaValues,
+  type OutboxEntry,
 } from "../db";
 import { applyLocal, type LocalState } from "./apply";
 
@@ -329,46 +330,78 @@ async function deleteUnmarked<T extends { id: string }>(
   if (gone.length > 0) await table.bulkDelete(gone as never);
 }
 
+/** The meta values of the device. A reset and a sign-out keep only them. */
+const DEVICE_META: ReadonlySet<keyof MetaValues> = new Set<keyof MetaValues>([
+  "clientId",
+  "hlc",
+  "clockOffset",
+]);
+
 /**
- * Delete the lists, items, users, and outbox. Keep the outbox entries of
- * `keepFor`: the ops that the new user made before the user check (#115).
- * Call it in a transaction.
+ * Delete the lists, items, users, the outbox, and each meta value of the
+ * user. Keep the outbox entries where `keep` is true: the ops that the new
+ * user made before the user check (#115). Call it in a transaction.
  */
-async function clearData(db: ClientDb, keepFor?: string) {
-  // Keep meta: the device keeps its client ID, its clock, and its offset.
+async function clearData(db: ClientDb, keep: (entry: OutboxEntry) => boolean) {
+  // The device keeps its client ID, its clock, and its offset.
   for (const table of db.tables) {
     if (table.name !== "meta" && table.name !== "outbox") await table.clear();
   }
-  await db.outbox
-    .filter((e) => keepFor === undefined || e.userId !== keepFor)
-    .delete();
-  await db.meta.bulkDelete(["cursor", "purgedSeq", "resetting", "sectionsTag"]);
+  await db.outbox.filter((e) => !keep(e)).delete();
+  const keys = await db.meta.toCollection().primaryKeys();
+  await db.meta.bulkDelete(keys.filter((key) => !DEVICE_META.has(key)));
+}
+
+/**
+ * True if the device has data that is not for `userId`: a row, an op of a
+ * different user, or a meta value of a user (for example the cursor).
+ */
+async function hasOtherData(db: ClientDb, userId: string): Promise<boolean> {
+  for (const table of db.tables) {
+    if (table.name === "meta" || table.name === "outbox") continue;
+    if ((await table.count()) > 0) return true;
+  }
+  const others = await db.outbox
+    .filter((e) => !!e.userId && e.userId !== userId)
+    .count();
+  if (others > 0) return true;
+  const keys = await db.meta.toCollection().primaryKeys();
+  return keys.some((key) => !DEVICE_META.has(key));
 }
 
 /**
  * A different user signed in on this browser. Delete the local data, so that
  * the ops of the first user do not go to the server as the second user. The
  * ops that the page of the new user made stay, on an empty view.
+ *
+ * With no stored user (a first sign-in, or after a sign-out), it deletes
+ * the data too if there is some (#181): a sync run or another tab can write
+ * rows after the sign-out. It then keeps the ops with no user: the page of
+ * the new user made them, because a sign-out deletes the outbox.
  */
 export async function resetForUser(db: ClientDb, userId: string) {
   await db.transaction("rw", db.tables, async () => {
     const current = await getMeta(db, "userId");
     if (current === userId) return;
+    const clear = current !== undefined || (await hasOtherData(db, userId));
+    if (clear) {
+      await clearData(
+        db,
+        (e) => e.userId === userId || (current === undefined && !e.userId),
+      );
+    }
     await setMeta(db, "userId", userId);
-    if (current === undefined) return;
-    await clearData(db, userId);
-    if ((await db.outbox.count()) > 0) await rebuildView(db);
+    if (clear && (await db.outbox.count()) > 0) await rebuildView(db);
   });
 }
 
 /**
- * Sign-out (#103): delete the local data and the user. The device keeps its
- * client ID and its clock.
+ * Sign-out (#103): delete the local data, the user, and each meta value of
+ * the user. The device keeps its client ID and its clock.
  */
 export async function clearForSignOut(db: ClientDb) {
   await db.transaction("rw", db.tables, async () => {
-    await clearData(db);
-    await db.meta.delete("userId");
+    await clearData(db, () => false);
   });
 }
 

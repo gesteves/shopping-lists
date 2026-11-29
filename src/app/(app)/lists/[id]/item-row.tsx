@@ -1,7 +1,7 @@
 "use client";
 
-import { mutate } from "@/client/sync";
 import { showToast } from "@/client/toasts";
+import { write } from "@/client/write";
 import { copy } from "@/copy";
 import { expiryVariant } from "@/shared/expiry";
 import type { ItemRecord } from "@/shared/sync";
@@ -47,26 +47,30 @@ export function ItemRow({
   // the text, or on the row with the expiry badge, fails the contrast scan.
   const quiet = item.checked ? "text-ink-muted" : "";
   function toggle() {
-    void mutate({
+    void write({
       type: item.checked ? "uncheck" : "check",
       args: { itemId: item.id },
     });
   }
 
   async function remove() {
-    await mutate({ type: "deleteItem", args: { itemId: item.id } });
+    if (!(await write({ type: "deleteItem", args: { itemId: item.id } }))) {
+      return;
+    }
     showToast({
       message: copy.item.deleted(item.name),
       action: {
         label: copy.common.undo,
         run: () =>
-          void mutate({ type: "restoreItem", args: { itemId: item.id } }),
+          void write({ type: "restoreItem", args: { itemId: item.id } }),
       },
     });
   }
 
   async function markOutOfStock() {
-    await mutate({ type: "markOutOfStock", args: { itemId: item.id } });
+    if (!(await write({ type: "markOutOfStock", args: { itemId: item.id } }))) {
+      return;
+    }
     // Offer to get it at another store. To decline, do nothing: the toast
     // closes itself.
     if (!canMove && !canCopy) return;
@@ -96,7 +100,7 @@ export function ItemRow({
       if (value === "move" || value === "copy") onPick(item, value);
       if (value === "out-of-stock") void markOutOfStock();
       if (value === "in-stock")
-        void mutate({ type: "markInStock", args: { itemId: item.id } });
+        void write({ type: "markInStock", args: { itemId: item.id } });
       if (value === "delete") void remove();
     },
   });

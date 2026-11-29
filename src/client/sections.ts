@@ -158,6 +158,20 @@ export function setGroupBySection(listId: string, on: boolean) {
 }
 
 /**
+ * Delete the setting of all lists (sign-out, #181): it has the list IDs of
+ * the user.
+ */
+export function clearGroupBySection() {
+  grouped = new Set();
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // No storage: nothing to delete.
+  }
+  listeners.forEach((listener) => listener());
+}
+
+/**
  * True if the list shows groups on this device. Undefined on the server and
  * while the page hydrates.
  */
