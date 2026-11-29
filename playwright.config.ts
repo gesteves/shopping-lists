@@ -26,7 +26,9 @@ export default defineConfig({
     : "list",
   // Show the slow tests at the end of the run.
   reportSlowTests: { max: 10, threshold: 15_000 },
-  use: { trace: "on-first-retry" },
+  // No service worker by default (#176): each new page downloads the
+  // precache. e2e/pwa.spec.ts allows it: only its tests need the worker.
+  use: { trace: "on-first-retry", serviceWorkers: "block" },
   projects: [
     // A test with the tag "@once" does not use a browser in a way that
     // changes the result (for example, it only uses `request`). It runs on

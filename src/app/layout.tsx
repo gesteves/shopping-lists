@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { copy, locale } from "@/copy";
 import "./globals.css";
+import { HydrationMarker } from "./hydrated";
 import { WebAwesome } from "./web-awesome";
 
 export const metadata: Metadata = {
@@ -35,6 +36,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="flex min-h-full flex-col bg-canvas text-ink">
         <WebAwesome />
         {children}
+        <HydrationMarker />
       </body>
     </html>
   );

@@ -55,6 +55,7 @@ import {
   HISTORY_ACTIONS,
   historyAction,
   historyItemNames,
+  historyListName,
   historyListNames,
   readHistory,
   type HistoryCursor,
@@ -406,12 +407,13 @@ function resolveHistoryList(
   ctx: ToolContext,
   ref: string,
 ): { id: string; name: string } {
-  const old = historyListNames(ctx.userId, ctx.db);
+  // Read the history only when no live list matches (#183): it can be
+  // long.
   if (UUID.test(ref)) {
     const id = ref.toLowerCase();
     const name =
       readListById(id, ctx.userId, ctx.db)?.name ??
-      old.find((l) => l.listId === id)?.name;
+      historyListName(id, ctx.userId, ctx.db);
     if (name !== undefined) return { id, name };
     throw new ToolError(
       `No list, now or in the history, has the list_id ${id}.`,
@@ -425,7 +427,7 @@ function resolveHistoryList(
       ? liveMatches.map((l) => ({ id: l.id, name: l.name }))
       : [
           ...new Map(
-            old
+            historyListNames(ctx.userId, ctx.db)
               .filter((l) => l.name !== null && nameKey(l.name) === key)
               .map((l) => [l.listId, { id: l.listId, name: l.name }]),
           ).values(),

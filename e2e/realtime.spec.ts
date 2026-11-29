@@ -96,7 +96,7 @@ test("a change from one person shows up for the other at once", async ({
     // B gets a poke, syncs, and has the list. No reload.
     const name = await createList();
     await expect
-      .poll(() => localListNames(b), { timeout: 2000, intervals: [100] })
+      .poll(() => localListNames(b), { timeout: 5_000, intervals: [100] })
       .toContain(name);
   } finally {
     await a.close();

@@ -10,6 +10,7 @@ import {
   OAUTH_REDIRECT,
   registerClient,
   signIn,
+  gotoReady,
 } from "./helpers";
 
 test("connect an app, then disconnect it in settings", async ({
@@ -68,7 +69,7 @@ test("connect an app, then disconnect it in settings", async ({
   expect((await mcp(access_token)).status()).toBe(200);
 
   // Disconnect it.
-  await page.goto("/settings");
+  await gotoReady(page, "/settings");
   const row = page.getByRole("listitem").filter({ hasText: name });
   await expect(row).toBeVisible();
   await row

@@ -15,6 +15,7 @@ import {
   signIn,
   switchControl,
   synced,
+  gotoReady,
 } from "./helpers";
 
 /** The labels of the first sections (migration 0014). Tests do not edit them. */
@@ -163,7 +164,7 @@ test("adds, renames, deletes, and restores a section in the editor", async ({
   const infant = `Infant ${id}`;
   const [diapers, nails] = ["Diapers", "Nails"].map((n) => `${n} ${id}`);
 
-  await page.goto("/settings");
+  await gotoReady(page, "/settings");
   await page.getByRole("link", { name: copy.sections.manage }).click();
   await expect(
     page.getByRole("heading", { name: copy.sections.title, level: 1 }),
@@ -186,7 +187,7 @@ test("adds, renames, deletes, and restores a section in the editor", async ({
 
   // Pick it in the add bar of a list, and see its group.
   const list = `Editor ${id}`;
-  await page.goto("/");
+  await gotoReady(page, "/");
   await createList(page, list);
   await openList(page, list);
   await add(page, diapers, baby);
@@ -201,7 +202,7 @@ test("adds, renames, deletes, and restores a section in the editor", async ({
   const bar = page.getByRole("form", { name: copy.addBar.label });
   await bar.getByRole("button", { name: copy.addBar.details }).click();
   await bar.getByRole("combobox", { name: copy.sections.label }).click();
-  await pickOption(bar, copy.sections.edit);
+  await pickOption(bar, copy.sections.edit, { check: false });
   await expect(page).toHaveURL(/\/settings\/sections$/);
   await row.click();
   const edit = dialog(page, copy.sections.editTitle(baby));
@@ -212,14 +213,14 @@ test("adds, renames, deletes, and restores a section in the editor", async ({
   await expect(renamed).toBeVisible();
   await synced(page);
 
-  await page.goto("/");
+  await gotoReady(page, "/");
   await openList(page, list);
   await expect
     .poll(() => headings(page))
     .toEqual([infant.toUpperCase(), copy.sections.other.toUpperCase()]);
 
   // Delete it: its item goes to "Other". Undo brings the section back.
-  await page.goto("/settings/sections");
+  await gotoReady(page, "/settings/sections");
   await renamed.click();
   const del = dialog(page, copy.sections.editTitle(infant));
   await del.getByRole("button", { name: copy.sections.delete }).click();

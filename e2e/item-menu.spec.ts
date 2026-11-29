@@ -12,6 +12,8 @@ import {
   pickOption,
   signIn,
   synced,
+  gotoReady,
+  reloadReady,
 } from "./helpers";
 
 async function add(page: Page, name: string) {
@@ -130,7 +132,7 @@ test("move and copy an item to another list", async ({ page }) => {
   await expect(toast(page, copy.item.copyOnList("Bread", to))).toBeVisible();
   await synced(page);
 
-  await page.goto("/");
+  await gotoReady(page, "/");
   await openList(page, to);
   await expect(item(page, "Eggs")).toBeVisible();
   await expect(item(page, "Bread")).toHaveCount(1);
@@ -193,7 +195,7 @@ test("out of stock: the badge, the offer, in stock, and a check", async ({
   ).toBeVisible();
   // To decline, do nothing: the item stays on this list, out of stock.
   await synced(page);
-  await page.reload();
+  await reloadReady(page);
   await expect(badge(page, "Milk")).toBeVisible();
 
   // The menu now has In stock.
@@ -234,7 +236,7 @@ test("out of stock, then move from the offer: no badge on the other list", async
   await expect(item(page, "Basil")).toHaveCount(0);
   await synced(page);
 
-  await page.goto("/");
+  await gotoReady(page, "/");
   await openList(page, to);
   await expect(item(page, "Basil")).toBeVisible();
   await expect(badge(page, "Basil")).toHaveCount(0);
@@ -256,11 +258,11 @@ test("out of stock, then copy from the offer: the copy is in stock", async ({
   await expect(badge(page, "Limes")).toBeVisible();
   await synced(page);
 
-  await page.goto("/");
+  await gotoReady(page, "/");
   await openList(page, to);
   await expect(item(page, "Limes")).toBeVisible();
   await expect(badge(page, "Limes")).toHaveCount(0);
-  await page.goto("/");
+  await gotoReady(page, "/");
   await openList(page, from);
   await expect(badge(page, "Limes")).toBeVisible();
 });

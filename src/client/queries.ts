@@ -6,7 +6,7 @@ import {
   SUMMARY_WAIT_MS,
   summaryKeyOf,
 } from "@/shared/summary";
-import type { ItemRecord, ListRecord } from "@/shared/sync";
+import type { ItemRecord, ListRecord, UserRecord } from "@/shared/sync";
 import { getMeta, type ClientDb } from "./db";
 
 /** The lists that are not deleted, by name. */
@@ -108,9 +108,13 @@ export async function readListSummaries(db: ClientDb): Promise<ListSummary[]> {
     getMeta(db, "summaries"),
     getMeta(db, "clockOffset"),
   ]);
+  // The deleted items stay in: their delete time is a change of the list
+  // (`changedAt`), thus the row waits for the new summary.
   const byList = new Map<string, ItemRecord[]>();
   for (const item of items) {
-    byList.set(item.listId, [...(byList.get(item.listId) ?? []), item]);
+    const rows = byList.get(item.listId);
+    if (rows) rows.push(item);
+    else byList.set(item.listId, [item]);
   }
   return Promise.all(
     lists.map(async (list) => {
@@ -170,6 +174,14 @@ export async function readOtherUserNames(db: ClientDb): Promise<string[]> {
     getMeta(db, "userId"),
     db.users.toArray(),
   ]);
+  return otherUserNames(users, me);
+}
+
+/** The names of the users other than `me`, by name. */
+export function otherUserNames(
+  users: readonly UserRecord[],
+  me: string | undefined,
+): string[] {
   return users
     .filter((u) => u.id !== me)
     .map((u) => u.name)

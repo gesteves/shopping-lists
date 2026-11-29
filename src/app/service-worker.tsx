@@ -8,18 +8,26 @@ import { copy } from "@/copy";
 import { OFFLINE_PAGES } from "@/shared/offline";
 
 let serwist: Serwist | undefined;
+/** The worker that got the offline pages from this page (#183). */
+let offlinePagesWorker: ServiceWorker | null = null;
 
 /**
  * Save the current page in the service worker cache, for offline use. Also
  * the list shell (#103): the worker gives it for a list that this device did
  * not open online. And the section editor (#182): "Edit sections…" in the
- * add bar opens it.
+ * add bar opens it. These go one time for each worker (#183): a new
+ * version gets them again.
  */
 function cacheCurrentPage() {
-  if (!navigator.onLine) return;
-  void serwist?.messageSW({
+  if (!navigator.onLine || !serwist) return;
+  const worker = navigator.serviceWorker?.controller ?? null;
+  const offline = worker !== null && worker !== offlinePagesWorker;
+  if (offline) offlinePagesWorker = worker;
+  void serwist.messageSW({
     type: "CACHE_URLS",
-    payload: { urlsToCache: [location.href, ...OFFLINE_PAGES] },
+    payload: {
+      urlsToCache: [location.href, ...(offline ? OFFLINE_PAGES : [])],
+    },
   });
 }
 

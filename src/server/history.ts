@@ -143,15 +143,12 @@ export function readHistory(
   query: HistoryQuery,
   db: Reader = getDb(),
 ): HistoryRow[] {
+  return historyQuery(query, db).all();
+}
+
+/** The query of readHistory. The tests read its query plan. */
+export function historyQuery(query: HistoryQuery, db: Reader = getDb()) {
   const where: (SQL | undefined)[] = [readableBy(query.userId)];
-  if (query.listId !== undefined) {
-    where.push(
-      or(
-        eq(activity.listId, query.listId),
-        sql`json_extract(${activity.snapshot}, '$.fromListId') = ${query.listId}`,
-      ),
-    );
-  }
   if (query.itemIds !== undefined) {
     where.push(inArray(activity.itemId, query.itemIds));
   }
@@ -176,13 +173,36 @@ export function readHistory(
       ),
     );
   }
+  const order = [desc(activity.opAt), desc(activity.id)] as const;
+  if (query.listId === undefined) {
+    return db
+      .select()
+      .from(activity)
+      .where(and(...where))
+      .orderBy(...order)
+      .limit(query.limit);
+  }
+  return onList(db, query.listId, and(...where))
+    .orderBy(...order)
+    .limit(query.limit);
+}
+
+/**
+ * The rows of a list and the moves out of it, with `where` (#183). A UNION
+ * of two queries: each one uses an index. An OR of the two columns cannot
+ * use them.
+ */
+function onList(db: Reader, listId: string, where: SQL | undefined) {
   return db
     .select()
     .from(activity)
-    .where(and(...where))
-    .orderBy(desc(activity.opAt), desc(activity.id))
-    .limit(query.limit)
-    .all();
+    .where(and(eq(activity.listId, listId), where))
+    .union(
+      db
+        .select()
+        .from(activity)
+        .where(and(eq(activity.fromListId, listId), where)),
+    );
 }
 
 /**
@@ -197,6 +217,7 @@ function readableBy(userId: string): SQL {
 /**
  * The IDs and names of the lists in the history that the user can read,
  * also of deleted and purged lists. The last name of each list is first.
+ * It reads all the rows: use historyListName for one list.
  */
 export function historyListNames(
   userId: string,
@@ -215,30 +236,49 @@ export function historyListNames(
 }
 
 /**
+ * The last name of a list in the history that the user can read (the name
+ * of the last row, as the first entry of historyListNames), or undefined if
+ * the history has no row of the list. It uses the index of `list_id`.
+ */
+export function historyListName(
+  listId: string,
+  userId: string,
+  db: Reader = getDb(),
+): string | undefined {
+  return db
+    .select({
+      name: sql<string>`json_extract(${activity.snapshot}, '$.listName')`,
+    })
+    .from(activity)
+    .where(and(eq(activity.listId, listId), readableBy(userId)))
+    .orderBy(desc(activity.id))
+    .limit(1)
+    .get()?.name;
+}
+
+/**
  * The IDs and names of the items in the history of a list that the user
- * can read, also of deleted and purged items.
+ * can read, also of deleted and purged items. Each pair one time.
  */
 export function historyItemNames(
   listId: string,
   userId: string,
   db: Reader = getDb(),
 ): { itemId: string; name: string }[] {
-  return db
-    .select({
-      itemId: sql<string>`${activity.itemId}`,
-      name: sql<string>`json_extract(${activity.snapshot}, '$.itemName')`,
-    })
-    .from(activity)
-    .where(
-      and(
-        sql`${activity.itemId} is not null`,
-        readableBy(userId),
-        or(
-          eq(activity.listId, listId),
-          sql`json_extract(${activity.snapshot}, '$.fromListId') = ${listId}`,
+  // A UNION, as onList: each part uses an index (#183).
+  const names = (column: typeof activity.listId | typeof activity.fromListId) =>
+    db
+      .select({
+        itemId: sql<string>`${activity.itemId}`,
+        name: sql<string>`json_extract(${activity.snapshot}, '$.itemName')`,
+      })
+      .from(activity)
+      .where(
+        and(
+          eq(column, listId),
+          sql`${activity.itemId} is not null`,
+          readableBy(userId),
         ),
-      ),
-    )
-    .groupBy(activity.itemId, sql`2`)
-    .all();
+      );
+  return names(activity.listId).union(names(activity.fromListId)).all();
 }
