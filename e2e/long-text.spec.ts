@@ -9,7 +9,6 @@ import {
   removeFakeSubscription,
   saveFakeSubscription,
   settled,
-  signIn,
   itemAction,
   gotoReady,
 } from "./helpers";
@@ -143,126 +142,120 @@ function overflow(page: Page) {
   });
 }
 
+/** No overflow, in light and in dark (#177: one test for both). */
 async function noOverflow(page: Page, screen: string) {
-  await settled(page);
-  expect(await overflow(page), screen).toEqual({
-    scroll: 0,
-    wide: [],
-    spill: [],
-  });
-}
-
-for (const colorScheme of ["light", "dark"] as const) {
-  test(`long names and notes wrap on a narrow screen (${colorScheme})`, async ({
-    browser,
-  }, testInfo) => {
-    const context = await browser.newContext({
-      ...testInfo.project.use,
-      colorScheme,
-      // The width of a small phone.
-      viewport: { width: 360, height: 740 },
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await settled(page);
+    expect(await overflow(page), `${screen} (${colorScheme})`).toEqual({
+      scroll: 0,
+      wide: [],
+      spill: [],
     });
-    const page = await context.newPage();
-    const endpoint = await fakePushBrowser(page, { subscribed: false });
-    try {
-      await signIn(page);
-      const { listId, listName, names } = await seed(page);
-      const device = word("Longdevice", 60);
-      await saveFakeSubscription(page, endpoint, device);
-
-      // The list index.
-      await page.reload();
-      await expect(
-        page.getByRole("link", { name: new RegExp(listName) }).first(),
-      ).toBeVisible();
-      await noOverflow(page, `list index (${colorScheme})`);
-
-      // The list: the rows, and the rows in "Older items".
-      await page.goto(`/lists/${listId}`);
-      await expect(
-        page.getByRole("heading", { level: 1, name: listName }),
-      ).toBeVisible();
-      await expect(
-        page
-          .getByRole("region", { name: copy.list.olderItems })
-          .getByRole("checkbox"),
-      ).toHaveCount(1);
-      await noOverflow(page, `list (${colorScheme})`);
-
-      // The notes show in full: no ellipsis.
-      const notes = page
-        .getByRole("checkbox", { name: new RegExp(`^${names.sentence}`) })
-        .getByText(/family size/);
-      expect(
-        await notes.evaluate((el) => el.scrollWidth <= el.clientWidth),
-      ).toBe(true);
-
-      // The suggestions of the add bar.
-      const box = page.getByRole("combobox", { name: copy.addBar.name });
-      await box.fill(names.older.slice(0, 20));
-      await expect(
-        page
-          .getByRole("listbox", { name: copy.addBar.suggestions })
-          .getByRole("option", { name: names.older }),
-      ).toBeVisible();
-      await noOverflow(page, `suggestions (${colorScheme})`);
-
-      // The prompt for a name that is on the list.
-      await box.fill(names.url);
-      await box.press("Escape");
-      await box.press("Enter");
-      const prompt = dialog(page, copy.addBar.duplicateTitle(names.url));
-      await expect(
-        prompt.getByRole("button", { name: copy.addBar.duplicateConfirm }),
-      ).toBeVisible();
-      await noOverflow(page, `duplicate prompt (${colorScheme})`);
-      await prompt.getByRole("button", { name: copy.common.cancel }).click();
-      await expect(
-        prompt.getByRole("button", { name: copy.addBar.duplicateConfirm }),
-      ).toBeHidden();
-
-      // The item sheet.
-      await itemAction(page, names.url, copy.item.edit);
-      const sheet = dialog(page, copy.itemSheet.title);
-      await expect(sheet.getByLabel(copy.itemSheet.notes)).toBeVisible();
-      await noOverflow(page, `item sheet (${colorScheme})`);
-      await sheet.getByRole("button", { name: copy.common.cancel }).click();
-      await expect(sheet).toBeHidden();
-
-      // The Move dialog: its title has the long name (#131).
-      await itemAction(page, names.url, copy.item.move);
-      const picker = page.getByRole("dialog", {
-        name: copy.item.moveTitle(names.url),
-      });
-      await expect(picker).toBeVisible();
-      await noOverflow(page, `move dialog (${colorScheme})`);
-      await page.keyboard.press("Escape");
-      await expect(picker).toBeHidden();
-
-      // The toast after a delete.
-      await itemAction(page, names.url, copy.common.delete);
-      await expect(
-        page
-          .locator("wa-toast-item")
-          .filter({ hasText: copy.item.deleted(names.url) }),
-      ).toBeVisible();
-      await noOverflow(page, `toast (${colorScheme})`);
-
-      // Settings: the devices and the lists.
-      await page.goto("/settings");
-      await expect(
-        page.getByRole("switch", { name: copy.settings.listSwitch(listName) }),
-      ).toBeAttached();
-      await expect(
-        page.getByRole("switch", { name: copy.settings.deviceSwitch(device) }),
-      ).toBeAttached();
-      await noOverflow(page, `settings (${colorScheme})`);
-    } finally {
-      await removeFakeSubscription(page, endpoint);
-      await context.close();
-    }
-  });
+  }
+  await page.emulateMedia({ colorScheme: null });
 }
+
+test("long names and notes wrap on a narrow screen", async ({ page }) => {
+  // The width of a small phone.
+  await page.setViewportSize({ width: 360, height: 740 });
+  const endpoint = await fakePushBrowser(page, { subscribed: false });
+  try {
+    const { listId, listName, names } = await seed(page);
+    const device = word("Longdevice", 60);
+    await saveFakeSubscription(page, endpoint, device);
+
+    // The list index.
+    await gotoReady(page, "/");
+    await expect(
+      page.getByRole("link", { name: new RegExp(listName) }).first(),
+    ).toBeVisible();
+    await noOverflow(page, "list index");
+
+    // The list: the rows, and the rows in "Older items".
+    await page.goto(`/lists/${listId}`);
+    await expect(
+      page.getByRole("heading", { level: 1, name: listName }),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("region", { name: copy.list.olderItems })
+        .getByRole("checkbox"),
+    ).toHaveCount(1);
+    await noOverflow(page, "list");
+
+    // The notes show in full: no ellipsis.
+    const notes = page
+      .getByRole("checkbox", { name: new RegExp(`^${names.sentence}`) })
+      .getByText(/family size/);
+    expect(await notes.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+
+    // The suggestions of the add bar.
+    const box = page.getByRole("combobox", { name: copy.addBar.name });
+    await box.fill(names.older.slice(0, 20));
+    await expect(
+      page
+        .getByRole("listbox", { name: copy.addBar.suggestions })
+        .getByRole("option", { name: names.older }),
+    ).toBeVisible();
+    await noOverflow(page, "suggestions");
+
+    // The prompt for a name that is on the list.
+    await box.fill(names.url);
+    await box.press("Escape");
+    await box.press("Enter");
+    const prompt = dialog(page, copy.addBar.duplicateTitle(names.url));
+    await expect(
+      prompt.getByRole("button", { name: copy.addBar.duplicateConfirm }),
+    ).toBeVisible();
+    await noOverflow(page, "duplicate prompt");
+    await prompt.getByRole("button", { name: copy.common.cancel }).click();
+    await expect(
+      prompt.getByRole("button", { name: copy.addBar.duplicateConfirm }),
+    ).toBeHidden();
+
+    // The item sheet.
+    await itemAction(page, names.url, copy.item.edit);
+    const sheet = dialog(page, copy.itemSheet.title);
+    await expect(sheet.getByLabel(copy.itemSheet.notes)).toBeVisible();
+    await noOverflow(page, "item sheet");
+    await sheet.getByRole("button", { name: copy.common.cancel }).click();
+    await expect(sheet).toBeHidden();
+
+    // The Move dialog: its title has the long name (#131).
+    await itemAction(page, names.url, copy.item.move);
+    const picker = page.getByRole("dialog", {
+      name: copy.item.moveTitle(names.url),
+    });
+    await expect(picker).toBeVisible();
+    await noOverflow(page, "move dialog");
+    await page.keyboard.press("Escape");
+    await expect(picker).toBeHidden();
+
+    // The toast after a delete.
+    await itemAction(page, names.url, copy.common.delete);
+    await expect(
+      page
+        .locator("wa-toast-item")
+        .filter({ hasText: copy.item.deleted(names.url) }),
+    ).toBeVisible();
+    await noOverflow(page, "toast");
+
+    // Settings: the devices and the lists.
+    await page.goto("/settings");
+    await expect(
+      page.getByRole("switch", { name: copy.settings.listSwitch(listName) }),
+    ).toBeAttached();
+    await expect(
+      page.getByRole("switch", { name: copy.settings.deviceSwitch(device) }),
+    ).toBeAttached();
+    await noOverflow(page, "settings");
+  } finally {
+    await removeFakeSubscription(page, endpoint);
+  }
+});
 
 /** 20 lists with long names, and an item on the first one (#134). */
 async function seedManyLists(page: Page) {
@@ -312,58 +305,44 @@ function shadowBox(page: Page, host: string, selector: string) {
     }, selector);
 }
 
-for (const colorScheme of ["light", "dark"] as const) {
-  test(`the Move dialog fits a small phone with 20 lists (${colorScheme})`, async ({
-    browser,
-  }, testInfo) => {
-    const height = 640;
-    const context = await browser.newContext({
-      ...testInfo.project.use,
-      colorScheme,
-      viewport: { width: 360, height },
-    });
-    const page = await context.newPage();
-    try {
-      await signIn(page);
-      const { lists, itemName } = await seedManyLists(page);
-      await gotoReady(page, `/lists/${lists[0].id}`);
-      await itemAction(page, itemName, copy.item.move);
-      const picker = dialog(page, copy.item.moveTitle(itemName));
-      const select = picker.getByRole("combobox", { name: copy.item.targets });
-      // The select has the focus when the dialog opens.
-      await expect(select).toBeFocused();
-      await noOverflow(page, `move dialog, many lists (${colorScheme})`);
-      // The dialog is short: no list buttons, and it is in the screen.
-      const box = await shadowBox(page, "wa-dialog[open]", "dialog");
-      expect(box.top).toBeGreaterThanOrEqual(0);
-      expect(box.bottom).toBeLessThanOrEqual(height);
+test("the Move dialog fits a small phone with 20 lists", async ({ page }) => {
+  const height = 640;
+  await page.setViewportSize({ width: 360, height });
+  const { lists, itemName } = await seedManyLists(page);
+  await gotoReady(page, `/lists/${lists[0].id}`);
+  await itemAction(page, itemName, copy.item.move);
+  const picker = dialog(page, copy.item.moveTitle(itemName));
+  const select = picker.getByRole("combobox", { name: copy.item.targets });
+  // The select has the focus when the dialog opens.
+  await expect(select).toBeFocused();
+  await noOverflow(page, "move dialog, many lists");
+  // The dialog is short: no list buttons, and it is in the screen.
+  const box = await shadowBox(page, "wa-dialog[open]", "dialog");
+  expect(box.top).toBeGreaterThanOrEqual(0);
+  expect(box.bottom).toBeLessThanOrEqual(height);
 
-      // The listbox opens in the screen, and scrolls to each list.
-      await select.click();
-      const last = lists.at(-1)!.name;
-      const option = picker.getByRole("option", { name: last, exact: true });
-      await expect(
-        picker.getByRole("option", { name: lists[1].name, exact: true }),
-      ).toBeVisible();
-      await noOverflow(page, `move select, many lists (${colorScheme})`);
-      const listbox = await shadowBox(page, "wa-select[open]", ".listbox");
-      expect(listbox.top).toBeGreaterThanOrEqual(0);
-      expect(listbox.bottom).toBeLessThanOrEqual(height);
-      expect(listbox.scrolls).toBe(true);
-      await expect(
-        picker.getByRole("option", { name: lists[0].name, exact: true }),
-      ).toHaveCount(0);
-      await option.click();
-      await expect(select).toHaveValue(last);
-      await picker.getByRole("button", { name: copy.item.move }).click();
-      await expect(picker).toBeHidden();
-      await expect(
-        page
-          .locator("wa-toast-item")
-          .filter({ hasText: copy.item.moved(itemName, last) }),
-      ).toBeVisible();
-    } finally {
-      await context.close();
-    }
-  });
-}
+  // The listbox opens in the screen, and scrolls to each list.
+  await select.click();
+  const last = lists.at(-1)!.name;
+  const option = picker.getByRole("option", { name: last, exact: true });
+  await expect(
+    picker.getByRole("option", { name: lists[1].name, exact: true }),
+  ).toBeVisible();
+  await noOverflow(page, "move select, many lists");
+  const listbox = await shadowBox(page, "wa-select[open]", ".listbox");
+  expect(listbox.top).toBeGreaterThanOrEqual(0);
+  expect(listbox.bottom).toBeLessThanOrEqual(height);
+  expect(listbox.scrolls).toBe(true);
+  await expect(
+    picker.getByRole("option", { name: lists[0].name, exact: true }),
+  ).toHaveCount(0);
+  await option.click();
+  await expect(select).toHaveValue(last);
+  await picker.getByRole("button", { name: copy.item.move }).click();
+  await expect(picker).toBeHidden();
+  await expect(
+    page
+      .locator("wa-toast-item")
+      .filter({ hasText: copy.item.moved(itemName, last) }),
+  ).toBeVisible();
+});

@@ -1,20 +1,7 @@
 import { expect, test } from "./fixtures";
 import { copy } from "../src/copy";
 
-test("the sign-in page loads", async ({ page }) => {
-  await page.goto("/sign-in");
-  await expect(page).toHaveTitle(copy.app.pageTitle(copy.signIn.title));
-  await expect(
-    page.getByRole("heading", { name: copy.app.name }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: copy.signIn.button }),
-  ).toBeVisible();
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
-    "content",
-    "noindex, nofollow",
-  );
-});
+// The sign-in page: e2e/theme.spec.ts loads it, in light and dark.
 
 test(
   "robots.txt needs no session and stops all crawlers",
@@ -45,11 +32,27 @@ test(
   "the Home Screen files need no session",
   { tag: "@once" },
   async ({ request }) => {
-    const manifest = await request.get("/manifest.webmanifest");
-    expect(manifest.status()).toBe(200);
-    expect(await manifest.json()).toMatchObject({ display: "standalone" });
+    const res = await request.get("/manifest.webmanifest");
+    expect(res.status()).toBe(200);
+    // What an install needs.
+    const manifest = await res.json();
+    expect(manifest).toMatchObject({
+      name: copy.app.name,
+      short_name: copy.app.shortName,
+      start_url: "/",
+      display: "standalone",
+    });
+    const sizes = (purpose: string) =>
+      manifest.icons
+        .filter((i: { purpose?: string }) => (i.purpose ?? "any") === purpose)
+        .map((i: { sizes: string }) => i.sizes);
+    expect(sizes("any")).toEqual(
+      expect.arrayContaining(["192x192", "512x512"]),
+    );
+    expect(sizes("maskable")).toContain("512x512");
 
-    for (const path of ["/apple-icon.png", "/icon-192.png", "/icon-512.png"]) {
+    const icons = manifest.icons.map((i: { src: string }) => i.src);
+    for (const path of new Set(["/apple-icon.png", ...icons])) {
       const res = await request.get(path, { maxRedirects: 0 });
       expect(res.status(), path).toBe(200);
       expect(res.headers()["content-type"], path).toBe("image/png");

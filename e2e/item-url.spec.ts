@@ -3,14 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "./fixtures";
 import { copy } from "../src/copy";
-import {
-  createList,
-  dialog,
-  itemAction,
-  openList,
-  signIn,
-  synced,
-} from "./helpers";
+import { dialog, itemAction, openNewList, synced } from "./helpers";
 
 function item(page: Page, name: string) {
   return page.getByRole("checkbox", { name: new RegExp(`^${name}\\b`) });
@@ -18,12 +11,7 @@ function item(page: Page, name: string) {
 
 async function newListWith(page: Page, name: string) {
   const list = `Links ${randomUUID().slice(0, 8)}`;
-  await createList(page, list);
-  await openList(page, list);
-  await page.getByLabel(copy.addBar.name).fill(name);
-  await page
-    .getByRole("button", { name: copy.addBar.add, exact: true })
-    .click();
+  await openNewList(page, list, [name]);
   await expect(item(page, name)).toBeVisible();
   return list;
 }
@@ -50,7 +38,6 @@ test("a URL shows its host on the row, and Visit page opens it", async ({
   await context.route("https://shop.example.com/**", (route) =>
     route.fulfill({ contentType: "text/html", body: "<p>Coffee</p>" }),
   );
-  await signIn(page);
   const list = await newListWith(page, "Coffee");
   expect(await menuItems(page, "Coffee")).not.toContain(copy.item.visitPage);
 
@@ -90,7 +77,6 @@ test("a URL shows its host on the row, and Visit page opens it", async ({
 });
 
 test("the sheet refuses a URL that is not a web address", async ({ page }) => {
-  await signIn(page);
   await newListWith(page, "Tea");
 
   await itemAction(page, "Tea", copy.item.edit);
@@ -121,7 +107,6 @@ test("the sheet refuses a URL that is not a web address", async ({ page }) => {
 });
 
 test("the add bar adds an item with a URL", async ({ page }) => {
-  await signIn(page);
   await newListWith(page, "Kettle");
   const bar = page.getByRole("form", { name: copy.addBar.label });
   const field = bar.getByRole("textbox", { name: copy.addBar.url });

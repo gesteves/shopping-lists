@@ -7,12 +7,11 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "./fixtures";
 import { copy } from "../src/copy";
 import {
-  createList,
   dialog,
   itemAction,
   openList,
+  openNewList,
   pickOption,
-  signIn,
   switchControl,
   synced,
   gotoReady,
@@ -57,7 +56,6 @@ async function add(page: Page, name: string, section?: string) {
 }
 
 test("groups the items by the selected section, by label", async ({ page }) => {
-  await signIn(page);
   // Unique names: the section of a name is for all lists, and the other
   // browser runs this test too.
   const id = randomUUID().slice(0, 8);
@@ -65,8 +63,7 @@ test("groups the items by the selected section, by label", async ({ page }) => {
     (n) => `${n} ${id}`,
   );
   const list = `Sections ${id}`;
-  await createList(page, list);
-  await openList(page, list);
+  await openNewList(page, list);
 
   await add(page, nails);
   await add(page, milk, label("dairy-eggs"));
@@ -111,14 +108,12 @@ test("groups the items by the selected section, by label", async ({ page }) => {
 test("shows Group by section only while the unchecked items make 2 groups or more", async ({
   page,
 }) => {
-  await signIn(page);
   const id = randomUUID().slice(0, 8);
   const [hammer, nails, cookies] = ["Hammer", "Nails", "Cookies"].map(
     (n) => `${n} ${id}`,
   );
   const list = `Few sections ${id}`;
-  await createList(page, list);
-  await openList(page, list);
+  await openNewList(page, list);
   const toggle = page.getByRole("switch", { name: copy.sections.group });
 
   // No classifier in the tests: an Auto item stays "Other". One group.
@@ -158,7 +153,6 @@ test("shows Group by section only while the unchecked items make 2 groups or mor
 test("adds, renames, deletes, and restores a section in the editor", async ({
   page,
 }) => {
-  await signIn(page);
   const id = randomUUID().slice(0, 8);
   const baby = `Baby ${id}`;
   const infant = `Infant ${id}`;
@@ -187,9 +181,7 @@ test("adds, renames, deletes, and restores a section in the editor", async ({
 
   // Pick it in the add bar of a list, and see its group.
   const list = `Editor ${id}`;
-  await gotoReady(page, "/");
-  await createList(page, list);
-  await openList(page, list);
+  await openNewList(page, list);
   await add(page, diapers, baby);
   await add(page, nails);
   await synced(page);

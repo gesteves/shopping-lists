@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "./fixtures";
-import { signIn } from "./helpers";
 
 const CLIENT_ERROR = {
   area: "sync",
@@ -56,7 +55,6 @@ test(
   "the JSON routes refuse other content types and unknown keys",
   { tag: "@once" },
   async ({ page }) => {
-    await signIn(page);
     for (const { method, path, body } of ROUTES) {
       const text = await page.request.fetch(path, {
         method,
@@ -79,7 +77,6 @@ test(
   "a push endpoint on an unknown host gets 400",
   { tag: "@once" },
   async ({ page }) => {
-    await signIn(page);
     const res = await page.request.post("/api/push/subscriptions", {
       data: {
         endpoint: `https://example.com/push/${randomUUID()}`,
@@ -98,7 +95,7 @@ test(
       data: CLIENT_ERROR,
     });
     expect(anonymous.status()).toBe(401);
-    await signIn(page);
+    // The page is signed in.
     const res = await page.request.post("/api/client-log", {
       data: CLIENT_ERROR,
     });

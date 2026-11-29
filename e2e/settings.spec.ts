@@ -3,17 +3,15 @@ import { expect, test, type Page } from "./fixtures";
 import { copy } from "../src/copy";
 import {
   anyCount,
-  createList,
   escapeRegExp,
   fakePushBrowser,
   removeFakeSubscription,
+  pushLists,
   saveFakeSubscription,
-  signIn,
   switchControl,
   userMenu,
   gotoReady,
   reloadReady,
-  synced,
 } from "./helpers";
 
 /** A device with a fake push endpoint, saved through the API. */
@@ -38,23 +36,13 @@ async function fakeDevice(page: Page) {
   return label;
 }
 
-test(
-  "the push routes need a session",
-  { tag: "@once" },
-  async ({ request }) => {
-    expect((await request.get("/api/push/subscriptions")).status()).toBe(401);
-    expect((await request.post("/api/push/test", { data: {} })).status()).toBe(
-      401,
-    );
-    expect((await request.get("/api/push/mutes")).status()).toBe(401);
-  },
-);
+// The push routes need a session: e2e/auth.spec.ts.
 
 test("turn a device off and on, send a test, and remove it", async ({
   page,
 }) => {
-  await signIn(page);
   const label = await fakeDevice(page);
+  await gotoReady(page, "/");
   await userMenu(page, copy.header.settings);
   await expect(
     page.getByRole("heading", { name: copy.settings.title }),
@@ -110,20 +98,15 @@ function savedMute(page: Page) {
   );
 }
 
-test("mute and unmute a list", async ({ page }, testInfo) => {
-  test.skip(
-    testInfo.project.name === "mobile",
-    "WebKit has no PushManager here: the list switch is disabled.",
-  );
+// Desktop only: WebKit has no PushManager here, thus the list switch is
+// disabled. The browser does not change the mutes.
+test("mute and unmute a list", { tag: "@once" }, async ({ page }) => {
   // The list switch shows this device (#98): a subscribed browser.
   const endpoint = await fakePushBrowser(page, { subscribed: true });
-  await signIn(page);
   await saveFakeSubscription(page, endpoint, "Mute test device");
   const name = `Mute ${randomUUID().slice(0, 8)}`;
-  await createList(page, name);
-  await synced(page);
-
-  await userMenu(page, copy.header.settings);
+  await pushLists(page.request, [{ name }]);
+  await gotoReady(page, "/settings");
   const toggleName = copy.settings.listSwitch(name);
   const toggle = page.getByRole("switch", { name: toggleName });
   await expect(toggle).toBeChecked();
@@ -171,81 +154,87 @@ async function holdMutes(page: Page) {
     );
 }
 
-test("Settings: the list switches show at once, disabled until the mutes load (#136)", async ({
-  page,
-}) => {
-  const release = await holdMutes(page);
-  await signIn(page);
-  const name = `Held ${randomUUID().slice(0, 8)}`;
-  await createList(page, name);
-  await userMenu(page, copy.header.settings);
-  const toggle = page.getByRole("switch", {
-    name: copy.settings.listSwitch(name),
-  });
-  await expect(toggle).toBeDisabled();
-  await expect(toggle).not.toBeChecked();
-  await release();
-  await expect(toggle).toBeEnabled();
-  await expect(toggle).toBeChecked();
-});
+test(
+  "Settings: the list switches show at once, disabled until the mutes load (#136)",
+  { tag: "@once" },
+  async ({ page }) => {
+    const release = await holdMutes(page);
+    const name = `Held ${randomUUID().slice(0, 8)}`;
+    await pushLists(page.request, [{ name }]);
+    await gotoReady(page, "/");
+    await userMenu(page, copy.header.settings);
+    const toggle = page.getByRole("switch", {
+      name: copy.settings.listSwitch(name),
+    });
+    await expect(toggle).toBeDisabled();
+    await expect(toggle).not.toBeChecked();
+    await release();
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).toBeChecked();
+  },
+);
 
 test.describe("errors", () => {
   // page.route does not see the requests that go through a service worker.
   test.use({ serviceWorkers: "block" });
 
-  test("a switch goes back after an error, with a toast (#104)", async ({
-    page,
-  }) => {
-    await signIn(page);
-    const endpoint = `https://127.0.0.1:1/push/${randomUUID()}`;
-    const label = `Error device ${randomUUID().slice(0, 8)}`;
-    await saveFakeSubscription(page, endpoint, label);
-    const name = `Errors ${randomUUID().slice(0, 8)}`;
-    await createList(page, name);
-    await synced(page);
-    try {
-      await page.route("**/api/push/subscriptions/*", (route) =>
-        route.fulfill({ status: 500 }),
-      );
-      await page.route("**/api/push/mutes", (route) =>
-        route.request().method() === "PUT"
-          ? route.fulfill({ status: 500 })
-          : route.fallback(),
-      );
-      await gotoReady(page, "/settings");
+  test(
+    "a switch goes back after an error, with a toast (#104)",
+    { tag: "@once" },
+    async ({ page }) => {
+      const endpoint = `https://127.0.0.1:1/push/${randomUUID()}`;
+      const label = `Error device ${randomUUID().slice(0, 8)}`;
+      await saveFakeSubscription(page, endpoint, label);
+      const name = `Errors ${randomUUID().slice(0, 8)}`;
+      await pushLists(page.request, [{ name }]);
+      try {
+        await page.route("**/api/push/subscriptions/*", (route) =>
+          route.fulfill({ status: 500 }),
+        );
+        await page.route("**/api/push/mutes", (route) =>
+          route.request().method() === "PUT"
+            ? route.fulfill({ status: 500 })
+            : route.fallback(),
+        );
+        await gotoReady(page, "/settings");
 
-      const deviceName = copy.settings.deviceSwitch(label);
-      const device = page.getByRole("switch", { name: deviceName });
-      await expect(device).toBeChecked();
-      await switchControl(page, deviceName).click();
-      await expect(
-        page.locator("wa-toast-item", { hasText: copy.settings.deviceFailed }),
-      ).toBeVisible();
-      await expect(device).toBeChecked();
+        const deviceName = copy.settings.deviceSwitch(label);
+        const device = page.getByRole("switch", { name: deviceName });
+        await expect(device).toBeChecked();
+        await switchControl(page, deviceName).click();
+        await expect(
+          page.locator("wa-toast-item", {
+            hasText: copy.settings.deviceFailed,
+          }),
+        ).toBeVisible();
+        await expect(device).toBeChecked();
 
-      await page
-        .getByRole("button", { name: copy.settings.removeDevice(label) })
-        .click();
-      await expect(
-        page.locator("wa-toast-item", { hasText: copy.settings.removeFailed }),
-      ).toBeVisible();
-      await expect(device).toBeVisible();
+        await page
+          .getByRole("button", { name: copy.settings.removeDevice(label) })
+          .click();
+        await expect(
+          page.locator("wa-toast-item", {
+            hasText: copy.settings.removeFailed,
+          }),
+        ).toBeVisible();
+        await expect(device).toBeVisible();
 
-      const listName = copy.settings.listSwitch(name);
-      const list = page.getByRole("switch", { name: listName });
-      await expect(list).toBeChecked();
-      await switchControl(page, listName).click();
-      await expect(
-        page.locator("wa-toast-item", {
-          hasText: copy.list.notificationsFailed,
-        }),
-      ).toBeVisible();
-      await expect(list).toBeChecked();
-    } finally {
-      await page.unrouteAll();
-      await removeFakeSubscription(page, endpoint);
-    }
-  });
+        const listName = copy.settings.listSwitch(name);
+        const list = page.getByRole("switch", { name: listName });
+        await expect(list).toBeChecked();
+        await switchControl(page, listName).click();
+        await expect(
+          page.locator("wa-toast-item", {
+            hasText: copy.list.notificationsFailed,
+          }),
+        ).toBeVisible();
+        await expect(list).toBeChecked();
+      } finally {
+        await page.unrouteAll();
+        await removeFakeSubscription(page, endpoint);
+      }
+    },
+  );
 });
 
 test("this device: Safari on iPhone asks for the Home Screen app", async ({
@@ -255,7 +244,6 @@ test("this device: Safari on iPhone asks for the Home Screen app", async ({
   if (testInfo.project.name !== "mobile") {
     await context.grantPermissions(["notifications"]);
   }
-  await signIn(page);
   await page.goto("/settings");
   const section = page.getByRole("region", { name: copy.settings.thisDevice });
   if (testInfo.project.name === "mobile") {
@@ -272,33 +260,33 @@ test("this device: Safari on iPhone asks for the Home Screen app", async ({
   }
 });
 
-test("the connector URL shows, and the copy button copies it", async ({
-  page,
-  baseURL,
-}) => {
-  // Keep the copied text in the page. The real clipboard needs a permission
-  // that WebKit does not give to tests.
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, "clipboard", {
-      value: {
-        writeText: async (text: string) => {
-          (window as unknown as { copied: string }).copied = text;
+test(
+  "the connector URL shows, and the copy button copies it",
+  { tag: "@once" },
+  async ({ page, baseURL }) => {
+    // Keep the copied text in the page. The real clipboard needs a permission
+    // that WebKit does not give to tests.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async (text: string) => {
+            (window as unknown as { copied: string }).copied = text;
+          },
         },
-      },
+      });
     });
-  });
-  await signIn(page);
-  await gotoReady(page, "/settings");
-  const url = `${baseURL}/mcp`;
-  await expect(
-    page.getByRole("textbox", { name: copy.settings.connectorUrl }),
-  ).toHaveValue(url);
-  await page.getByRole("button", { name: copy.settings.copyUrl }).click();
-  // The toaster also puts the text in a live region, thus find the toast.
-  await expect(
-    page.locator("wa-toast-item").filter({ hasText: copy.settings.copied }),
-  ).toBeVisible();
-  await expect
-    .poll(() => page.evaluate(() => (window as { copied?: string }).copied))
-    .toBe(url);
-});
+    await gotoReady(page, "/settings");
+    const url = `${baseURL}/mcp`;
+    await expect(
+      page.getByRole("textbox", { name: copy.settings.connectorUrl }),
+    ).toHaveValue(url);
+    await page.getByRole("button", { name: copy.settings.copyUrl }).click();
+    // The toaster also puts the text in a live region, thus find the toast.
+    await expect(
+      page.locator("wa-toast-item").filter({ hasText: copy.settings.copied }),
+    ).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => (window as { copied?: string }).copied))
+      .toBe(url);
+  },
+);
