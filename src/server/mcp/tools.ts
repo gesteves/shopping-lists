@@ -1197,6 +1197,8 @@ export const TOOLS = [
     description:
       "Delete a list and all its items, for both people (only for the user, if the list is private). Confirm with the user first.",
     scope: "lists:write",
+    // An undo card in a host that supports MCP Apps (#207).
+    view: true,
     annotations: write(true, false),
     input: z.object({ list: listRef, idempotency_key: idempotencyKey }),
     output: listOut.extend({ deleted_items: z.int() }),
@@ -1452,6 +1454,8 @@ export const TOOLS = [
     description:
       "Remove items from a list, for both people. Confirm with the user first.",
     scope: "lists:write",
+    // An undo card in a host that supports MCP Apps (#207).
+    view: true,
     annotations: write(true, true),
     input: z.object({
       list: listRef,
@@ -1725,16 +1729,42 @@ export const TOOLS = [
     },
   }),
 
+  defineTool({
+    name: "clear_checked",
+    title: "Delete checked items",
+    description:
+      "Delete all checked items from a list, for both people. Confirm with the user first.",
+    scope: "lists:write",
+    // An undo card in a host that supports MCP Apps (#207).
+    view: true,
+    annotations: write(true, false),
+    input: z.object({ list: listRef, idempotency_key: idempotencyKey }),
+    output: listOut.extend({
+      changed_items: z.int(),
+      deleted: z
+        .array(z.object({ item_id: z.string(), name: z.string() }))
+        .describe(
+          "The items that were deleted. restore_items brings them back",
+        ),
+    }),
+    run: (ctx, input) => {
+      const list = resolveList(ctx, input.list);
+      // The same transaction as the op: these are the items that it deletes.
+      const checked = readListItems(list.id, ctx.db).filter((i) => i.checked);
+      const [result] = apply(ctx, idMaker(ctx, "clear_checked", input), [
+        { type: "clearChecked", args: { listId: list.id } },
+      ]);
+      return {
+        list_id: list.id,
+        name: list.name,
+        changed_items: countOf(result),
+        deleted: checked.map((i) => ({ item_id: i.id, name: i.name })),
+      };
+    },
+  }),
+
   ...(
     [
-      {
-        name: "clear_checked",
-        op: "clearChecked",
-        title: "Delete checked items",
-        description:
-          "Delete all checked items from a list, for both people. Confirm with the user first.",
-        destructive: true,
-      },
       {
         name: "uncheck_all",
         op: "uncheckAll",

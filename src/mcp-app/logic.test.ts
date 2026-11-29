@@ -4,6 +4,7 @@ import {
   editFields,
   groupItems,
   limitGroups,
+  receiptOf,
   routeResult,
   splitChecked,
   stepQuantity,
@@ -50,6 +51,47 @@ describe("viewData", () => {
     expect(viewData(undefined)).toBeNull();
     expect(viewData({ list_id: "l", name: "Costco" })).toBeNull();
     expect(viewData("text")).toBeNull();
+  });
+});
+
+describe("receiptOf (#207)", () => {
+  const items = {
+    list_id: "l",
+    name: "Costco",
+    deleted: [{ item_id: "i", name: "Milk" }],
+  };
+
+  it("makes the undo card of a delete", () => {
+    expect(receiptOf("delete_items", items)).toEqual({
+      kind: "items",
+      listId: "l",
+      listName: "Costco",
+      items: [{ item_id: "i", name: "Milk" }],
+    });
+    expect(
+      receiptOf("clear_checked", { ...items, changed_items: 1 }),
+    ).toMatchObject({ kind: "items" });
+    expect(
+      receiptOf("delete_list", {
+        list_id: "l",
+        name: "Costco",
+        deleted_items: 3,
+      }),
+    ).toEqual({ kind: "list", listId: "l", listName: "Costco", itemCount: 3 });
+    // No tool name: the shape tells.
+    expect(receiptOf(undefined, items)).toMatchObject({ kind: "items" });
+  });
+
+  it("gives null for another tool or output", () => {
+    expect(receiptOf("get_list", items)).toBeNull();
+    expect(receiptOf("delete_items", { list_id: "l" })).toBeNull();
+  });
+
+  it("routes a delete to the card", () => {
+    expect(routeResult("delete_items", items)).toMatchObject({
+      kind: "show",
+      data: { mode: "receipt" },
+    });
   });
 });
 

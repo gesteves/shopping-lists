@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import { copy } from "@/copy";
 import { IndexView } from "./IndexView";
 import { ListView } from "./ListView";
+import { ReceiptView } from "./ReceiptView";
 import {
   calls,
   routeResult,
@@ -147,7 +148,37 @@ function View() {
     };
   }, [app, listId, version, load, superseded]);
 
+  // The host keeps only the last model context, thus send all the lines.
+  const tell = (line: string) => {
+    if (!app || superseded) return;
+    changes.current.push(line);
+    void app
+      .updateModelContext({
+        content: [
+          {
+            type: "text",
+            text: [t.context.intro, ...changes.current, t.context.outro].join(
+              "\n",
+            ),
+          },
+        ],
+      })
+      .catch(() => {});
+  };
+
   const actions: ViewActions = {
+    call: async (call) => {
+      if (!app) return null;
+      try {
+        const out = await run(app, call);
+        setError(null);
+        return out;
+      } catch (e) {
+        setError(e instanceof CallError ? e.message : t.failed);
+        return null;
+      }
+    },
+    tell,
     write: async (call, line) => {
       if (!app || !listId || superseded) return false;
       try {
@@ -157,19 +188,7 @@ function View() {
         await load(calls.getList(listId));
         return false;
       }
-      changes.current.push(line);
-      void app
-        .updateModelContext({
-          content: [
-            {
-              type: "text",
-              text: [t.context.intro, ...changes.current, t.context.outro].join(
-                "\n",
-              ),
-            },
-          ],
-        })
-        .catch(() => {});
+      tell(line);
       await load(calls.getList(listId));
       return true;
     },
@@ -232,6 +251,8 @@ function View() {
         <Skeleton />
       ) : data.mode === "list" ? (
         <ListView list={data.list} actions={actions} superseded={superseded} />
+      ) : data.mode === "receipt" ? (
+        <ReceiptView receipt={data.receipt} actions={actions} />
       ) : (
         <IndexView lists={data.lists} actions={actions} />
       )}

@@ -443,6 +443,25 @@ export const en = {
     /** A tap on a list in the index: a message in the chat (#204). */
     showList: (name: string) => `Show the ${q(name)} shopping list.`,
     messageFailed: "Claude didn’t get the message. Try again.",
+    /** The undo card after a delete through Claude (#207). */
+    receipt: {
+      deletedItems: (n: number, list: string) =>
+        n === 0
+          ? `No checked items to delete on the ${q(list)} list.`
+          : `Deleted ${items(n)} from the ${q(list)} list.`,
+      deletedList: (list: string, n: number) =>
+        n === 0
+          ? `Deleted the ${q(list)} list.`
+          : `Deleted the ${q(list)} list and its ${items(n)}.`,
+      /** The names of the deleted items: at most 5, then a count. */
+      names: (names: string[], total: number) =>
+        total <= names.length
+          ? andList.format(names)
+          : `${names.join(", ")}, and ${total - names.length} more`,
+      undo: "Undo",
+      restored: "Restored.",
+      alreadyBack: "It’s already back.",
+    },
     /** An older view of a list, when a newer view shows it (#206). */
     superseded: "There’s a newer view of this list below.",
     /** The button under the first items of a long list (#204). */
@@ -485,6 +504,10 @@ export const en = {
         `- Set the quantity of ${q(item)} on the ${q(list)} list to ${n}.`,
       edited: (item: string, list: string) =>
         `- Edited ${q(item)} on the ${q(list)} list.`,
+      restoredItems: (names: string[], list: string) =>
+        `- Undid the delete of ${andList.format(names.map(q))} on the ${q(list)} list.`,
+      restoredList: (list: string) =>
+        `- Undid the delete of the ${q(list)} list.`,
       outro: "Call get_list for the current items.",
     },
   },

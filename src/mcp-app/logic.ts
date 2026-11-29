@@ -35,8 +35,20 @@ export interface ViewListRow {
   summary?: string;
 }
 
+/** What a delete took away, for its undo card (#207). */
+export type Receipt =
+  | {
+      kind: "items";
+      listId: string;
+      listName: string;
+      items: { item_id: string; name: string }[];
+    }
+  | { kind: "list"; listId: string; listName: string; itemCount: number };
+
 export type ViewData =
-  { mode: "list"; list: ViewList } | { mode: "index"; lists: ViewListRow[] };
+  | { mode: "list"; list: ViewList }
+  | { mode: "index"; lists: ViewListRow[] }
+  | { mode: "receipt"; receipt: Receipt };
 
 /**
  * The view for the structured output of get_list or list_lists, or null.
@@ -59,6 +71,41 @@ export function viewData(out: unknown): ViewData | null {
   return null;
 }
 
+/** The tools that show an undo card (#207). */
+const RECEIPT_TOOLS = new Set(["delete_items", "clear_checked", "delete_list"]);
+
+/**
+ * The undo card for the output of delete_items, clear_checked, or
+ * delete_list, or null (#207). With no tool name, the shape tells:
+ * `deleted` (items) or `deleted_items` (a list).
+ */
+export function receiptOf(
+  tool: string | undefined,
+  out: unknown,
+): Receipt | null {
+  if (tool !== undefined && !RECEIPT_TOOLS.has(tool)) return null;
+  if (!out || typeof out !== "object") return null;
+  const v = out as Record<string, unknown>;
+  if (typeof v.list_id !== "string" || typeof v.name !== "string") return null;
+  if (Array.isArray(v.deleted)) {
+    return {
+      kind: "items",
+      listId: v.list_id,
+      listName: v.name,
+      items: v.deleted as { item_id: string; name: string }[],
+    };
+  }
+  if (typeof v.deleted_items === "number") {
+    return {
+      kind: "list",
+      listId: v.list_id,
+      listName: v.name,
+      itemCount: v.deleted_items,
+    };
+  }
+  return null;
+}
+
 /** The tools whose result names a list that the view then loads (#206). */
 const LOAD_TOOLS = new Set(["add_items", "create_list"]);
 
@@ -74,6 +121,9 @@ export function routeResult(
   tool: string | undefined,
   out: unknown,
 ): Route | null {
+  const receipt = receiptOf(tool, out);
+  if (receipt) return { kind: "show", data: { mode: "receipt", receipt } };
+  if (tool !== undefined && RECEIPT_TOOLS.has(tool)) return null;
   const data = viewData(out);
   if (data && (!tool || !LOAD_TOOLS.has(tool))) return { kind: "show", data };
   if (!out || typeof out !== "object") return null;
@@ -174,6 +224,13 @@ const key = () => crypto.randomUUID();
 
 /** What a view can do. main.tsx makes them. */
 export interface ViewActions {
+  /**
+   * Runs a tool and gives its structured output. A failure shows an error
+   * and gives null.
+   */
+  call: (call: ToolCall) => Promise<unknown>;
+  /** Adds a line to the model context: what the user did in the view. */
+  tell: (line: string) => void;
   /** Runs a write, then loads the list again. False if it failed. */
   write: (call: ToolCall, context: string) => Promise<boolean>;
   openLink: (url: string) => void;
@@ -192,6 +249,14 @@ export const calls = {
   getList: (listId: string): ToolCall => ({
     name: "get_list",
     arguments: { list: listId },
+  }),
+  restoreItems: (listId: string, itemIds: string[]): ToolCall => ({
+    name: "restore_items",
+    arguments: { list: listId, items: itemIds, idempotency_key: key() },
+  }),
+  restoreList: (listId: string): ToolCall => ({
+    name: "restore_list",
+    arguments: { list: listId, idempotency_key: key() },
   }),
   listVersion: (listId: string): ToolCall => ({
     name: "list_version",
