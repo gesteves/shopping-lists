@@ -19,7 +19,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { getDb, type Db } from "@/db/client";
-import { items, lists, processedOps } from "@/db/schema";
+import { items, lists, mcpOutputs, processedOps } from "@/db/schema";
 import type { HlcClock } from "@/shared/hlc";
 import { DAY_MS } from "@/shared/expiry";
 import { bus } from "./bus";
@@ -34,7 +34,8 @@ export const PURGE_AFTER_DAYS = 30;
  * server applied gets "duplicate" for this time. The client keeps an op in
  * its outbox until the server answers, also for a long time offline. After
  * the purge of its row, a retry is applied again: an old addItem can make
- * an item again that someone deleted. The rows are small.
+ * an item again that someone deleted. The rows are small. The stored MCP
+ * outputs (#178) stay for the same time.
  */
 export const KEEP_OPS_DAYS = 180;
 export const PURGE_EVERY_MS = 24 * 60 * 60 * 1000;
@@ -45,6 +46,8 @@ export interface PurgeResult {
   lists: number;
   items: number;
   processedOps: number;
+  /** The stored outputs of MCP calls (#178). */
+  mcpOutputs: number;
   /** The live items of old deleted lists that became tombstones. */
   tombstoned: number;
   /** The new value of server_seq.purged_seq. */
@@ -54,7 +57,7 @@ export interface PurgeResult {
 /**
  * Delete the rows of lists and items that the server marked as deleted more
  * than `olderThanDays` ago (`tombstoned_at`, server time). Also delete
- * processed_ops rows older than `keepOpsDays`. The activity rows stay: they
+ * processed_ops rows and stored MCP outputs older than `keepOpsDays`. The activity rows stay: they
  * are the history (#152). startPurger() runs it on a schedule.
  *
  * `deleted_at` is the op time (the client clock), thus a delete that came
@@ -156,6 +159,10 @@ export function purgeTombstones(
       .delete(processedOps)
       .where(lt(processedOps.processedAt, opsCutoff))
       .run().changes;
+    const outputCount = tx
+      .delete(mcpOutputs)
+      .where(lt(mcpOutputs.createdAt, opsCutoff))
+      .run().changes;
 
     const row = tx.get<{ purged_seq: number }>(
       sql`INSERT INTO server_seq (id, value, purged_seq) VALUES (1, 0, ${maxSeq})
@@ -169,6 +176,7 @@ export function purgeTombstones(
         lists: listCount,
         items: itemCount,
         processedOps: opCount,
+        mcpOutputs: outputCount,
         tombstoned: live.length,
         purgedSeq: row.purged_seq,
       },
@@ -189,6 +197,7 @@ export function runPurge(
       lists: result.lists,
       items: result.items,
       ops: result.processedOps,
+      outputs: result.mcpOutputs,
       tombstoned: result.tombstoned,
       seq: result.purgedSeq,
       ms: Math.round(performance.now() - started),

@@ -6,7 +6,7 @@ import { HlcClock, serialize } from "@/shared/hlc";
 import { opSchema, type Op, type OpArgs, type OpType } from "@/shared/ops";
 import { ALEX, SAM, createTestDb } from "@/test/db";
 import { bus } from "./bus";
-import { applyOps, type Actor } from "./ops";
+import { applyOps, atomically, type Actor } from "./ops";
 
 // Two devices. PHONE < LAPTOP, for the tie test.
 const PHONE = "1a1a1a1a-0000-4000-8000-000000000000";
@@ -89,6 +89,36 @@ function seed() {
   );
   pokes = [];
 }
+
+describe("atomically (#178)", () => {
+  it("sends the pokes after the commit", () => {
+    seed();
+    atomically(db, () => {
+      apply(SAM, op("check", { itemId: ITEM }, T2));
+      apply(SAM, op("uncheck", { itemId: ITEM }, T3));
+      expect(pokes).toEqual([]);
+    });
+    expect(pokes).toHaveLength(2);
+    expect(getItem()?.checked).toBe(false);
+  });
+
+  it("rolls back all the ops after an error, and sends no poke", () => {
+    seed();
+    const ops = db.select().from(processedOps).all().length;
+    expect(() =>
+      atomically(db, () => {
+        apply(SAM, op("check", { itemId: ITEM }, T2));
+        throw new Error("stop");
+      }),
+    ).toThrow("stop");
+    expect(pokes).toEqual([]);
+    expect(getItem()?.checked).toBe(false);
+    expect(db.select().from(processedOps).all()).toHaveLength(ops);
+    // The next call works as usual.
+    apply(SAM, op("check", { itemId: ITEM }, T3));
+    expect(pokes).toHaveLength(1);
+  });
+});
 
 describe("lists", () => {
   it("creates, renames, deletes, and restores a list", () => {

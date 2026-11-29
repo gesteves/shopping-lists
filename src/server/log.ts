@@ -58,6 +58,7 @@ export type FieldKey =
   | "open"
   | "processed"
   | "tombstoned"
+  | "outputs"
   | "in"
   | "out"
   | "sorted"
