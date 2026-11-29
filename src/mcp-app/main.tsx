@@ -11,11 +11,13 @@ import { IndexView } from "./IndexView";
 import { ListView } from "./ListView";
 import {
   calls,
+  routeResult,
   viewData,
   type ToolCall,
   type ViewActions,
   type ViewData,
 } from "./logic";
+import { viewKey, watchSupersede } from "./supersede";
 import "./styles.css";
 
 const t = copy.mcpApp;
@@ -49,6 +51,8 @@ function View() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [host, setHost] = useState<McpUiHostContext | undefined>();
+  // A newer view shows the same list (#206).
+  const [superseded, setSuperseded] = useState(false);
   // The host keeps only the last model context, thus send all the lines.
   const changes = useRef<string[]>([]);
 
@@ -56,9 +60,23 @@ function View() {
     appInfo: { name: "shopping-lists", version: "1.0.0" },
     capabilities: { availableDisplayModes: ["inline", "fullscreen"] },
     onAppCreated: (created) => {
+      // Show the result, or load the list that it names (#206).
       created.ontoolresult = (result) => {
-        const next = viewData(result.structuredContent);
-        if (next) setData(next);
+        const route = routeResult(
+          created.getHostContext()?.toolInfo?.tool.name,
+          result.structuredContent,
+        );
+        if (route?.kind === "show") setData(route.data);
+        else if (route?.kind === "load") {
+          run(created, calls.getList(route.listId))
+            .then((out) => {
+              const next = viewData(out);
+              if (next) setData(next);
+            })
+            .catch((e) =>
+              setError(e instanceof CallError ? e.message : t.loadFailed),
+            );
+        }
       };
       // An update has only the fields that changed.
       created.onhostcontextchanged = (ctx) =>
@@ -90,11 +108,19 @@ function View() {
   const listId = data?.mode === "list" ? data.list.list_id : null;
   const version = data?.mode === "list" ? data.list.version : undefined;
 
+  // Step back when a newer view shows the same list (#206). The key comes
+  // from the ID of the tool call, one time for each list of this view.
+  const callId = app?.getHostContext()?.toolInfo?.id;
+  useEffect(() => {
+    if (!listId) return;
+    return watchSupersede(listId, viewKey(callId), () => setSuperseded(true));
+  }, [listId, callId]);
+
   // Changes of the other person (#204): while the user can see the view,
   // ask for the version of the list. A new version loads the list again.
   // A check that fails changes nothing: the next one tries again.
   useEffect(() => {
-    if (!app || !listId || version === undefined) return;
+    if (!app || !listId || version === undefined || superseded) return;
     let stopped = false;
     const check = async () => {
       if (document.hidden) return;
@@ -119,11 +145,11 @@ function View() {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [app, listId, version, load]);
+  }, [app, listId, version, load, superseded]);
 
   const actions: ViewActions = {
     write: async (call, line) => {
-      if (!app || !listId) return false;
+      if (!app || !listId || superseded) return false;
       try {
         await run(app, call);
       } catch (e) {
@@ -205,7 +231,7 @@ function View() {
       ) : !data ? (
         <Skeleton />
       ) : data.mode === "list" ? (
-        <ListView list={data.list} actions={actions} />
+        <ListView list={data.list} actions={actions} superseded={superseded} />
       ) : (
         <IndexView lists={data.lists} actions={actions} />
       )}

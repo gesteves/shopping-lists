@@ -4,6 +4,7 @@ import {
   editFields,
   groupItems,
   limitGroups,
+  routeResult,
   splitChecked,
   stepQuantity,
   urlHost,
@@ -31,14 +32,71 @@ function item(fields: Partial<ViewItem> = {}): ViewItem {
 describe("viewData", () => {
   it("knows the output of list_lists and get_list", () => {
     expect(viewData({ lists: [] })).toEqual({ mode: "index", lists: [] });
-    const list = { list_id: "l", name: "Costco", private: false, items: [] };
+    const list = {
+      list_id: "l",
+      name: "Costco",
+      private: false,
+      version: "1.a",
+      items: [],
+    };
     expect(viewData(list)).toEqual({ mode: "list", list });
+  });
+
+  it("needs the version of a list: add_items has list_id and items (#206)", () => {
+    expect(viewData({ list_id: "l", name: "Costco", items: [] })).toBeNull();
   });
 
   it("gives null for another output", () => {
     expect(viewData(undefined)).toBeNull();
     expect(viewData({ list_id: "l", name: "Costco" })).toBeNull();
     expect(viewData("text")).toBeNull();
+  });
+});
+
+describe("routeResult (#206)", () => {
+  const list = {
+    list_id: "l",
+    name: "Costco",
+    private: false,
+    version: "1.a",
+    items: [],
+  };
+  const added = {
+    list_id: "l",
+    name: "Costco",
+    items: [{ item_id: "i", name: "Milk", result: "added" }],
+  };
+
+  it("shows the output of get_list and list_lists", () => {
+    expect(routeResult("get_list", list)).toEqual({
+      kind: "show",
+      data: { mode: "list", list },
+    });
+    expect(routeResult(undefined, { lists: [] })).toEqual({
+      kind: "show",
+      data: { mode: "index", lists: [] },
+    });
+  });
+
+  it("loads the list that add_items or create_list names", () => {
+    expect(routeResult("add_items", added)).toEqual({
+      kind: "load",
+      listId: "l",
+    });
+    expect(
+      routeResult("create_list", { list_id: "l", name: "Costco" }),
+    ).toEqual({ kind: "load", listId: "l" });
+    // No tool name: the shape tells. A list has a version.
+    expect(routeResult(undefined, added)).toEqual({
+      kind: "load",
+      listId: "l",
+    });
+  });
+
+  it("gives null for another output", () => {
+    expect(routeResult("search_items", { items: [] })).toBeNull();
+    expect(routeResult("get_history", { list_id: "l" })).toBeNull();
+    expect(routeResult(undefined, "text")).toBeNull();
   });
 });
 

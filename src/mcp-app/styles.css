@@ -494,6 +494,15 @@ textarea {
   text-decoration: underline;
 }
 
+/* An older view of a list (#206): a newer view shows it. */
+.superseded .content {
+  opacity: 0.5;
+}
+
+.note {
+  margin-top: 0;
+}
+
 /* The skeleton before the data comes (no spinner). */
 .bone {
   height: 14px;
