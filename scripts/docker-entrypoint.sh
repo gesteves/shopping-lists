@@ -39,7 +39,7 @@ else
 fi
 
 # Replicate the database while the server runs. The server applies the
-# migrations at boot (src/instrumentation.ts). If the server stops, Litestream
-# stops, and Fly restarts the machine.
+# migrations at boot (src/instrumentation-node.ts). If the server stops,
+# Litestream stops, and Fly restarts the machine.
 exec setpriv --reuid=node --regid=node --init-groups \
   litestream replicate -config /etc/litestream.yml -exec "node server.js"

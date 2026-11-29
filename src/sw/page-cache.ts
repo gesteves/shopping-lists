@@ -79,7 +79,7 @@ export function pageCachePlugin(): {
 }
 
 /** The time for all the fetches of `refreshPages`. */
-export const REFRESH_TIMEOUT_MS = 15_000;
+const REFRESH_TIMEOUT_MS = 15_000;
 const REFRESH_CONCURRENCY = 4;
 
 /** The parts of a Cache that `refreshPages` uses. */

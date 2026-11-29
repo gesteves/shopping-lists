@@ -24,7 +24,7 @@ import type { HlcClock } from "@/shared/hlc";
 import { DAY_MS } from "@/shared/expiry";
 import { bus } from "./bus";
 import { getServerClock } from "./clock";
-import { log } from "./log";
+import { elapsed, log } from "./log";
 import { expireCheckedItems, tombstoneItems } from "./ops";
 
 /** Delete tombstones after this many days. */
@@ -200,7 +200,7 @@ export function runPurge(
       outputs: result.mcpOutputs,
       tombstoned: result.tombstoned,
       seq: result.purgedSeq,
-      ms: Math.round(performance.now() - started),
+      ms: elapsed(started),
     });
     return result;
   } catch (error) {

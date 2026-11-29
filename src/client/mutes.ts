@@ -1,5 +1,5 @@
-// The lists that the user muted (#15). The list page and Settings use the
-// same hook. The server keeps the mutes, thus they apply on all devices.
+// The lists that the user muted (#15). Settings uses the hook. The server
+// keeps the mutes, thus they apply on all devices.
 import { useCallback, useEffect, useState } from "react";
 
 async function api(init?: RequestInit) {

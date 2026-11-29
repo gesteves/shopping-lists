@@ -483,7 +483,7 @@ export const nameSections = sqliteTable("name_sections", {
   /** False if a person selected it. The classifier never replaces it. */
   auto: integer("auto", { mode: "boolean" }).notNull(),
   /**
-   * SECTIONS_VERSION when the classifier wrote the row. A row of an older
+   * The catalog version when the classifier wrote the row. A row of an older
    * version is sorted again. A row with `auto` false has no version check.
    */
   version: text("version").notNull(),
@@ -590,7 +590,6 @@ export type ItemField = "name" | "quantity" | "notes" | "url";
  * itself (#152), for example the expiry of a checked item.
  */
 export const ACTIVITY_VIA = [...VIA, "system"] as const;
-export type ActivityVia = (typeof ACTIVITY_VIA)[number];
 
 /**
  * The type of an activity row: the op type, or a change that the server
@@ -634,6 +633,12 @@ export const activity = sqliteTable(
      * each row of the list. It is not a foreign key, as `list_id`.
      */
     privateTo: text("private_to"),
+    /**
+     * The list before a move: the same value as `snapshot.fromListId`
+     * (#183). The history of a list also has the moves out of it, and an
+     * index on this column finds them. Null for all other rows.
+     */
+    fromListId: text("from_list_id"),
   },
   (t) => [
     // The notifier reads only the rows that it did not send.
@@ -644,6 +649,10 @@ export const activity = sqliteTable(
     index("activity_op_at_idx").on(t.opAt),
     index("activity_list_id_op_at_idx").on(t.listId, t.opAt),
     index("activity_item_id_op_at_idx").on(t.itemId, t.opAt),
+    // The moves out of a list (#183). Only moves have the column.
+    index("activity_from_list_id_op_at_idx")
+      .on(t.fromListId, t.opAt)
+      .where(sql`${t.fromListId} IS NOT NULL`),
   ],
 );
 

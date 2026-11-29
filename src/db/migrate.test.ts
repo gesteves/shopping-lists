@@ -151,7 +151,12 @@ describe("runMigrations", () => {
       expect.arrayContaining(["seq", "list_id,name_key", "name_key"]),
     );
     expect(result.activity).toEqual(
-      expect.arrayContaining(["op_at", "list_id,op_at", "item_id,op_at"]),
+      expect.arrayContaining([
+        "op_at",
+        "list_id,op_at",
+        "item_id,op_at",
+        "from_list_id,op_at",
+      ]),
     );
   });
 
@@ -276,6 +281,42 @@ describe("runMigrations", () => {
       2,
     );
     sqlite.close();
+  });
+
+  it("fills from_list_id of the moves in 0016 (#183)", () => {
+    dir = mkdtempSync(join(tmpdir(), "shopping-lists-"));
+    // The migrations up to 0015.
+    const old = join(dir, "drizzle-0015");
+    cpSync(MIGRATIONS_FOLDER, old, { recursive: true });
+    const journalPath = join(old, "meta", "_journal.json");
+    const copy = JSON.parse(
+      readFileSync(journalPath, "utf8"),
+    ) as typeof journal;
+    copy.entries = copy.entries.filter((e) => e.idx <= 15);
+    writeFileSync(journalPath, JSON.stringify(copy));
+    const path = join(dir, "test.db");
+    runMigrations(path, old);
+    const before = new Database(path);
+    before.exec(`
+      INSERT INTO users (id, name, email, email_verified, created_at, updated_at)
+        VALUES ('u1', 'Sam', 'sam@example.com', 1, 0, 0);
+      INSERT INTO activity (op_id, actor_id, via, type, list_id, item_id, snapshot, at, op_at)
+        VALUES ('o1', 'u1', 'app', 'addItem', 'l1', 'i1', '{"listName":"Oasis","itemName":"Milk"}', 1000, 1000),
+               ('o2', 'u1', 'app', 'moveItem', 'l2', 'i1', '{"listName":"Joja","itemName":"Milk","fromListId":"l1","fromListName":"Oasis"}', 2000, 2000);
+    `);
+    before.close();
+
+    runMigrations(path);
+
+    const sqlite = new Database(path, { readonly: true });
+    const rows = sqlite
+      .prepare("SELECT op_id, from_list_id FROM activity ORDER BY id")
+      .all();
+    sqlite.close();
+    expect(rows).toEqual([
+      { op_id: "o1", from_list_id: null },
+      { op_id: "o2", from_list_id: "l1" },
+    ]);
   });
 
   it("fails when a migration leaves a row with a bad foreign key", () => {

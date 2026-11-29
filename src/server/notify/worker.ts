@@ -285,7 +285,7 @@ export class Notifier {
 
 /**
  * Start the notifier in this process, one time. The server calls it at boot
- * (src/instrumentation.ts).
+ * (src/instrumentation-node.ts).
  */
 export function startNotifier(options: NotifierOptions = {}): Notifier {
   const KEY = Symbol.for("shopping-lists.notifier");

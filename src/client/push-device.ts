@@ -1,6 +1,5 @@
 // Push on this browser (#15, #98): the support, the permission, the
-// subscription, and the devices of the user. Settings and the list page use
-// the same hook.
+// subscription, and the devices of the user. Settings uses the hook.
 import { useCallback, useEffect, useState } from "react";
 import type { SubscriptionInfo } from "@/shared/push";
 import { base64UrlToBytes, deviceLabel, isIos } from "./device";
@@ -12,17 +11,7 @@ export type Support =
   | "needs-install"
   | "ok";
 
-/**
- * Push on this device:
- *   - loading: the facts are not known yet.
- *   - unavailable: push cannot work here (no server keys, the Home Screen
- *     app is necessary, an unsupported browser, or notifications blocked).
- *   - on: this browser has a subscription, and its device row is on.
- *   - off: all other cases (no subscription, no row, or a row that is off).
- */
-export type PushStatus = "loading" | "unavailable" | "off" | "on";
-
-export interface PushFacts {
+interface PushFacts {
   /** The VAPID public key; null if the server has no keys. */
   publicKey: string | null | undefined;
   support: Support;
@@ -30,25 +19,6 @@ export interface PushFacts {
   /** The endpoint of the subscription of this browser, or null. */
   endpoint: string | null | undefined;
   devices: SubscriptionInfo[] | undefined;
-}
-
-export function pushStatus(facts: PushFacts): PushStatus {
-  const { publicKey, support, permission, endpoint, devices } = facts;
-  if (publicKey === null) return "unavailable";
-  if (support === "needs-install" || support === "unsupported") {
-    return "unavailable";
-  }
-  if (permission === "denied") return "unavailable";
-  if (
-    support === "loading" ||
-    publicKey === undefined ||
-    devices === undefined ||
-    endpoint === undefined
-  ) {
-    return "loading";
-  }
-  const row = endpoint && devices.find((d) => d.endpoint === endpoint);
-  return row && row.enabled ? "on" : "off";
 }
 
 async function api(path: string, init?: RequestInit) {
@@ -177,15 +147,5 @@ export function usePushDevice() {
     endpoint,
     devices,
   };
-  return {
-    ...facts,
-    status: pushStatus(facts),
-    thisDevice: endpoint
-      ? (devices?.find((d) => d.endpoint === endpoint) ?? null)
-      : null,
-    enable,
-    toggle,
-    remove,
-    reload,
-  };
+  return { ...facts, enable, toggle, remove };
 }

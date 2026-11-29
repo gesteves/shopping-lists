@@ -1,5 +1,6 @@
 // The standalone server does not include static files or the migrations.
-// Copy them in. The server applies the migrations at boot (src/instrumentation.ts).
+// Copy them in. The server applies the migrations at boot
+// (src/instrumentation-node.ts).
 import { cpSync, existsSync } from "node:fs";
 
 const out = ".next/standalone";

@@ -34,7 +34,7 @@ const MAX_WALL = 10 ** WALL_DIGITS - 1;
 export const NODE_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** A serialized HLC: 15 decimal digits, "-", 4 hex digits, "-", the node. */
-export const HLC_PATTERN = /^(\d{15})-([0-9a-f]{4})-([A-Za-z0-9_-]{1,64})$/;
+const HLC_PATTERN = /^(\d{15})-([0-9a-f]{4})-([A-Za-z0-9_-]{1,64})$/;
 
 export class HlcError extends Error {
   override name = "HlcError";

@@ -25,6 +25,16 @@ export function ListIndex({ headingLevel = 1 }: { headingLevel?: 1 | 2 }) {
   const Heading = `h${headingLevel}` as const;
   // The layout and the page `/` both mount this list, thus the ID is unique.
   const headingId = useId();
+  // One delete dialog for all the rows (#183). It keeps the last list
+  // after it closes: the text does not change while it hides.
+  const [deleting, setDeleting] = useState<{
+    list: ListSummary;
+    open: boolean;
+  } | null>(null);
+  const deleteTarget =
+    deleting === null
+      ? lists?.[0]
+      : (lists?.find((l) => l.id === deleting.list.id) ?? deleting.list);
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
@@ -39,7 +49,12 @@ export function ListIndex({ headingLevel = 1 }: { headingLevel?: 1 | 2 }) {
       ) : (
         <ul className="flex flex-col gap-2">
           {lists.map((list) => (
-            <ListRow key={list.id} list={list} now={now} />
+            <ListRow
+              key={list.id}
+              list={list}
+              now={now}
+              onDelete={() => setDeleting({ list, open: true })}
+            />
           ))}
         </ul>
       )}
@@ -50,22 +65,36 @@ export function ListIndex({ headingLevel = 1 }: { headingLevel?: 1 | 2 }) {
         ></wa-divider>
       )}
       <CreateListForm />
+      {deleteTarget && (
+        <DeleteDialog
+          open={deleting?.open ?? false}
+          list={deleteTarget}
+          onClose={() => setDeleting((d) => d && { ...d, open: false })}
+        />
+      )}
     </section>
   );
 }
 
-function ListRow({ list, now }: { list: ListSummary; now: number | null }) {
+function ListRow({
+  list,
+  now,
+  onDelete,
+}: {
+  list: ListSummary;
+  now: number | null;
+  onDelete: () => void;
+}) {
   const pathname = usePathname();
   const href = `/lists/${list.id}`;
   const current = pathname === href;
   const [renaming, setRenaming] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const menu = useWaEvents<HTMLElement>({
     "wa-select": (event) => {
       const value = (event as CustomEvent<{ item: { value: string } }>).detail
         .item.value;
       if (value === "rename") setRenaming(true);
-      if (value === "delete") setDeleting(true);
+      if (value === "delete") onDelete();
     },
   });
 
@@ -131,11 +160,6 @@ function ListRow({ list, now }: { list: ListSummary; now: number | null }) {
           </wa-dropdown-item>
         </wa-dropdown>
       </div>
-      <DeleteDialog
-        open={deleting}
-        list={list}
-        onClose={() => setDeleting(false)}
-      />
     </li>
   );
 }

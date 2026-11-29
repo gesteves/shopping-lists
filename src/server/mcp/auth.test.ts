@@ -1,5 +1,6 @@
 // Contract tests of the OAuth server and the token checks of /mcp (#18).
 // See "Authorization" and "Verification" in docs/PLAN.md.
+import { createInsufficientScopeError } from "better-auth/oauth2";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { oauthClients, oauthConsents, users } from "@/db/schema";
@@ -13,7 +14,7 @@ import {
   setupOAuthHarness,
   testEnv,
 } from "@/test/oauth-harness";
-import { requireScopes, withMcpAuth } from "./auth";
+import { withMcpAuth } from "./auth";
 
 const env = testEnv;
 
@@ -72,7 +73,10 @@ afterEach(() => {
 const mcp = withMcpAuth(
   { auth: () => h.auth, db: () => h.db, env },
   async (_req, caller) => {
-    requireScopes(caller, [SCOPES.read]);
+    // The guard makes the 403 challenge from this error.
+    if (!caller.scopes.has(SCOPES.read)) {
+      throw createInsufficientScopeError([SCOPES.read]);
+    }
     return Response.json({ userId: caller.userId, clientId: caller.clientId });
   },
 );
