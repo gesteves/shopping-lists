@@ -16,7 +16,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { getDb, type Reader } from "@/db/client";
-import { items, lists, serverSeq, users } from "@/db/schema";
+import { admins, items, lists, serverSeq, users } from "@/db/schema";
 import { DAY_MS } from "@/shared/expiry";
 import type { ItemRecord, ListRecord, UserRecord } from "@/shared/sync";
 import { PURGE_AFTER_DAYS } from "./purge";
@@ -102,11 +102,17 @@ function toServerItemRecord(row: ItemRow): ServerItemRecord {
   return { ...toItemRecord(row), uncheckedAt: ms(row.uncheckedAt) };
 }
 
-/** All users, without their emails. */
+/** All users, without their emails. `admin` is true for an admin (#200). */
 export function readUsers(db: Reader = getDb()): UserRecord[] {
   return db
-    .select({ id: users.id, name: users.name, image: users.image })
+    .select({
+      id: users.id,
+      name: users.name,
+      image: users.image,
+      admin: sql<boolean>`${admins.userId} IS NOT NULL`.mapWith(Boolean),
+    })
     .from(users)
+    .leftJoin(admins, eq(admins.userId, users.id))
     .orderBy(asc(users.createdAt), asc(users.id))
     .all();
 }

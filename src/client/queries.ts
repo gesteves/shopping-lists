@@ -187,3 +187,14 @@ export function otherUserNames(
     .map((u) => u.name)
     .sort((a, b) => a.localeCompare(b));
 }
+
+/**
+ * True if `me` is an admin (#200). A user row from an older server has no
+ * `admin`: it counts as false.
+ */
+export function isAdminUser(
+  users: readonly UserRecord[],
+  me: string | undefined,
+): boolean {
+  return users.some((u) => u.id === me && u.admin === true);
+}

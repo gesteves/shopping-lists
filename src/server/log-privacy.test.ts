@@ -4,7 +4,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "@/db/client";
-import { users } from "@/db/schema";
+import { admins, users } from "@/db/schema";
 import { HlcClock, serialize } from "@/shared/hlc";
 import { ALEX, SAM, createTestDb } from "@/test/db";
 import { captureLogs } from "@/test/logs";
@@ -40,6 +40,8 @@ beforeEach(() => {
     .set({ name: `${MARK}Alex`, email: ALEX_EMAIL })
     .where(eq(users.id, ALEX.id))
     .run();
+  // Sam is an admin (#200): the paths of an admin run too.
+  db.insert(admins).values({ userId: SAM.id }).run();
   now = NOW;
 });
 

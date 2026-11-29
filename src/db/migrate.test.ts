@@ -121,6 +121,7 @@ describe("runMigrations", () => {
     expect(result.tables).toEqual([
       "accounts",
       "activity",
+      "admins",
       "items",
       "jwks",
       "list_mutes",

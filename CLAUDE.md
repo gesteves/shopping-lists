@@ -32,6 +32,7 @@ Use npm. Node 24 or later.
 - In e2e, `page` and `context` are signed in as Emily (`e2e/fixtures.ts`: each worker signs in one time for each user). Do not call `signIn` for that: use `gotoReady`. `signedInPage("haley")` gives a page of the second person. `test.use({ user: null })` gives a signed-out page. The `request` fixture has no cookies; `page.request` has the cookies of the page. A test that signs out, or that tests the sign-in, calls `signIn` itself: sign-out ends the session. When a test is not about making a list, make it with `pushLists` or `openNewList` (the sync API), and open `/lists/<id>`. For light and dark, use one test with `scanSchemes` (or `page.emulateMedia({ colorScheme })`), not a test for each scheme.
 - `npm run db:generate`: make a migration in `drizzle/` from `src/db/schema.ts`.
 - `npm run db:migrate`: apply the migrations to `DATABASE_PATH` (default `./data/dev.db`). It reads `.env.local` if it exists.
+- `npm run admin -- grant <email>`, `revoke <email>`, or `list`: add or remove an admin, or show the admins (`scripts/admin.mjs`, #200). It opens `DATABASE_PATH` and reads `.env.local` if it exists. The person must sign in one time first. On Fly: `fly ssh console -a <app> -C "node /usr/local/lib/admin.mjs grant <email>"`.
 - `npm run try:summaries`: print the Claude notification text for seven sample bursts, and the list summary for two sample lists. It needs `ANTHROPIC_API_KEY` and makes nine small API calls.
 
 Copy `.env.example` to `.env.local` and add the values.

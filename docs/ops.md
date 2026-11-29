@@ -12,6 +12,18 @@ Steps for the owner and for agents. The app name and the host are not in this fi
 
 **Never run the normal entrypoint on a second machine.** It runs `litestream replicate`, and two replicas that write to the same R2 path damage the backup. The machine count in `fly.toml` is one for this reason.
 
+## Admins
+
+An admin is a user in the `admins` table (#200). Only an admin can edit the store sections. The command matches the email case-insensitive and prints the user ID. The person must sign in one time first, else the command fails with exit code 1. An admin must also be in `ALLOWED_EMAILS`.
+
+```sh
+fly ssh console -a "$FLY_APP" -C "node /usr/local/lib/admin.mjs grant <email>"
+fly ssh console -a "$FLY_APP" -C "node /usr/local/lib/admin.mjs revoke <email>"
+fly ssh console -a "$FLY_APP" -C "node /usr/local/lib/admin.mjs list"
+```
+
+A change applies at once on the server. The app shows it after its next sync. `list` prints the names and the emails of the admins: do not paste its output in an issue or a pull request.
+
 ## Logs
 
 The format, the levels, and the privacy rules are in "Logging" in `docs/PLAN.md` (#147).

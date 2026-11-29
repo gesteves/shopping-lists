@@ -110,6 +110,18 @@ npm start
 
 Push notifications and the offline cache need the production build, because the service worker is registered only in production. On an iPhone, push notifications work only in the app installed on the Home Screen (Share → Add to Home Screen), and only on https.
 
+### Admins
+
+An admin is a user who can do more than the other users. Set and remove admins from a terminal, by email. The person must sign in one time first. An admin must also be in `ALLOWED_EMAILS`.
+
+```sh
+npm run admin -- grant <email>
+npm run admin -- revoke <email>
+npm run admin -- list
+```
+
+On Fly, use `fly ssh console -a <app> -C "node /usr/local/lib/admin.mjs grant <email>"`.
+
 ### Test
 
 ```sh

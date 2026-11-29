@@ -43,6 +43,7 @@ COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 # The restore drill (docs/ops.md). Not used at normal start.
 COPY scripts/restore-drill.sh /usr/local/bin/restore-drill.sh
 COPY scripts/restore-check.mjs /usr/local/lib/restore-check.mjs
+COPY scripts/admin.mjs /usr/local/lib/admin.mjs
 COPY --from=build --chown=node:node /app/.next/standalone ./
 # The commit of the build, for the boot line of the log (#147). CI gives it
 # with --build-arg. It is last, thus a new value keeps the cache of the

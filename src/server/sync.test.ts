@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "@/db/client";
 import { HlcClock, serialize } from "@/shared/hlc";
 import { MAX_PUSH_BYTES, MAX_PUSH_OPS, type PullResponse } from "@/shared/sync";
-import { SAM, createTestDb } from "@/test/db";
+import { admins } from "@/db/schema";
+import { ALEX, SAM, createTestDb } from "@/test/db";
 import { captureLogs } from "@/test/logs";
 import { setListSummary } from "./ops";
 import { purgeTombstones } from "./purge";
@@ -72,6 +73,26 @@ async function pull(query = ""): Promise<PullResponse & { status: number }> {
   return { status: res.status, ...(await res.json()) };
 }
 
+describe("admins in the pull (#200)", () => {
+  it("sends admin for each user, and a change at the next pull", async () => {
+    const before = (await pull()).users;
+    expect(before).toHaveLength(2);
+    expect(before).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: SAM.id, admin: false }),
+        expect.objectContaining({ id: ALEX.id, admin: false }),
+      ]),
+    );
+    db.insert(admins).values({ userId: ALEX.id }).run();
+    expect((await pull()).users).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: SAM.id, admin: false }),
+        expect.objectContaining({ id: ALEX.id, admin: true }),
+      ]),
+    );
+  });
+});
+
 describe("list summaries (#143)", () => {
   it("sends the summary key, and if the server makes summaries", async () => {
     await push([
@@ -128,7 +149,12 @@ describe("push then pull", () => {
       summaries: false,
     });
     expect(page.users).toHaveLength(2);
-    expect(page.users).toContainEqual({ id: SAM.id, name: "Sam", image: null });
+    expect(page.users).toContainEqual({
+      id: SAM.id,
+      name: "Sam",
+      image: null,
+      admin: false,
+    });
     expect(page.lists).toEqual([
       {
         id: LIST,
