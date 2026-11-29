@@ -6,7 +6,7 @@ import { sendNotification } from "web-push";
 import { getDb, type Db } from "@/db/client";
 import { listMutes, pushSubscriptions } from "@/db/schema";
 import type { PushPayload, SubscriptionInfo } from "@/shared/push";
-import { log } from "./log";
+import { elapsed, log } from "./log";
 
 export interface VapidConfig {
   publicKey: string;
@@ -347,7 +347,7 @@ export async function sendToUser(
       user: userId,
       devices: rows.length,
       ...result,
-      ms: Math.round(performance.now() - started),
+      ms: elapsed(started),
     });
   }
   return result;

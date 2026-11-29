@@ -1,7 +1,6 @@
 {
   "$comment": "The Font Awesome icons that the UI uses (#51). scripts/build-icons.mjs writes them to public/icons/<family>/<name>.svg at build time. Add a name here before you use it in <wa-icon>.",
   "regular": [
-    "arrow-right-arrow-left",
     "arrow-right-from-bracket",
     "arrow-rotate-right",
     "arrow-up-right-from-square",
@@ -20,10 +19,8 @@
     "ellipsis-vertical",
     "gear",
     "link",
-    "list-check",
     "lock",
     "lock-open",
-    "minus",
     "pen",
     "pencil",
     "plug",

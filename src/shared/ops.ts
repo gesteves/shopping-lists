@@ -79,14 +79,14 @@ export const notes = z.string().trim().max(NOTES_MAX);
  * an outbox does not fail.
  */
 export const SECTION_NONE = "none";
-export const SECTION_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SECTION_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const section = z
   .string()
   .max(SECTION_KEY_MAX)
   .regex(SECTION_KEY)
   .nullable();
 /** The key of a store section: not "none" or "auto". */
-export const sectionKeyField = z
+const sectionKeyField = z
   .string()
   .max(SECTION_KEY_MAX)
   .regex(SECTION_KEY)

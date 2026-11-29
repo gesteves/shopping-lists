@@ -19,7 +19,7 @@ export interface BadgeNavigator {
 }
 
 /** True if the browser can show a badge. */
-export function badgeSupported(nav: BadgeNavigator): boolean {
+function badgeSupported(nav: BadgeNavigator): boolean {
   return (
     typeof nav.setAppBadge === "function" &&
     typeof nav.clearAppBadge === "function"

@@ -145,7 +145,7 @@ export const prompts = {
   mcpInstructions: MCP_INSTRUCTIONS,
   sectionClassifier: {
     system: sectionClassifierSystem,
-    /** The prompt without the sections, for SECTIONS_VERSION. */
+    /** The prompt without the sections, for the catalog version. */
     template: SECTION_CLASSIFIER_TEMPLATE,
   },
 } as const;

@@ -32,7 +32,7 @@ export function isValidSection(
 }
 
 /** The live section, or undefined for "none", null, or an old key. */
-export function sectionFor(
+function sectionFor(
   value: string | null | undefined,
   index: SectionIndex,
 ): SectionRecord | undefined {

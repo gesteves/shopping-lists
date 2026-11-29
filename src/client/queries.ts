@@ -20,7 +20,7 @@ export async function readLists(db: ClientDb): Promise<ListRecord[]> {
 }
 
 /** Unchecked items first, then the last updated first. */
-export function sortItems(items: ItemRecord[]): ItemRecord[] {
+function sortItems(items: ItemRecord[]): ItemRecord[] {
   return [...items].sort(
     (a, b) =>
       Number(a.checked) - Number(b.checked) ||

@@ -70,12 +70,8 @@ export class WakeLockController {
     env.document.addEventListener("visibilitychange", this.#onVisibility);
   }
 
-  get on() {
-    return this.#on;
-  }
-
   /** True while the screen lock is held. */
-  get held() {
+  get #held() {
     return this.#sentinel !== null && !this.#sentinel.released;
   }
 
@@ -105,7 +101,7 @@ export class WakeLockController {
   }
 
   async #request() {
-    if (!this.#on || this.held || !this.#env.wakeLock) return;
+    if (!this.#on || this.#held || !this.#env.wakeLock) return;
     if (this.#env.document.visibilityState !== "visible") return;
     try {
       const sentinel = await this.#env.wakeLock.request("screen");
@@ -124,18 +120,5 @@ export class WakeLockController {
     const sentinel = this.#sentinel;
     this.#sentinel = null;
     if (sentinel && !sentinel.released) await sentinel.release();
-  }
-
-  /**
-   * Stops listening, and releases the lock. The saved setting stays. A
-   * request that is open releases its lock when it resolves.
-   */
-  dispose() {
-    this.#on = false;
-    this.#env.document.removeEventListener(
-      "visibilitychange",
-      this.#onVisibility,
-    );
-    void this.#release();
   }
 }

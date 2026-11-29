@@ -24,6 +24,18 @@ const eslintConfig = defineConfig([
           message: "Put UI text in the dictionary (src/copy).",
         },
         {
+          // The same text in braces: label={"Save"}, or a template
+          // literal with words in it. A child {"Save"} is text too.
+          selector:
+            "JSXAttribute[name.name=/^(label|placeholder|hint|title|alt|aria-label|confirmLabel)$/] > JSXExpressionContainer > :matches(Literal[value=/[A-Za-z]/], TemplateLiteral:has(TemplateElement[value.raw=/[A-Za-z]/]))",
+          message: "Put UI text in the dictionary (src/copy).",
+        },
+        {
+          selector:
+            ":matches(JSXElement, JSXFragment) > JSXExpressionContainer > :matches(Literal[value=/[A-Za-z]/], TemplateLiteral:has(TemplateElement[value.raw=/[A-Za-z]/]))",
+          message: "Put UI text in the dictionary (src/copy).",
+        },
+        {
           // A Web Awesome element sets its own attributes when it upgrades,
           // before React hydrates it. Thus React must not compare them.
           selector:
@@ -73,6 +85,8 @@ const eslintConfig = defineConfig([
     "test-results/**",
     // The service worker build output (scripts/build-sw.mjs).
     "public/sw.js",
+    // Agent files and old worktree copies of the repository.
+    ".claude/**",
   ]),
 ]);
 

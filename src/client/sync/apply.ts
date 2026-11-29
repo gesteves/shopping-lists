@@ -18,14 +18,14 @@ export interface LocalState {
 }
 
 /** The IDs of the rows that an op changed. */
-export interface Changed {
+interface Changed {
   lists: Set<string>;
   items: Set<string>;
   /** Section keys. */
   sections: Set<string>;
 }
 
-export function emptyChanged(): Changed {
+function emptyChanged(): Changed {
   return { lists: new Set(), items: new Set(), sections: new Set() };
 }
 
