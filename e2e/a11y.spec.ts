@@ -2,7 +2,7 @@
 // and dark, on each project (phone and desktop). Also the reduced motion
 // setting, and the "Keep screen on" toggle.
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 import { copy } from "../src/copy";
 import {
   createList,

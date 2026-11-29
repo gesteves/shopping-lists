@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, E2E_SECOND_EMAIL } from "./fixtures";
 import { copy } from "../src/copy";
-import { E2E_SECOND_EMAIL } from "../playwright.config";
 import { serialize } from "../src/shared/hlc";
 import {
   authorizePath,

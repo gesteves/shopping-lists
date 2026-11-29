@@ -1,6 +1,5 @@
 import Database from "better-sqlite3";
-import { expect, test, type Page } from "@playwright/test";
-import { E2E_ALLOWED_EMAIL, E2E_DATABASE_PATH } from "../playwright.config";
+import { expect, test, type Page, E2E_ALLOWED_EMAIL } from "./fixtures";
 import { copy } from "../src/copy";
 import { userMenu } from "./helpers";
 
@@ -10,8 +9,8 @@ function stubSignIn(page: Page, email: string, name = "Emily") {
   return page.goto(`/api/auth/e2e/sign-in?${params}`);
 }
 
-function userCount(email: string): number {
-  const db = new Database(E2E_DATABASE_PATH, { readonly: true });
+function userCount(databasePath: string, email: string): number {
+  const db = new Database(databasePath, { readonly: true });
   try {
     const row = db
       .prepare("SELECT count(*) AS n FROM users WHERE email = ?")
@@ -56,6 +55,7 @@ test("an allowlisted account signs in and out", async ({ page }) => {
 
 test("an account not in the allowlist is rejected", async ({
   page,
+  databasePath,
 }, testInfo) => {
   const email = `rejected-${testInfo.project.name}@example.com`;
   await stubSignIn(page, email);
@@ -65,5 +65,5 @@ test("an account not in the allowlist is rejected", async ({
   ).toBeVisible();
   await page.goto("/");
   await expect(page).toHaveURL("/sign-in");
-  expect(userCount(email)).toBe(0);
+  expect(userCount(databasePath, email)).toBe(0);
 });
