@@ -1,10 +1,10 @@
 // The list view in Claude (MCP Apps, #204). The host shows this page in a
 // frame when Claude calls get_list or list_lists. The view calls only the
-// existing tools (app.callServerTool), thus each write goes through applyOps
-// with via "mcp". See "MCP Apps" in docs/PLAN.md.
+// tools of the server (app.callServerTool), thus each write goes through
+// applyOps with via "mcp". See "MCP Apps" in docs/PLAN.md.
 import type { App, McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import { useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react";
-import { StrictMode, useCallback, useRef, useState } from "react";
+import { StrictMode, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { copy } from "@/copy";
 import { IndexView } from "./IndexView";
@@ -19,6 +19,12 @@ import {
 import "./styles.css";
 
 const t = copy.mcpApp;
+
+/**
+ * The time between two checks for changes of the other person (#206).
+ * The view checks only while the user can see it.
+ */
+const POLL_MS = 15_000;
 
 /** A failed tool call. The message is for the user. */
 class CallError extends Error {}
@@ -48,40 +54,75 @@ function View() {
 
   const { app, error: connectError } = useApp({
     appInfo: { name: "shopping-lists", version: "1.0.0" },
-    capabilities: {},
+    capabilities: { availableDisplayModes: ["inline", "fullscreen"] },
     onAppCreated: (created) => {
       created.ontoolresult = (result) => {
         const next = viewData(result.structuredContent);
         if (next) setData(next);
       };
+      // An update has only the fields that changed.
       created.onhostcontextchanged = (ctx) =>
         setHost((prev) => ({ ...created.getHostContext(), ...prev, ...ctx }));
       created.onteardown = async () => ({});
     },
   });
   useHostStyles(app, app?.getHostContext());
+  // The context of the connect, with the changes after it.
+  const context = host ?? app?.getHostContext();
 
   const load = useCallback(
-    async (call: ToolCall) => {
+    async (call: ToolCall, quiet = false) => {
       if (!app) return;
-      setBusy(true);
+      if (!quiet) setBusy(true);
       try {
         const next = viewData(await run(app, call));
         if (next) setData(next);
-        setError(null);
+        if (!quiet) setError(null);
       } catch (e) {
-        setError(e instanceof CallError ? e.message : t.loadFailed);
+        if (!quiet) setError(e instanceof CallError ? e.message : t.loadFailed);
       } finally {
-        setBusy(false);
+        if (!quiet) setBusy(false);
       }
     },
     [app],
   );
 
   const listId = data?.mode === "list" ? data.list.list_id : null;
+  const version = data?.mode === "list" ? data.list.version : undefined;
+
+  // Changes of the other person (#206): while the user can see the view,
+  // ask for the version of the list. A new version loads the list again.
+  // A check that fails changes nothing: the next one tries again.
+  useEffect(() => {
+    if (!app || !listId || version === undefined) return;
+    let stopped = false;
+    const check = async () => {
+      if (document.hidden) return;
+      try {
+        const out = (await run(app, calls.listVersion(listId))) as {
+          version?: string;
+        };
+        if (!stopped && out?.version && out.version !== version) {
+          await load(calls.getList(listId), true);
+        }
+      } catch {
+        // The next check tries again.
+      }
+    };
+    const timer = setInterval(check, POLL_MS);
+    const onVisible = () => {
+      if (!document.hidden) void check();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [app, listId, version, load]);
 
   const actions: ViewActions = {
-    write: async (call, context) => {
+    write: async (call, line) => {
       if (!app || !listId) return false;
       try {
         await run(app, call);
@@ -90,7 +131,7 @@ function View() {
         await load(calls.getList(listId));
         return false;
       }
-      changes.current.push(context);
+      changes.current.push(line);
       void app
         .updateModelContext({
           content: [
@@ -106,15 +147,37 @@ function View() {
       await load(calls.getList(listId));
       return true;
     },
-    open: (id) => void load(calls.getList(id)),
-    index: () => void load(calls.listLists()),
-    refresh: () =>
-      void load(listId ? calls.getList(listId) : calls.listLists()),
     openLink: (url) => void app?.openLink({ url }).catch(() => {}),
+    // Navigation goes through the chat (design guidelines): Claude calls
+    // get_list, and the list shows in a new view. Only after a tap.
+    showList: (name) => {
+      if (!app) return;
+      app
+        .sendMessage({
+          role: "user",
+          content: [{ type: "text", text: t.showList(name) }],
+        })
+        .then((result) => {
+          if (result.isError) setError(t.messageFailed);
+        })
+        // A timeout: Claude can still get the message. Say nothing.
+        .catch(() => {});
+    },
+    expand: async () => {
+      if (!app || !context?.availableDisplayModes?.includes("fullscreen")) {
+        return false;
+      }
+      try {
+        const { mode } = await app.requestDisplayMode({ mode: "fullscreen" });
+        return mode === "fullscreen";
+      } catch {
+        return false;
+      }
+    },
+    fullscreen: context?.displayMode === "fullscreen",
   };
 
-  // The context of the connect, with the changes after it.
-  const insets = (host ?? app?.getHostContext())?.safeAreaInsets;
+  const insets = context?.safeAreaInsets;
   return (
     <main
       aria-busy={busy}
@@ -140,13 +203,28 @@ function View() {
       {connectError ? (
         <p className="quiet">{t.loadFailed}</p>
       ) : !data ? (
-        <p className="quiet">{t.loading}</p>
+        <Skeleton />
       ) : data.mode === "list" ? (
-        <ListView list={data.list} busy={busy} actions={actions} />
+        <ListView list={data.list} actions={actions} />
       ) : (
-        <IndexView lists={data.lists} busy={busy} actions={actions} />
+        <IndexView lists={data.lists} actions={actions} />
       )}
     </main>
+  );
+}
+
+/** The shape of a list while the data comes (no spinner: guidelines). */
+function Skeleton() {
+  return (
+    <section className="skeleton" aria-busy="true" aria-label={t.loading}>
+      <div className="bone heading" />
+      {[0.55, 0.4, 0.65].map((width) => (
+        <div className="bone-row" key={width}>
+          <div className="bone dot" />
+          <div className="bone" style={{ width: `${width * 100}%` }} />
+        </div>
+      ))}
+    </section>
   );
 }
 

@@ -1,6 +1,7 @@
 // One list in the view (#204): add, check, quantity, and edit. A change
 // shows at once (an override on the item), and the next load of the list
-// removes the override: the server data wins.
+// removes the override: the server data wins. Inline, a long list shows its
+// first items and a button for full screen (#206).
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { copy } from "@/copy";
 import { ITEM_NAME_MAX, NOTES_MAX } from "@/shared/ops";
@@ -8,6 +9,8 @@ import {
   calls,
   editFields,
   groupItems,
+  INLINE_ITEMS,
+  limitGroups,
   splitChecked,
   stepQuantity,
   urlHost,
@@ -24,11 +27,9 @@ const QUANTITY_DELAY_MS = 600;
 
 export function ListView({
   list,
-  busy,
   actions,
 }: {
   list: ViewList;
-  busy: boolean;
   actions: ViewActions;
 }) {
   const [overrides, setOverrides] = useState<Map<string, Partial<ViewItem>>>(
@@ -36,6 +37,8 @@ export function ListView({
   );
   const [editing, setEditing] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
+  // All the items inline: the host gave no full screen.
+  const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState("");
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
@@ -65,7 +68,15 @@ export function ListView({
 
   const items = list.items.map((i) => ({ ...i, ...overrides.get(i.item_id) }));
   const { open, done } = splitChecked(items);
-  const groups = groupItems(open);
+  const all = groupItems(open);
+  const { groups, hidden } =
+    actions.fullscreen || expanded
+      ? { groups: all, hidden: 0 }
+      : limitGroups(all, INLINE_ITEMS);
+
+  const showAll = async () => {
+    if (!(await actions.expand())) setExpanded(true);
+  };
 
   const toggle = (item: ViewItem) => {
     const checked = !item.checked;
@@ -133,25 +144,51 @@ export function ListView({
 
   return (
     <section aria-labelledby="list-name">
-      <header className="bar">
-        <button type="button" className="ghost" onClick={actions.index}>
-          {t.allLists}
-        </button>
-        <button
-          type="button"
-          className="ghost"
-          onClick={actions.refresh}
-          disabled={busy}
-        >
-          {t.refresh}
-        </button>
-      </header>
       <h1 id="list-name">
         {list.name}
         {list.private && <span className="badge">{t.private}</span>}
       </h1>
 
-      {/* No <form> submit: the frame of a host can block forms (no
+      {items.length === 0 ? (
+        <p className="quiet">{t.empty}</p>
+      ) : open.length === 0 ? (
+        <p className="quiet">{t.allChecked}</p>
+      ) : (
+        groups.map((group) => (
+          <div className="group" key={group.label ?? ""}>
+            {group.label !== null || all.length > 1 ? (
+              <h2>{group.label ?? copy.sections.other}</h2>
+            ) : null}
+            <ul>{group.items.map(row)}</ul>
+          </div>
+        ))
+      )}
+
+      {hidden > 0 && (
+        <button type="button" className="secondary wide" onClick={showAll}>
+          {t.showAll(open.length)}
+        </button>
+      )}
+
+      {done.length > 0 && (
+        <div className="group done">
+          <button
+            type="button"
+            className="fold"
+            aria-expanded={showDone}
+            onClick={() => setShowDone((v) => !v)}
+          >
+            <svg viewBox="0 0 10 10" aria-hidden="true">
+              <path d="M3.5 2 6.5 5l-3 3" />
+            </svg>
+            {t.checked(done.length)}
+          </button>
+          {showDone && <ul>{done.map(row)}</ul>}
+        </div>
+      )}
+
+      {/* The action at the bottom of the card (design guidelines). No
+          <form> submit: the frame of a host can block forms (no
           allow-forms in its sandbox). Enter and the button do it. */}
       <div className="add">
         <input
@@ -172,38 +209,6 @@ export function ListView({
           {t.add}
         </button>
       </div>
-
-      {items.length === 0 ? (
-        <p className="quiet">{t.empty}</p>
-      ) : open.length === 0 ? (
-        <p className="quiet">{t.allChecked}</p>
-      ) : (
-        groups.map((group) => (
-          <div className="group" key={group.label ?? ""}>
-            {group.label !== null || groups.length > 1 ? (
-              <h2>{group.label ?? copy.sections.other}</h2>
-            ) : null}
-            <ul>{group.items.map(row)}</ul>
-          </div>
-        ))
-      )}
-
-      {done.length > 0 && (
-        <div className="group done">
-          <button
-            type="button"
-            className="fold"
-            aria-expanded={showDone}
-            onClick={() => setShowDone((v) => !v)}
-          >
-            <svg viewBox="0 0 10 10" aria-hidden="true">
-              <path d="M3.5 2 6.5 5l-3 3" />
-            </svg>
-            {t.checked(done.length)}
-          </button>
-          {showDone && <ul>{done.map(row)}</ul>}
-        </div>
-      )}
     </section>
   );
 }
@@ -233,17 +238,21 @@ function ItemRow({
   const host = item.url ? urlHost(item.url) : "";
   return (
     <li className={item.checked ? "item checked" : "item"}>
-      <input
-        type="checkbox"
-        className="check"
-        checked={item.checked}
-        onChange={onToggle}
-        aria-label={(item.checked ? t.uncheck : t.check)(item.name)}
-      />
+      {/* The label makes a 44 px target round the small check. */}
+      <label className="hit">
+        <input
+          type="checkbox"
+          className="check"
+          checked={item.checked}
+          onChange={onToggle}
+          aria-label={(item.checked ? t.uncheck : t.check)(item.name)}
+        />
+      </label>
       {/* Only the name is in the edit button: its label must have the
           text that it shows (WCAG 2.5.3). */}
       <div className="body">
         <span className="name">
+          {/* Its target covers the name and the notes (.body). */}
           <button type="button" onClick={onEdit} aria-label={t.edit(item.name)}>
             {item.name}
           </button>

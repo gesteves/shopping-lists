@@ -52,7 +52,9 @@ const file = (ext) => {
   if (!found) throw new Error(`esbuild gave no ${ext} file`);
   return found.text;
 };
-// The text must not close its own element.
+// The color-scheme tag stops an opaque backdrop behind the frame on the
+// first paint (transparent theming). The text must not close its own
+// element.
 const js = file(".js").replaceAll("</script", "<\\/script");
 const css = file(".css").replaceAll("</style", "<\\/style");
 
@@ -61,6 +63,7 @@ const html = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <style>${css}</style>
 </head>
 <body>

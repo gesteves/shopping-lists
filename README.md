@@ -37,6 +37,7 @@ A private household shopping list app. It is a mobile-first web app that you ins
 **Claude**
 
 - A remote MCP server at `/mcp`. Claude (claude.ai, Claude Desktop, Claude Code, and Duet) can read the lists, add and check items, and do all other list actions.
+- MCP Apps support: in a client that shows apps (such as claude.ai), Shopping Lists shows interactive widgets. In these views, you can check items off, change the quantity, edit items, and add items.
 - Changes from Claude show as "Sam (via Claude)".
 - Claude connects with OAuth through the same Google sign-in. Settings shows the connector URL and the connected apps, and you can disconnect each app.
 

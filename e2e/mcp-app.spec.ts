@@ -12,6 +12,7 @@ import {
   mcpCall,
   pullAll,
   pushLists,
+  pushOps,
   scanSchemes,
 } from "./helpers";
 
@@ -28,7 +29,11 @@ const hostScript = buildSync({
   logLevel: "error",
 }).outputFiles[0].text;
 
-/** Opens the host page, with tool calls to /mcp as the token owner. */
+/**
+ * Opens the host page, with tool calls to /mcp as the token owner. The page
+ * paints the chat surface in light and dark, as Claude does: the view has
+ * no background of its own (#206).
+ */
 async function openHost(page: Page, token: string) {
   await page.exposeFunction(
     "hostCallTool",
@@ -43,10 +48,17 @@ async function openHost(page: Page, token: string) {
   await page.route(`${HOST}/**`, (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Host</title></head><body><main><script>${hostScript}</script></main></body></html>`,
+      body: `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><style>body { background: light-dark(#ffffff, #262624); }</style><title>Host</title></head><body><main><script>${hostScript}</script></main></body></html>`,
     }),
   );
   await page.goto(`${HOST}/`);
+}
+
+/** The frame of the view. */
+function viewFrame(page: Page) {
+  const frame = page.frames().find((f) => f !== page.mainFrame());
+  if (!frame) throw new Error("The view has no frame");
+  return frame;
 }
 
 /** Calls a tool as Claude does, and gives the view its result. */
@@ -55,15 +67,17 @@ async function showTool(
   token: string,
   name: string,
   args: Record<string, unknown>,
+  options: { fullscreen?: boolean } = {},
 ) {
   const res = await mcpCall(page.request, token, "tools/call", {
     name,
     arguments: args,
   });
   const { result } = (await res.json()) as { result: unknown };
-  await page.evaluate(([html, r]) => window.startView(html, r as never), [
+  await page.evaluate(([html, r, o]) => window.startView(html, r as never, o), [
     VIEW_HTML,
     result,
+    options,
   ] as const);
   return page.frameLocator("iframe");
 }
@@ -91,7 +105,15 @@ test("check, change, and add items in the view", async ({
 
   await expect(view.getByRole("heading", { level: 1, name })).toBeVisible();
   await expect(view.getByText("Unsweetened")).toBeVisible();
+  // axe checks each frame alone: behind a transparent frame, it reads
+  // white. Paint the chat surface of the host in the frame for the scan.
+  await viewFrame(page).evaluate(() => {
+    document.documentElement.style.background = "light-dark(#ffffff, #262624)";
+  });
   await scanSchemes(page, "MCP view");
+  await viewFrame(page).evaluate(() => {
+    document.documentElement.style.background = "";
+  });
 
   // The link of an item opens through the host.
   await view
@@ -158,7 +180,11 @@ test("check, change, and add items in the view", async ({
     .toBe(false);
 });
 
-test("the list index opens a list", async ({ page, request, baseURL }) => {
+test("a tap on a list in the index asks Claude for it (#206)", async ({
+  page,
+  request,
+  baseURL,
+}) => {
   const name = `Index ${randomUUID().slice(0, 8)}`;
   await pushLists(page.request, [{ name, items: ["Apples"] }]);
   const { accessToken } = await connectClient(page, request, baseURL!);
@@ -168,15 +194,94 @@ test("the list index opens a list", async ({ page, request, baseURL }) => {
   await expect(
     view.getByRole("heading", { level: 1, name: t.heading }),
   ).toBeVisible();
-  await view.getByRole("button", { name: new RegExp(`^${name}`) }).click();
-  await expect(view.getByRole("heading", { level: 1, name })).toBeVisible();
-  await expect(
-    view.getByRole("checkbox", { name: t.check("Apples") }),
-  ).toBeVisible();
-
-  // Back to the index.
-  await view.getByRole("button", { name: t.allLists }).click();
+  // The line of the app: the name of the one item (#206).
+  const row = view.getByRole("button", { name: `${name} Apples` });
+  await row.click();
+  await expect
+    .poll(() => page.evaluate(() => window.sentMessages))
+    .toEqual([t.showList(name)]);
+  // No drill-in: the index stays.
   await expect(
     view.getByRole("heading", { level: 1, name: t.heading }),
+  ).toBeVisible();
+});
+
+/** The names of 10 items, in the order that the view shows them. */
+const MANY = Array.from({ length: 10 }, (_, i) => `Item ${i + 1}`);
+
+test("a long list shows its first items inline (#206)", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const [listId] = await pushLists(page.request, [
+    { name: `Long ${randomUUID().slice(0, 8)}`, items: MANY },
+  ]);
+  const { accessToken } = await connectClient(page, request, baseURL!);
+  await openHost(page, accessToken);
+  // The host offers no full screen: the button shows the rest inline.
+  const view = await showTool(page, accessToken, "get_list", {
+    list: listId,
+  });
+  const checks = view.getByRole("checkbox");
+  await expect(checks).toHaveCount(8);
+  await view.getByRole("button", { name: t.showAll(10) }).click();
+  await expect(checks).toHaveCount(10);
+  await expect(view.getByRole("button", { name: t.showAll(10) })).toBeHidden();
+});
+
+test("a long list opens in full screen (#206)", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const [listId] = await pushLists(page.request, [
+    { name: `Full ${randomUUID().slice(0, 8)}`, items: MANY },
+  ]);
+  const { accessToken } = await connectClient(page, request, baseURL!);
+  await openHost(page, accessToken);
+  const view = await showTool(
+    page,
+    accessToken,
+    "get_list",
+    { list: listId },
+    { fullscreen: true },
+  );
+  const checks = view.getByRole("checkbox");
+  await expect(checks).toHaveCount(8);
+  await view.getByRole("button", { name: t.showAll(10) }).click();
+  await expect(checks).toHaveCount(10);
+});
+
+test("a change of the other person shows without a reload (#206)", async ({
+  page,
+  signedInPage,
+  request,
+  baseURL,
+}) => {
+  const name = `Live ${randomUUID().slice(0, 8)}`;
+  const [listId] = await pushLists(page.request, [{ name, items: ["Kale"] }]);
+  // The view polls with a timer: the test moves the clock.
+  await page.clock.install();
+  const { accessToken } = await connectClient(page, request, baseURL!);
+  await openHost(page, accessToken);
+  const view = await showTool(page, accessToken, "get_list", {
+    list: listId,
+  });
+  await expect(
+    view.getByRole("checkbox", { name: t.check("Kale") }),
+  ).toBeVisible();
+
+  // Haley adds an item in the app.
+  const haley = await signedInPage("haley");
+  await pushOps(haley.request, [
+    {
+      type: "addItem",
+      args: { itemId: randomUUID(), listId, name: "Leeks" },
+    },
+  ]);
+  await page.clock.fastForward(16_000);
+  await expect(
+    view.getByRole("checkbox", { name: t.check("Leeks") }),
   ).toBeVisible();
 });

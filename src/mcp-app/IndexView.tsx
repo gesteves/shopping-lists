@@ -1,4 +1,5 @@
-// The list index in the view (#204). A tap on a list opens it in the view.
+// The list index in the view (#204). A tap on a list asks Claude to show
+// it (#206): an inline card has no drill-in (design guidelines).
 import { copy } from "@/copy";
 import type { ViewActions, ViewListRow } from "./logic";
 
@@ -6,26 +7,14 @@ const t = copy.mcpApp;
 
 export function IndexView({
   lists,
-  busy,
   actions,
 }: {
   lists: ViewListRow[];
-  busy: boolean;
   actions: ViewActions;
 }) {
   return (
     <section aria-labelledby="index-heading">
-      <header className="bar">
-        <h1 id="index-heading">{t.heading}</h1>
-        <button
-          type="button"
-          className="ghost"
-          onClick={actions.refresh}
-          disabled={busy}
-        >
-          {t.refresh}
-        </button>
-      </header>
+      <h1 id="index-heading">{t.heading}</h1>
       {lists.length === 0 ? (
         <p className="quiet">{t.noLists}</p>
       ) : (
@@ -35,13 +24,15 @@ export function IndexView({
               <button
                 type="button"
                 className="list-row"
-                onClick={() => actions.open(list.list_id)}
+                onClick={() => actions.showList(list.name)}
               >
                 <span className="name">
                   {list.name}
                   {list.private && <span className="badge">{t.private}</span>}
                 </span>
-                <span className="count">{t.remaining(list.unchecked)}</span>
+                <span className="count">
+                  {list.summary ?? t.remaining(list.unchecked)}
+                </span>
               </button>
             </li>
           ))}

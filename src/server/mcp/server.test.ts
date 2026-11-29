@@ -44,7 +44,7 @@ import {
   createMcpRoute,
 } from "./server";
 import { TOOLS, ToolError, runTool, type ToolDef } from "./tools";
-import { VIEW_URI } from "./view";
+import { HOST_FONTS_ORIGIN, VIEW_URI } from "./view";
 
 const MODERN = "2026-07-28";
 const LEGACY = "2025-11-25";
@@ -279,6 +279,7 @@ describe("tools/list", () => {
     expect(names).toEqual([
       "list_lists",
       "get_list",
+      "list_version",
       "search_items",
       "get_history",
       "create_list",
@@ -463,6 +464,8 @@ describe("tools", () => {
       private: false,
       items: 2,
       unchecked: 2,
+      // No summary from Claude in the tests: the count (#206).
+      summary: "2 items",
     });
 
     const got = await callTool(client, "get_list", { list: listId });
@@ -1317,17 +1320,30 @@ describe("MCP Apps view (#204)", () => {
   it("links get_list and list_lists to the view, and no other tool", async () => {
     const client = await connect("modern");
     const { tools } = await client.listTools();
-    const withView = tools
+    const withMeta = tools
       .filter((t) => t._meta?.ui !== undefined)
       .map((t) => t.name);
-    expect(withView).toEqual(["list_lists", "get_list"]);
-    for (const name of withView) {
+    expect(withMeta).toEqual(["list_lists", "get_list", "list_version"]);
+    for (const name of ["list_lists", "get_list"]) {
       const tool = tools.find((t) => t.name === name)!;
       expect(tool._meta).toEqual({
         ui: { resourceUri: VIEW_URI },
         "ui/resourceUri": VIEW_URI,
       });
     }
+    // Only the view calls list_version: the host hides it from Claude.
+    expect(tools.find((t) => t.name === "list_version")!._meta).toEqual({
+      ui: { resourceUri: VIEW_URI, visibility: ["app"] },
+    });
+  });
+
+  it("names the server with an inline PNG icon (#206)", async () => {
+    const client = await connect("legacy");
+    const [icon] = client.getServerVersion()?.icons ?? [];
+    expect(icon.mimeType).toBe("image/png");
+    expect(icon.src).toMatch(/^data:image\/png;base64,/);
+    // Claude takes an icon of less than 10 KB.
+    expect(icon.src.length).toBeLessThan(10_000);
   });
 
   it("lists the view, and gives it as one HTML page", async () => {
@@ -1353,7 +1369,17 @@ describe("MCP Apps view (#204)", () => {
     expect(page.text).toContain('<div id="root"></div>');
     // The page loads no file: the frame of the host has no network.
     expect(page.text).not.toMatch(/<script[^>]+src=|<link[^>]+href=/);
-    expect(page._meta).toEqual({ ui: { prefersBorder: true } });
+    // Borderless, with a transparent page (#206). The only origin is the
+    // one of the fonts of Claude.
+    expect(page._meta).toEqual({
+      ui: {
+        prefersBorder: false,
+        csp: { resourceDomains: [HOST_FONTS_ORIGIN] },
+      },
+    });
+    expect(page.text).toContain(
+      '<meta name="color-scheme" content="light dark">',
+    );
   });
 
   it("gives the same text and structured output as before", async () => {
@@ -1370,6 +1396,46 @@ describe("MCP Apps view (#204)", () => {
       name: "View #204",
       items: [expect.objectContaining({ name: "Pears" })],
     });
+  });
+
+  it("gives a version that changes with each change of the list (#206)", async () => {
+    const client = await connect("modern");
+    const made = await callTool(client, "create_list", { name: "Poll #206" });
+    const listId = made.structuredContent.list_id as string;
+    const version = async () =>
+      (await callTool(client, "list_version", { list: listId }))
+        .structuredContent.version as string;
+
+    const first = await version();
+    const got = await callTool(client, "get_list", { list: listId });
+    expect(got.structuredContent.version).toBe(first);
+    expect(await version()).toBe(first);
+
+    await callTool(client, "add_items", {
+      list: listId,
+      items: [{ name: "Figs" }],
+    });
+    const added = await version();
+    expect(added).not.toBe(first);
+    await callTool(client, "check_items", { list: listId, items: ["Figs"] });
+    const checked = await version();
+    expect(checked).not.toBe(added);
+    // A delete changes it too: the item rows keep their seq.
+    await callTool(client, "delete_items", { list: listId, items: ["Figs"] });
+    expect(await version()).not.toBe(checked);
+  });
+
+  it("logs a list_version call at debug only (#206)", async () => {
+    const { captureLogs } = await import("@/test/logs");
+    const client = await connect("modern");
+    await callTool(client, "create_list", { name: "Quiet #206" });
+    const logs = captureLogs();
+    try {
+      await callTool(client, "list_version", { list: "Quiet #206" });
+      expect(logs.lines.filter((l) => l.includes("list_version"))).toEqual([]);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it("reads the view for a legacy client too", async () => {

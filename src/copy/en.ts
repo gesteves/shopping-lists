@@ -430,18 +430,21 @@ export const en = {
    */
   mcpApp: {
     title: "Shopping lists",
-    loading: "Loading…",
+    /** Screen reader text of the skeleton before the data comes. */
+    loading: "Loading the list",
     heading: "Lists",
-    /** The button that opens the list index. */
-    allLists: "All lists",
-    refresh: "Refresh",
     private: "Private",
     noLists: "No lists yet. Ask Claude to make one.",
-    empty: "Nothing on this list yet. Add the first item above.",
+    empty: "Nothing on this list yet. Add the first item below.",
     allChecked: "Everything is checked off.",
-    /** The unchecked items of a list, in the index. */
+    /** The unchecked items of a list, in the index (an old output). */
     remaining: (n: number) =>
       n === 0 ? "Nothing to get" : `${items(n)} to get`,
+    /** A tap on a list in the index: a message in the chat (#206). */
+    showList: (name: string) => `Show the ${q(name)} shopping list.`,
+    messageFailed: "Claude didn’t get the message. Try again.",
+    /** The button under the first items of a long list (#206). */
+    showAll: (n: number) => `Show all ${items(n)}`,
     addLabel: "New item",
     addPlaceholder: "Add an item",
     add: "Add",

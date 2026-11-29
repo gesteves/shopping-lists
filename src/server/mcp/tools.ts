@@ -64,6 +64,7 @@ import {
 } from "../history";
 import { applyOps, atomically } from "../ops";
 import { keepOutput, readOutput } from "./outputs";
+import { summaryLine } from "../summary/line";
 import {
   loadCatalog,
   readSectionRows,
@@ -74,10 +75,12 @@ import {
   readDeletedLists,
   readListById,
   readListItems,
+  readListSeq,
   readLiveListRecords,
   readLiveLists,
   readUsers,
   readSectionItemCounts,
+  readUncheckedByList,
   searchLiveItems,
   type ServerItemRecord,
 } from "../queries";
@@ -203,6 +206,11 @@ const itemOut = z.object({
       'The name of the section to show to the user, such as "Dairy, Cheese & Eggs". Null if it is not sorted yet',
     ),
 });
+const versionOut = z
+  .string()
+  .describe(
+    "Changes when the list, its items, or the store sections change. Only the list view uses it",
+  );
 const addedOut = z.object({ by: z.string(), at: z.iso.datetime() });
 const changedOut = addedOut.extend({
   via_claude: z.boolean().describe("True if the change came through Claude"),
@@ -260,6 +268,15 @@ function idMaker(
 
 function quoteNames(names: string[]): string {
   return names.map((n) => `“${n}”`).join(", ");
+}
+
+/**
+ * The version of a list for the list view (#206): the last seq of the list
+ * and its items, and the version of the store sections (a rename changes
+ * the section labels).
+ */
+function listVersion(ctx: ToolContext, list: ListRecord): string {
+  return `${readListSeq(list, ctx.db)}.${loadCatalog(ctx.db).version}`;
 }
 
 /** The live list for a reference, or a ToolError. */
@@ -792,6 +809,11 @@ export interface ToolDef<
    * Apps (#204, src/server/mcp/view.ts). The output stays the same.
    */
   view?: true;
+  /**
+   * True for a tool that only the list view calls (#206): the host does not
+   * show it to Claude (`_meta.ui.visibility`). Its calls log at debug.
+   */
+  appOnly?: true;
   annotations: Annotations;
   input: I;
   output: O;
@@ -849,7 +871,7 @@ export const TOOLS = [
     name: "list_lists",
     title: "List the shopping lists",
     description:
-      "All shopping lists, by name, with the number of items and of unchecked items. It includes the private lists of the user.",
+      "All shopping lists, by name, with the number of items and of unchecked items, and a short line of what to get. It includes the private lists of the user.",
     scope: "lists:read",
     view: true,
     annotations: READ,
@@ -860,18 +882,31 @@ export const TOOLS = [
           private: privateOut,
           items: z.int(),
           unchecked: z.int(),
+          summary: z
+            .string()
+            .describe(
+              'What to get, as the app shows it under the list name: a short summary of the unchecked items, the name of the one item, a count, or "Nothing to get"',
+            ),
         }),
       ),
     }),
-    run: (ctx) => ({
-      lists: readLiveLists(ctx.userId, ctx.db).map((l) => ({
-        list_id: l.list.id,
-        name: l.list.name,
-        private: l.list.private,
-        items: l.itemCount,
-        unchecked: l.uncheckedCount,
-      })),
-    }),
+    run: (ctx) => {
+      const live = readLiveLists(ctx.userId, ctx.db);
+      const unchecked = readUncheckedByList(
+        live.map((l) => l.list.id),
+        ctx.db,
+      );
+      return {
+        lists: live.map((l) => ({
+          list_id: l.list.id,
+          name: l.list.name,
+          private: l.list.private,
+          items: l.itemCount,
+          unchecked: l.uncheckedCount,
+          summary: summaryLine(l.list, unchecked.get(l.list.id) ?? []),
+        })),
+      };
+    },
   }),
 
   defineTool({
@@ -891,6 +926,7 @@ export const TOOLS = [
     }),
     output: listOut.extend({
       private: privateOut,
+      version: versionOut,
       items: z.array(
         itemOut.extend({ added: addedOut, last_changed: changedOut }),
       ),
@@ -907,6 +943,7 @@ export const TOOLS = [
         list_id: list.id,
         name: list.name,
         private: list.private,
+        version: listVersion(ctx, list),
         items: items.map((item) => ({
           ...toItemOut(item, catalog),
           added: { by: who(item.createdBy), at: iso(item.createdAt) },
@@ -917,6 +954,22 @@ export const TOOLS = [
           },
         })),
       };
+    },
+  }),
+
+  defineTool({
+    name: "list_version",
+    title: "Get the version of a list",
+    description:
+      "For the list view only: a value that changes when the list or its items change. The view calls it to know when to load the list again.",
+    scope: "lists:read",
+    appOnly: true,
+    annotations: READ,
+    input: z.object({ list: listRef }),
+    output: listOut.pick({ list_id: true }).extend({ version: versionOut }),
+    run: (ctx, { list: ref }) => {
+      const list = resolveList(ctx, ref);
+      return { list_id: list.id, version: listVersion(ctx, list) };
     },
   }),
 

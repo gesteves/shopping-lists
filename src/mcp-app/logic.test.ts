@@ -3,6 +3,7 @@ import {
   calls,
   editFields,
   groupItems,
+  limitGroups,
   splitChecked,
   stepQuantity,
   urlHost,
@@ -68,6 +69,29 @@ describe("groupItems", () => {
   });
 });
 
+describe("limitGroups (#206)", () => {
+  it("keeps the first items in group order, and counts the others", () => {
+    const [a, b, c, d] = [item(), item(), item(), item()];
+    const groups = [
+      { label: "Bakery", items: [a, b] },
+      { label: "Produce", items: [c] },
+      { label: null, items: [d] },
+    ];
+    expect(limitGroups(groups, 3)).toEqual({
+      groups: [
+        { label: "Bakery", items: [a, b] },
+        { label: "Produce", items: [c] },
+      ],
+      hidden: 1,
+    });
+    expect(limitGroups(groups, 1)).toEqual({
+      groups: [{ label: "Bakery", items: [a] }],
+      hidden: 3,
+    });
+    expect(limitGroups(groups, 8)).toEqual({ groups, hidden: 0 });
+  });
+});
+
 describe("splitChecked", () => {
   it("splits the items and keeps the order", () => {
     const a = item({ checked: true });
@@ -121,7 +145,10 @@ describe("calls", () => {
       name: "get_list",
       arguments: { list: "l" },
     });
-    expect(calls.listLists()).toEqual({ name: "list_lists", arguments: {} });
+    expect(calls.listVersion("l")).toEqual({
+      name: "list_version",
+      arguments: { list: "l" },
+    });
   });
 });
 

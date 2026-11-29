@@ -8,6 +8,7 @@ import {
   eq,
   gt,
   gte,
+  inArray,
   isNotNull,
   isNull,
   like,
@@ -225,6 +226,39 @@ export function readLiveLists(userId: string, db: Reader = getDb()) {
 }
 
 /**
+ * The unchecked live items of the lists, by list ID, with the fields of a
+ * list summary (#206): the name and the quantity.
+ */
+export function readUncheckedByList(
+  listIds: readonly string[],
+  db: Reader = getDb(),
+): Map<string, { name: string; quantity: number }[]> {
+  const byList = new Map<string, { name: string; quantity: number }[]>();
+  if (listIds.length === 0) return byList;
+  const rows = db
+    .select({
+      listId: items.listId,
+      name: items.name,
+      quantity: items.quantity,
+    })
+    .from(items)
+    .where(
+      and(
+        inArray(items.listId, [...listIds]),
+        isNull(items.deletedAt),
+        eq(items.checked, false),
+      ),
+    )
+    .all();
+  for (const { listId, ...item } of rows) {
+    const list = byList.get(listId);
+    if (list) list.push(item);
+    else byList.set(listId, [item]);
+  }
+  return byList;
+}
+
+/**
  * The lists of readLiveLists, in the same order, with no item counts: for a
  * lookup by name.
  */
@@ -249,6 +283,23 @@ export function readListById(id: string, userId: string, db: Reader = getDb()) {
     .where(and(eq(lists.id, id), visibleTo(userId)))
     .get();
   return row && toListRecord(row);
+}
+
+/**
+ * The last seq of a list and of its items, deleted items too (#206). It
+ * changes with each change of the list or its items: the list view in
+ * Claude polls it.
+ */
+export function readListSeq(
+  list: { id: string; seq: number },
+  db: Reader = getDb(),
+) {
+  const row = db
+    .select({ seq: sql<number | null>`max(${items.seq})` })
+    .from(items)
+    .where(eq(items.listId, list.id))
+    .get();
+  return Math.max(list.seq, Number(row?.seq ?? 0));
 }
 
 /** The live items of a list: unchecked first, then the last updated first. */

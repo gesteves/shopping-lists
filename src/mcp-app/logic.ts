@@ -20,6 +20,8 @@ export interface ViewList {
   list_id: string;
   name: string;
   private: boolean;
+  /** Changes when the list changes (#206). The view polls list_version. */
+  version?: string;
   items: ViewItem[];
 }
 
@@ -29,6 +31,8 @@ export interface ViewListRow {
   private: boolean;
   items: number;
   unchecked: number;
+  /** The line of the app under the list name (#206). */
+  summary?: string;
 }
 
 export type ViewData =
@@ -83,6 +87,33 @@ export function groupItems(items: readonly ViewItem[]): ItemGroup[] {
   return result;
 }
 
+/**
+ * The most unchecked items of an inline card (#206). The host caps the
+ * height of an inline card and cuts what does not fit: full screen shows
+ * all the items.
+ */
+export const INLINE_ITEMS = 8;
+
+/**
+ * The first `limit` items of the groups, in their order, and the number of
+ * items that do not show. A group with no item left does not show.
+ */
+export function limitGroups(
+  groups: readonly ItemGroup[],
+  limit: number,
+): { groups: ItemGroup[]; hidden: number } {
+  let left = limit;
+  let hidden = 0;
+  const shown: ItemGroup[] = [];
+  for (const group of groups) {
+    const items = group.items.slice(0, Math.max(0, left));
+    hidden += group.items.length - items.length;
+    left -= items.length;
+    if (items.length > 0) shown.push({ ...group, items });
+  }
+  return { groups: shown, hidden };
+}
+
 /** The unchecked and the checked items, each in the order of the list. */
 export function splitChecked(items: readonly ViewItem[]): {
   open: ViewItem[];
@@ -114,10 +145,16 @@ const key = () => crypto.randomUUID();
 export interface ViewActions {
   /** Runs a write, then loads the list again. False if it failed. */
   write: (call: ToolCall, context: string) => Promise<boolean>;
-  open: (listId: string) => void;
-  index: () => void;
-  refresh: () => void;
   openLink: (url: string) => void;
+  /** Asks Claude to show a list: a message in the chat (#206). */
+  showList: (name: string) => void;
+  /**
+   * Asks the host for full screen. False if the host did not give it: the
+   * view then shows all the items inline.
+   */
+  expand: () => Promise<boolean>;
+  /** True in full screen or in the side panel: no item limit. */
+  fullscreen: boolean;
 }
 
 export const calls = {
@@ -125,7 +162,10 @@ export const calls = {
     name: "get_list",
     arguments: { list: listId },
   }),
-  listLists: (): ToolCall => ({ name: "list_lists", arguments: {} }),
+  listVersion: (listId: string): ToolCall => ({
+    name: "list_version",
+    arguments: { list: listId },
+  }),
   setChecked: (listId: string, itemId: string, checked: boolean): ToolCall => ({
     name: checked ? "check_items" : "uncheck_items",
     arguments: { list: listId, items: [itemId], idempotency_key: key() },

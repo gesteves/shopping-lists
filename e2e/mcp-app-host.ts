@@ -23,14 +23,25 @@ declare global {
     modelContext: string;
     /** The URLs that the view asked the host to open. */
     openedLinks: string[];
-    startView: (html: string, result: ToolResult) => Promise<void>;
+    /** The chat messages that the view sent (#206). */
+    sentMessages: string[];
+    /**
+     * Shows the view. With `fullscreen`, the host offers full screen and
+     * gives it when the view asks (#206).
+     */
+    startView: (
+      html: string,
+      result: ToolResult,
+      options?: { fullscreen?: boolean },
+    ) => Promise<void>;
   }
 }
 
 window.modelContext = "";
 window.openedLinks = [];
+window.sentMessages = [];
 
-window.startView = async (html, result) => {
+window.startView = async (html, result, options = {}) => {
   const frame = document.createElement("iframe");
   frame.title = "View";
   frame.sandbox.add("allow-scripts");
@@ -41,8 +52,27 @@ window.startView = async (html, result) => {
     null,
     { name: "e2e-host", version: "1.0.0" },
     { serverTools: {}, openLinks: {}, updateModelContext: { text: {} } },
-    { hostContext: { platform: "web", displayMode: "inline" } },
+    {
+      hostContext: {
+        platform: "web",
+        displayMode: "inline",
+        availableDisplayModes: options.fullscreen
+          ? ["inline", "fullscreen"]
+          : ["inline"],
+      },
+    },
   );
+  bridge.onrequestdisplaymode = async ({ mode }) => {
+    if (!options.fullscreen) return { mode: "inline" };
+    bridge.sendHostContextChange({ displayMode: mode });
+    return { mode };
+  };
+  bridge.onmessage = async (params) => {
+    for (const block of params.content) {
+      if (block.type === "text") window.sentMessages.push(block.text);
+    }
+    return {};
+  };
   bridge.oncalltool = async (params) =>
     window.hostCallTool(params.name, params.arguments ?? {}) as never;
   bridge.onopenlink = async ({ url }) => {

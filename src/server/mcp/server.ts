@@ -25,9 +25,14 @@ import {
   type ToolContext,
   type ToolDef,
 } from "./tools";
-import { registerView, VIEW_TOOL_META } from "./view";
+import { SERVER_ICON } from "./icon";
+import { APP_ONLY_TOOL_META, registerView, VIEW_TOOL_META } from "./view";
 
-export const SERVER_INFO = { name: "shopping-lists", version: "1.0.0" };
+export const SERVER_INFO = {
+  name: "shopping-lists",
+  version: "1.0.0",
+  icons: [SERVER_ICON],
+};
 
 /** The text of an unexpected error. The model can try again. */
 export const UNEXPECTED_ERROR =
@@ -100,6 +105,8 @@ function register(server: McpServer, ctx: ToolContext, tool: ToolDef) {
       scopeChallenge: requireScopes(tool.scope),
       // A host that supports MCP Apps shows the list view (#204).
       ...(tool.view ? { _meta: VIEW_TOOL_META } : {}),
+      // A tool for the view only, hidden from Claude (#206).
+      ...(tool.appOnly ? { _meta: APP_ONLY_TOOL_META } : {}),
     },
     // The SDK checks the arguments with inputSchema, and the result with
     // outputSchema. The text block has the same JSON, for older clients.
@@ -115,7 +122,11 @@ function register(server: McpServer, ctx: ToolContext, tool: ToolDef) {
       });
       try {
         const out = runTool(ctx, tool, args);
-        log.info("mcp", "call", { ...fields(), result: "ok" });
+        // The view polls an app-only tool (#206): routine traffic.
+        log[tool.appOnly ? "debug" : "info"]("mcp", "call", {
+          ...fields(),
+          result: "ok",
+        });
         return {
           content: [{ type: "text", text: JSON.stringify(out) }],
           structuredContent: out,
