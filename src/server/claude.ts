@@ -9,6 +9,7 @@ import {
   logClaudeResponse,
   type ClaudeFor,
 } from "./claude-log";
+import { elapsed } from "./log";
 
 /** Why there is no output. */
 export type NoOutput =
@@ -33,7 +34,7 @@ export async function requestStructured<T>(
   },
 ): Promise<StructuredResult<T>> {
   const started = performance.now();
-  const ms = () => Math.round(performance.now() - started);
+  const ms = () => elapsed(started);
   let response: Anthropic.Beta.BetaMessage;
   try {
     const result = await client.beta.messages

@@ -483,7 +483,7 @@ export const nameSections = sqliteTable("name_sections", {
   /** False if a person selected it. The classifier never replaces it. */
   auto: integer("auto", { mode: "boolean" }).notNull(),
   /**
-   * SECTIONS_VERSION when the classifier wrote the row. A row of an older
+   * The catalog version when the classifier wrote the row. A row of an older
    * version is sorted again. A row with `auto` false has no version check.
    */
   version: text("version").notNull(),
@@ -590,7 +590,6 @@ export type ItemField = "name" | "quantity" | "notes" | "url";
  * itself (#152), for example the expiry of a checked item.
  */
 export const ACTIVITY_VIA = [...VIA, "system"] as const;
-export type ActivityVia = (typeof ACTIVITY_VIA)[number];
 
 /**
  * The type of an activity row: the op type, or a change that the server

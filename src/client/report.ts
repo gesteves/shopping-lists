@@ -41,7 +41,7 @@ function describe(error: unknown): Pick<ClientLog, "name" | "msg" | "status"> {
  * closed. The sync tries again by itself, thus it is not a bug. The text is
  * different in each browser.
  */
-export function isNetworkError(error: unknown): boolean {
+function isNetworkError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   if (error.name === "AbortError" || error.name === "TimeoutError") return true;
   return (

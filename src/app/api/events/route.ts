@@ -4,7 +4,7 @@ import {
   createEventStream,
   openStreamCount,
 } from "@/server/events";
-import { log } from "@/server/log";
+import { elapsed, log } from "@/server/log";
 import { presenceFor } from "@/server/presence";
 import { readHiddenListIds } from "@/server/queries";
 
@@ -26,7 +26,7 @@ export async function GET(request: Request) {
         log.debug("events", "closed", {
           user: userId,
           reason,
-          ms: Math.round(performance.now() - started),
+          ms: elapsed(started),
           open: openStreamCount(),
         }),
     }),

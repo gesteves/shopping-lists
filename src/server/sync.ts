@@ -11,7 +11,7 @@ import {
   type PushResponse,
 } from "@/shared/sync";
 import { readJson } from "./json";
-import { log } from "./log";
+import { elapsed, log } from "./log";
 import { applyOps, type Actor, type ApplyOptions } from "./ops";
 import { readChanges, readSeqState, readUsers } from "./queries";
 import { readSectionRecords, sectionsTag } from "./sections/catalog";
@@ -61,7 +61,7 @@ export async function handlePush(
     client: body.data.clientId,
     ...countResults(result.results),
     seq: result.seq,
-    ms: Math.round(performance.now() - started),
+    ms: elapsed(started),
   });
   return json(result);
 }
@@ -94,7 +94,8 @@ export function countResults(results: PushResponse["results"]) {
 }
 
 /**
- * GET /api/sync/pull?since=<seq>&limit=<n>. It returns a PullResponse.
+ * GET /api/sync/pull?since=<seq>&seen=<seq>&sections=<tag>&limit=<n>
+ * (pullQuerySchema). It returns a PullResponse.
  *
  * If the cursor is before the last purge, or after the last seq (the server
  * database is older than the client), the response has `reset: true` and
@@ -175,7 +176,7 @@ export function handlePull(
     sections: body.sections?.length,
     more: body.hasMore,
     reset: resetCause,
-    ms: Math.round(performance.now() - started),
+    ms: elapsed(started),
   };
   if (resetCause === "ahead") log.warn("sync", "pull", fields);
   else if (

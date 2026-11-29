@@ -272,7 +272,7 @@ export class SummaryWorker {
 
 /**
  * Start the summary worker in this process, one time. The server calls it
- * at boot (src/instrumentation.ts), only with ANTHROPIC_API_KEY.
+ * at boot (src/instrumentation-node.ts), only with ANTHROPIC_API_KEY.
  */
 export function startSummaryWorker(
   options: SummaryWorkerOptions,
