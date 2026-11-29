@@ -42,6 +42,12 @@ export function ListIndex({ headingLevel = 1 }: { headingLevel?: 1 | 2 }) {
           ))}
         </ul>
       )}
+      {lists !== undefined && (
+        <wa-divider
+          suppressHydrationWarning
+          style={{ "--spacing": "0" }}
+        ></wa-divider>
+      )}
       <CreateListForm />
     </section>
   );
