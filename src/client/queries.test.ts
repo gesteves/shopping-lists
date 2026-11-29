@@ -141,6 +141,28 @@ describe("readListSummaries", () => {
       ],
     );
   });
+
+  it("groups the items of each list (#183)", async () => {
+    await db.lists.bulkPut([list("l", "Oasis"), list("m", "JojaMart")]);
+    await db.items.bulkPut([
+      item("a", 1),
+      { ...item("b", 2), listId: "m" },
+      item("c", 3, true),
+      { ...item("d", 4), listId: "m" },
+      { ...item("e", 5), listId: "m" },
+    ]);
+    expect(
+      (await readListSummaries(db)).map((l) => [
+        l.name,
+        l.remaining,
+        l.total,
+        l.changedAt,
+      ]),
+    ).toEqual([
+      ["JojaMart", 3, 3, 5],
+      ["Oasis", 1, 2, 3],
+    ]);
+  });
 });
 
 describe("readOtherUserNames", () => {

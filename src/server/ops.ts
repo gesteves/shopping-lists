@@ -96,6 +96,11 @@ interface Ctx {
   catalog: Catalog | null;
   /** True if an op changed the store sections. */
   sectionsChanged: boolean;
+  /**
+   * The `private_to` of each list that has activity rows in this call
+   * (privateOwner). setListPrivate removes the entry of its list.
+   */
+  owners: Map<string, string | null>;
 }
 
 /** The live sections in the transaction. A section op reads them again. */
@@ -148,6 +153,7 @@ export function applyOps(
       unsorted: new Set(),
       catalog: null,
       sectionsChanged: false,
+      owners: new Map(),
     };
     const results = ops.map((op) => applyOne(ctx, clock, op));
     return {
@@ -437,7 +443,7 @@ function applyOne(ctx: Ctx, clock: HlcClock, op: Op): OpResult {
 
   // One insert for each row: one insert of many rows can pass the SQLite
   // limit of variables.
-  const owners = new Map<string, string | null>();
+  const { owners } = ctx;
   for (const row of [outcome.activity ?? []].flat()) {
     if (!owners.has(row.listId)) {
       owners.set(row.listId, privateOwner(ctx.tx, row.listId));
@@ -454,6 +460,8 @@ function applyOne(ctx: Ctx, clock: HlcClock, op: Op): OpResult {
         listId: row.listId,
         itemId: row.itemId ?? null,
         snapshot: row.snapshot,
+        // The index of the history finds the moves out of a list (#183).
+        fromListId: row.snapshot.fromListId ?? null,
         at: ctx.now,
         opAt: opTime(op),
         privateTo,
@@ -786,6 +794,8 @@ function setListPrivate(ctx: Ctx, op: OpOf<"setListPrivate">): Outcome {
     .set({ privateTo: op.args.private ? row.createdBy : null })
     .where(eq(activity.listId, row.id))
     .run();
+  // The next activity rows of the list get the new owner.
+  ctx.owners.delete(row.id);
 
   return {
     result: applied(op, true),
@@ -1124,26 +1134,26 @@ function changeItem(
   // A move that did not change the list (it lost on its clock, or the item
   // is on that list) changed only the deleted state: it is a restore, on
   // the list where the item is (#118).
+  // `source` is still the list of the row: an item op does not change it.
   if (op.type === "moveItem" && set.listId === undefined) {
-    const list = getList(ctx, row.listId);
     return {
       result: applied(op, true),
       activity: {
         type: "restoreItem",
         listId: row.listId,
         itemId: row.id,
-        snapshot: { listName: list?.name ?? "", itemName: row.name },
+        snapshot: { listName: source.name, itemName: row.name },
       },
     };
   }
 
-  const list = target ?? getList(ctx, row.listId);
+  const list = target ?? source;
   const snapshot: ActivitySnapshot = {
-    listName: list?.name ?? "",
+    listName: list.name,
     itemName: set.name ?? row.name,
   };
   if (op.type === "moveItem") {
-    snapshot.fromListName = getList(ctx, row.listId)?.name ?? "";
+    snapshot.fromListName = source.name;
     snapshot.fromListId = row.listId;
   }
   if (set.name !== undefined) snapshot.oldName = row.name;
@@ -1182,7 +1192,7 @@ function changeItem(
   }
   return {
     result: applied(op, true),
-    activity: { listId: list?.id ?? row.listId, itemId: row.id, snapshot },
+    activity: { listId: list.id, itemId: row.id, snapshot },
   };
 }
 

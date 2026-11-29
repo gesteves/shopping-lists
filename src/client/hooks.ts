@@ -3,14 +3,13 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useSyncExternalStore } from "react";
 import type { PresenceEntry } from "@/shared/presence";
-import type { ListRecord, UserRecord } from "@/shared/sync";
+import type { ListRecord } from "@/shared/sync";
 import { getClientDb, getMeta } from "./db";
 import { presenceStore, reportPresence, type LocalPresence } from "./presence";
 import {
   readList,
   readListSummaries,
   readLists,
-  readOtherUserNames,
   type ListSummary,
   type ListView,
 } from "./queries";
@@ -82,27 +81,23 @@ export function usePendingCount(): number | undefined {
   );
 }
 
-/** All users, by ID: the names and the avatars. */
-export function useUsers(): Map<string, UserRecord> | undefined {
-  return useLiveQuery(
-    async () =>
-      new Map((await getClientDb().users.toArray()).map((u) => [u.id, u])),
-    [],
-  );
-}
-
-/** The names of the other users, by name. */
-export function useOtherUserNames(): string[] | undefined {
-  return useLiveQuery(() => readOtherUserNames(getClientDb()), []);
-}
+// One read of the users for all the components (#183): see ./users.tsx.
+export { useOtherUserNames, useUsers } from "./users";
 
 const SERVER_STATUS: SyncStatus = { state: "idle", lastSyncAt: null };
 
+// Stable functions (#183): a new subscribe function at each render makes
+// React subscribe again.
+const subscribeSyncStatus = (listener: () => void) =>
+  getSyncEngine().subscribe(listener);
+const getSyncStatus = () => getSyncEngine().getStatus();
+const getServerSyncStatus = () => SERVER_STATUS;
+
 export function useSyncStatus(): SyncStatus {
   return useSyncExternalStore(
-    (listener) => getSyncEngine().subscribe(listener),
-    () => getSyncEngine().getStatus(),
-    () => SERVER_STATUS,
+    subscribeSyncStatus,
+    getSyncStatus,
+    getServerSyncStatus,
   );
 }
 
