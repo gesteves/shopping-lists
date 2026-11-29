@@ -7,13 +7,15 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { createContext, useContext, type ReactNode } from "react";
 import type { UserRecord } from "@/shared/sync";
 import { getClientDb, getMeta } from "./db";
-import { otherUserNames } from "./queries";
+import { isAdminUser, otherUserNames } from "./queries";
 
 interface Users {
   /** All users, by ID. */
   byId: Map<string, UserRecord>;
   /** The names of the other users, by name. */
   others: string[];
+  /** True if the current user is an admin (#200). */
+  admin: boolean;
 }
 
 const UsersContext = createContext<Users | undefined>(undefined);
@@ -29,6 +31,7 @@ export function UsersProvider({ children }: { children: ReactNode }) {
     return {
       byId: new Map(rows.map((u) => [u.id, u])),
       others: otherUserNames(rows, me),
+      admin: isAdminUser(rows, me),
     };
   }, []);
   return <UsersContext value={users}>{children}</UsersContext>;
@@ -45,4 +48,12 @@ export function useUsers(): Map<string, UserRecord> | undefined {
 /** The names of the other users, by name. */
 export function useOtherUserNames(): string[] | undefined {
   return useContext(UsersContext)?.others;
+}
+
+/**
+ * True if the current user is an admin (#200), from the users of the last
+ * pull. Undefined until the first read.
+ */
+export function useIsAdmin(): boolean | undefined {
+  return useContext(UsersContext)?.admin;
 }

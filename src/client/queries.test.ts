@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ItemRecord, ListRecord } from "@/shared/sync";
 import { ClientDb, setMeta } from "./db";
 import {
+  isAdminUser,
   listLine,
   readList,
   readListSummaries,
@@ -174,6 +175,26 @@ describe("readOtherUserNames", () => {
     ]);
     await setMeta(db, "userId", "me");
     expect(await readOtherUserNames(db)).toEqual(["Alex", "Sam"]);
+  });
+});
+
+describe("isAdminUser (#200)", () => {
+  const users = [
+    { id: "me", name: "Penny", image: null, admin: true },
+    { id: "s", name: "Sam", image: null, admin: false },
+    // A row from an older server has no admin.
+    { id: "old", name: "Old", image: null },
+  ];
+
+  it("is true only for an admin", () => {
+    expect(isAdminUser(users, "me")).toBe(true);
+    expect(isAdminUser(users, "s")).toBe(false);
+    expect(isAdminUser(users, "old")).toBe(false);
+  });
+
+  it("is false with no user or an unknown user", () => {
+    expect(isAdminUser(users, undefined)).toBe(false);
+    expect(isAdminUser(users, "nobody")).toBe(false);
   });
 });
 

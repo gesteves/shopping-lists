@@ -15,6 +15,7 @@
     "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env.local --import tsx src/db/migrate.ts",
+    "admin": "node --env-file-if-exists=.env.local scripts/admin.mjs",
     "predev": "npm run assets",
     "assets": "node scripts/build-icons.mjs && node scripts/build-wa-dark.mjs && node scripts/build-base-css.mjs",
     "try:summaries": "tsx --conditions=react-server scripts/try-summaries.ts"

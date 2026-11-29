@@ -683,6 +683,20 @@ export const pushSubscriptions = sqliteTable(
   (t) => [index("push_subscriptions_user_id_idx").on(t.userId)],
 );
 
+/**
+ * The admins (#200). Only an admin can edit the store sections. It is not a
+ * Better Auth field: thus no Better Auth endpoint can read or set it. Set it
+ * with `scripts/admin.mjs`.
+ */
+export const admins = sqliteTable("admins", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(userRef, { onDelete: "cascade" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(now),
+});
+
 /** A user gets no push for a list that they muted. */
 export const listMutes = sqliteTable(
   "list_mutes",

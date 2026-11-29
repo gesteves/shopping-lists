@@ -163,6 +163,12 @@ export interface UserRecord {
   /** The Google given name. */
   name: string;
   image: string | null;
+  /**
+   * True if the user is an admin (#200). The pull sends the users each time,
+   * thus a client gets a change at its next pull. A row from an older server
+   * has no value: read it as false.
+   */
+  admin?: boolean;
 }
 
 export interface PullResponse {
