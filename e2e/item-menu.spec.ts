@@ -1,28 +1,19 @@
 // The "…" menu of an item row (#131): Edit, Move, Copy, Out of stock or In
 // stock, and Delete. See "UI" in docs/PLAN.md.
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page, E2E_SECOND_EMAIL } from "./fixtures";
+import { expect, test, type Page } from "./fixtures";
 import { copy } from "../src/copy";
 import {
-  createList,
   dialog,
   itemAction,
   openList,
   pickList,
   pickOption,
-  signIn,
+  pushLists,
   synced,
   gotoReady,
   reloadReady,
 } from "./helpers";
-
-async function add(page: Page, name: string) {
-  await page.getByLabel(copy.addBar.name).fill(name);
-  await page
-    .getByRole("button", { name: copy.addBar.add, exact: true })
-    .click();
-  await expect(item(page, name)).toBeVisible();
-}
 
 function item(page: Page, name: string) {
   return page.getByRole("checkbox", { name: new RegExp(`^${name}\\b`) });
@@ -39,15 +30,24 @@ function badge(page: Page, name: string) {
     .filter({ hasText: copy.item.outOfStock });
 }
 
-/** Two new lists. The page shows the first one. */
-async function twoLists(page: Page) {
+/**
+ * Two new lists, through the sync API. The first one has the items. The
+ * page shows the first one.
+ */
+async function twoLists(page: Page, items: string[]) {
   const id = randomUUID().slice(0, 8);
   const from = `Store A ${id}`;
   const to = `Store B ${id}`;
-  await createList(page, to);
-  await createList(page, from);
-  await openList(page, from);
-  return { from, to };
+  const [fromId, toId] = await pushLists(page.request, [
+    { name: from, items },
+    { name: to },
+  ]);
+  await gotoReady(page, `/lists/${fromId}`);
+  await expect(
+    page.getByRole("heading", { level: 1, name: from }),
+  ).toBeVisible();
+  for (const name of items) await expect(item(page, name)).toBeVisible();
+  return { from, to, fromId, toId };
 }
 
 /** The menu items of an item, by name. Opens the menu, then closes it. */
@@ -64,12 +64,14 @@ async function menuItems(page: Page, name: string) {
   return names.map((n) => n.trim());
 }
 
-test("the menu edits an item, and the sheet has no Move or Delete", async ({
+test("the menu edits an item; out of stock, delete, and undo show for both people", async ({
   page,
+  signedInPage,
 }) => {
-  await signIn(page);
-  await twoLists(page);
-  await add(page, "Milk");
+  const { fromId } = await twoLists(page, ["Milk"]);
+  const haley = await signedInPage("haley");
+  await gotoReady(haley, `/lists/${fromId}`);
+  await expect(item(haley, "Milk")).toBeVisible();
 
   expect(await menuItems(page, "Milk")).toEqual([
     copy.item.edit,
@@ -94,20 +96,25 @@ test("the menu edits an item, and the sheet has no Move or Delete", async ({
   await expect(sheet).toBeHidden();
   await expect(item(page, "Milk")).toContainText("2%");
 
-  // Delete, then undo.
+  // The other person sees the badge.
+  await itemAction(page, "Milk", copy.item.outOfStock);
+  await expect(badge(page, "Milk")).toBeVisible();
+  await expect(badge(haley, "Milk")).toBeVisible();
+
+  // Delete, then undo: the item comes back for both people.
   await itemAction(page, "Milk", copy.common.delete);
   await expect(item(page, "Milk")).toHaveCount(0);
+  // Undo first: the toast closes after 5 s, and a wait for the other
+  // person can take that long (#176).
   await toast(page, copy.item.deleted("Milk"))
     .getByRole("button", { name: copy.common.undo })
     .click();
   await expect(item(page, "Milk")).toBeVisible();
+  await expect(item(haley, "Milk")).toBeVisible();
 });
 
 test("move and copy an item to another list", async ({ page }) => {
-  await signIn(page);
-  const { to } = await twoLists(page);
-  await add(page, "Eggs");
-  await add(page, "Bread");
+  const { to } = await twoLists(page, ["Eggs", "Bread"]);
 
   // Move: the item goes to the other list.
   await itemAction(page, "Eggs", copy.item.move);
@@ -142,9 +149,7 @@ test("move and copy an item to another list", async ({ page }) => {
 test("the Move dialog: a select, then Move; Cancel changes nothing", async ({
   page,
 }) => {
-  await signIn(page);
-  const { to } = await twoLists(page);
-  await add(page, "Rice");
+  const { to } = await twoLists(page, ["Rice"]);
 
   // The select has the focus, and Move is disabled until a list is
   // selected.
@@ -179,9 +184,7 @@ test("the Move dialog: a select, then Move; Cancel changes nothing", async ({
 test("out of stock: the badge, the offer, in stock, and a check", async ({
   page,
 }) => {
-  await signIn(page);
-  await twoLists(page);
-  await add(page, "Milk");
+  await twoLists(page, ["Milk"]);
 
   // Mark it: a badge, and a toast that offers Move and Copy.
   await itemAction(page, "Milk", copy.item.outOfStock);
@@ -221,12 +224,12 @@ test("out of stock: the badge, the offer, in stock, and a check", async ({
   await expect(badge(page, "Milk")).toHaveCount(0);
 });
 
-test("out of stock, then move from the offer: no badge on the other list", async ({
+test("out of stock, then Move or Copy from the offer: the other list has no badge", async ({
   page,
 }) => {
-  await signIn(page);
-  const { to } = await twoLists(page);
-  await add(page, "Basil");
+  const { to, fromId, toId } = await twoLists(page, ["Basil", "Limes"]);
+
+  // Move from the offer.
   await itemAction(page, "Basil", copy.item.outOfStock);
   await expect(badge(page, "Basil")).toBeVisible();
   await toast(page, copy.item.markedOutOfStock("Basil"))
@@ -234,52 +237,23 @@ test("out of stock, then move from the offer: no badge on the other list", async
     .click();
   await pickList(page, "move", "Basil", to);
   await expect(item(page, "Basil")).toHaveCount(0);
-  await synced(page);
 
-  await gotoReady(page, "/");
-  await openList(page, to);
-  await expect(item(page, "Basil")).toBeVisible();
-  await expect(badge(page, "Basil")).toHaveCount(0);
-});
-
-test("out of stock, then copy from the offer: the copy is in stock", async ({
-  page,
-}) => {
-  await signIn(page);
-  const { from, to } = await twoLists(page);
-  await add(page, "Limes");
+  // Copy from the offer: the item stays out of stock on this list.
   await itemAction(page, "Limes", copy.item.outOfStock);
   await toast(page, copy.item.markedOutOfStock("Limes"))
     .getByRole("button", { name: copy.item.copy })
     .click();
   await pickList(page, "copy", "Limes", to);
   await expect(toast(page, copy.item.copied("Limes", to))).toBeVisible();
-  // The item stays out of stock on this list.
   await expect(badge(page, "Limes")).toBeVisible();
   await synced(page);
 
-  await gotoReady(page, "/");
-  await openList(page, to);
-  await expect(item(page, "Limes")).toBeVisible();
-  await expect(badge(page, "Limes")).toHaveCount(0);
-  await gotoReady(page, "/");
-  await openList(page, from);
-  await expect(badge(page, "Limes")).toBeVisible();
-});
-
-test("the other person sees the badge", async ({ page, browser }) => {
-  await signIn(page);
-  const { from } = await twoLists(page);
-  await add(page, "Rice");
-  await synced(page);
-  const haley = await browser.newPage();
-  try {
-    await signIn(haley, E2E_SECOND_EMAIL, "Haley");
-    await openList(haley, from);
-    await expect(item(haley, "Rice")).toBeVisible();
-    await itemAction(page, "Rice", copy.item.outOfStock);
-    await expect(badge(haley, "Rice")).toBeVisible();
-  } finally {
-    await haley.close();
+  // The moved item and the copy are in stock on the other list.
+  await gotoReady(page, `/lists/${toId}`);
+  for (const name of ["Basil", "Limes"]) {
+    await expect(item(page, name)).toBeVisible();
+    await expect(badge(page, name)).toHaveCount(0);
   }
+  await gotoReady(page, `/lists/${fromId}`);
+  await expect(badge(page, "Limes")).toBeVisible();
 });

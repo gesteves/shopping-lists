@@ -3,6 +3,9 @@ import { expect, test, type Page, E2E_ALLOWED_EMAIL } from "./fixtures";
 import { copy } from "../src/copy";
 import { gotoReady, signOut } from "./helpers";
 
+// These tests sign in themselves: they start signed out.
+test.use({ user: null });
+
 /** Sign in through the stub, as Google would. */
 function stubSignIn(page: Page, email: string, name = "Emily") {
   const params = new URLSearchParams({ email, name });
@@ -21,18 +24,23 @@ function userCount(databasePath: string, email: string): number {
   }
 }
 
-test("a signed-out page request goes to /sign-in", async ({ page }) => {
-  await page.goto("/");
-  await expect(page).toHaveURL("/sign-in");
-});
-
 test(
   "a signed-out API request gets 401",
   { tag: "@once" },
   async ({ request }) => {
-    const res = await request.get("/api/sync/pull?since=0");
-    expect(res.status()).toBe(401);
-    expect(await res.json()).toEqual({ error: "unauthorized" });
+    const pull = await request.get("/api/sync/pull?since=0");
+    expect(pull.status()).toBe(401);
+    expect(await pull.json()).toEqual({ error: "unauthorized" });
+    // The sync and push routes (#177: one test for all of them).
+    const push = await request.post("/api/sync/push", {
+      data: { clientId: "x", ops: [] },
+    });
+    expect(push.status()).toBe(401);
+    expect((await request.get("/api/push/subscriptions")).status()).toBe(401);
+    expect((await request.post("/api/push/test", { data: {} })).status()).toBe(
+      401,
+    );
+    expect((await request.get("/api/push/mutes")).status()).toBe(401);
   },
 );
 
@@ -52,17 +60,19 @@ test("an allowlisted account signs in and out", async ({ page }) => {
   await expect(page).toHaveURL("/sign-in");
 });
 
-test("an account not in the allowlist is rejected", async ({
-  page,
-  databasePath,
-}, testInfo) => {
-  const email = `rejected-${testInfo.project.name}@example.com`;
-  await stubSignIn(page, email);
-  await expect(page).toHaveURL("/sign-in?error=email_not_allowed");
-  await expect(
-    page.getByRole("alert").filter({ hasText: copy.signIn.emailNotAllowed }),
-  ).toBeVisible();
-  await page.goto("/");
-  await expect(page).toHaveURL("/sign-in");
-  expect(userCount(databasePath, email)).toBe(0);
-});
+test(
+  "an account not in the allowlist is rejected",
+  { tag: "@once" },
+  async ({ page, databasePath }) => {
+    const email = "rejected@example.com";
+    await stubSignIn(page, email);
+    await expect(page).toHaveURL("/sign-in?error=email_not_allowed");
+    await expect(
+      page.getByRole("alert").filter({ hasText: copy.signIn.emailNotAllowed }),
+    ).toBeVisible();
+    // A signed-out page request goes to /sign-in.
+    await page.goto("/");
+    await expect(page).toHaveURL("/sign-in");
+    expect(userCount(databasePath, email)).toBe(0);
+  },
+);

@@ -4,7 +4,7 @@
 // not change the result.
 import { expect, test, type Page } from "./fixtures";
 import { copy } from "../src/copy";
-import { signIn, userMenu, signOut } from "./helpers";
+import { gotoReady, signIn, userMenu, signOut } from "./helpers";
 
 // The fake counts the clears in sessionStorage: the count then stays
 // across the redirect of the sign-out.
@@ -59,7 +59,7 @@ test(
   "the app clears the badge at the load and when it comes to the front",
   { tag: "@once" },
   async ({ page }) => {
-    await signIn(page);
+    await gotoReady(page, "/");
     await expect.poll(() => clears(page)).toBeGreaterThanOrEqual(1);
     const before = await clears(page);
 
@@ -72,6 +72,7 @@ test(
 );
 
 test("sign-out clears the badge", { tag: "@once" }, async ({ page }) => {
+  // A sign-out ends the session: sign in for this test only.
   await signIn(page);
   await userMenu(page, copy.header.settings);
   await expect(page).toHaveURL("/settings");

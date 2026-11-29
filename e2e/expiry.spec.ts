@@ -2,8 +2,16 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "./fixtures";
 import { copy } from "../src/copy";
 import { DAY_MS, expiresAt, expiryVariant } from "../src/shared/expiry";
-import { serialize } from "../src/shared/hlc";
-import { dialog, itemAction, pickList, scan, signIn, synced } from "./helpers";
+import {
+  dialog,
+  gotoReady,
+  itemAction,
+  pickList,
+  pushOps,
+  scanSchemes,
+  synced,
+  type TestOp,
+} from "./helpers";
 
 // Days are local calendar days (#112). The browser has a fixed time zone,
 // so that the badges are the same on each machine. The test counts the days
@@ -33,41 +41,33 @@ const ITEMS = [
 
 /** A list with items that were checked long ago, through the sync API. */
 async function seed(page: Page) {
-  const clientId = randomUUID();
   const listId = randomUUID();
   const otherId = randomUUID();
   const name = `Expiry ${randomUUID().slice(0, 8)}`;
   const other = `Expiry move ${randomUUID().slice(0, 8)}`;
   const now = Date.now();
-  let counter = 0;
-  const op = (type: string, args: object, wall: number) => ({
-    opId: randomUUID(),
-    clientId,
-    hlc: serialize({
-      wall: Math.floor(wall),
-      counter: counter++,
-      node: clientId,
-    }),
-    type,
-    args,
-  });
   const created = now - 40 * DAY_MS;
-  const ops = [
-    op("createList", { listId, name }, created),
-    op("createList", { listId: otherId, name: other }, created),
+  const ops: TestOp[] = [
+    { type: "createList", args: { listId, name }, wall: created },
+    {
+      type: "createList",
+      args: { listId: otherId, name: other },
+      wall: created,
+    },
   ];
   const checks: Record<string, number> = {};
   for (const item of ITEMS) {
     const itemId = randomUUID();
     const checkedAt = now - (30 - item.left) * DAY_MS;
     checks[item.name] = Math.floor(checkedAt);
-    ops.push(op("addItem", { itemId, listId, name: item.name }, created));
-    ops.push(op("check", { itemId }, checkedAt));
+    ops.push({
+      type: "addItem",
+      args: { itemId, listId, name: item.name },
+      wall: created,
+    });
+    ops.push({ type: "check", args: { itemId }, wall: checkedAt });
   }
-  const res = await page.request.post("/api/sync/push", {
-    data: { clientId, ops },
-  });
-  expect(res.status()).toBe(200);
+  await pushOps(page.request, ops);
   return { listId, name, other, checks };
 }
 
@@ -82,9 +82,8 @@ function row(page: Page, name: string) {
 test("old checked items show in Older items with a badge, and leave it on a change", async ({
   page,
 }) => {
-  await signIn(page);
   const { listId, name, other, checks } = await seed(page);
-  await page.goto(`/lists/${listId}`);
+  await gotoReady(page, `/lists/${listId}`);
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 
   // The delete that comes soonest is last.
@@ -115,6 +114,8 @@ test("old checked items show in Older items with a badge, and leave it on a chan
   }
   // The checks are on the server, thus no change waits.
   await synced(page);
+  // The badges pass axe, in light and dark.
+  await scanSchemes(page, "older items");
 
   // Uncheck: back in the main list, with no badge.
   await row(page, "Batteries").click();
@@ -144,25 +145,3 @@ test("old checked items show in Older items with a badge, and leave it on a chan
   await expect(older(page).getByRole("checkbox")).toHaveCount(1);
   await expect(row(page, "Foil")).toHaveAttribute("aria-checked", "false");
 });
-
-for (const colorScheme of ["light", "dark"] as const) {
-  test(`the expiry badges pass axe (${colorScheme})`, async ({
-    browser,
-  }, testInfo) => {
-    const context = await browser.newContext({
-      ...testInfo.project.use,
-      colorScheme,
-      timezoneId: ZONE,
-    });
-    const page = await context.newPage();
-    try {
-      await signIn(page);
-      const { listId } = await seed(page);
-      await page.goto(`/lists/${listId}`);
-      await expect(older(page).getByRole("checkbox")).toHaveCount(ITEMS.length);
-      await scan(page, `older items (${colorScheme})`);
-    } finally {
-      await context.close();
-    }
-  });
-}
