@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSections } from "@/client/hooks";
 import { copy } from "@/copy";
-import { SECTIONS_PATH } from "../lists/[id]/section-select";
+import { SECTIONS_PATH } from "@/shared/offline";
 
 /** The "Store sections" part of Settings: the count, and the editor link. */
 export function StoreSectionsSetting() {

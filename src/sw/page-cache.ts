@@ -1,6 +1,7 @@
 // The rules of the page caches (#117). A separate file, so that the tests
 // can use it outside the worker.
 import type { SerwistPlugin } from "serwist";
+import { SECTIONS_PATH } from "../shared/offline";
 
 /** The HTML of the app pages. */
 export const PAGE_CACHE = "pages";
@@ -13,14 +14,18 @@ export const RSC_CACHE = "pages-rsc";
  */
 export const DROP_AT_UPDATE = [RSC_CACHE, "pages-rsc-prefetch", "others"];
 
+/** The app pages with a fixed path. */
+const FIXED_PAGES = new Set(["/", "/settings", SECTIONS_PATH]);
+
 /**
- * An app page that works offline: `/`, `/settings`, and `/lists/<id>`. The
- * list shell (`/lists/shell`) is a list page too. Other pages (sign-in,
- * OAuth consent, `/.well-known/*`) are never cached.
+ * An app page that works offline: `/`, `/settings`, `/settings/sections`
+ * (#182), and `/lists/<id>`. The list shell (`/lists/shell`) is a list page
+ * too. Other pages (sign-in, OAuth consent, `/.well-known/*`) are never
+ * cached.
  */
 export function isAppPage(url: URL): boolean {
   const path = url.pathname;
-  return path === "/" || path === "/settings" || /^\/lists\/[^/]+$/.test(path);
+  return FIXED_PAGES.has(path) || /^\/lists\/[^/]+$/.test(path);
 }
 
 /**

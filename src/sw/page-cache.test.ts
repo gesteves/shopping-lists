@@ -7,6 +7,7 @@ import {
   type CacheLike,
   type FetchLike,
 } from "./page-cache";
+import { OFFLINE_PAGES } from "../shared/offline";
 
 const ORIGIN = "https://lists.example";
 
@@ -35,12 +36,16 @@ function opaqueRedirect(): Response {
 }
 
 describe("isAppPage", () => {
-  it.each(["/", "/settings", "/lists/abc", "/lists/shell", "/?x=1"])(
-    "caches %s",
-    (path) => {
-      expect(isAppPage(new URL(path, ORIGIN))).toBe(true);
-    },
-  );
+  it.each([
+    "/",
+    "/settings",
+    "/settings/sections",
+    "/lists/abc",
+    "/lists/shell",
+    "/?x=1",
+  ])("caches %s", (path) => {
+    expect(isAppPage(new URL(path, ORIGIN))).toBe(true);
+  });
 
   it.each([
     "/sign-in",
@@ -51,8 +56,16 @@ describe("isAppPage", () => {
     "/lists",
     "/lists/a/b",
     "/settings/x",
+    "/settings/sections/x",
   ])("does not cache %s", (path) => {
     expect(isAppPage(new URL(path, ORIGIN))).toBe(false);
+  });
+
+  it("caches each page that the app caches with each page (#182)", () => {
+    expect(OFFLINE_PAGES).toContain("/settings/sections");
+    for (const path of OFFLINE_PAGES) {
+      expect(isAppPage(new URL(path, ORIGIN))).toBe(true);
+    }
   });
 });
 

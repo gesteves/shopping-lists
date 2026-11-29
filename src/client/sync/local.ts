@@ -4,7 +4,14 @@ import { HlcClock, MAX_DRIFT_MS, parse, serialize } from "@/shared/hlc";
 import { opSchema, type Op, type OpRequest } from "@/shared/ops";
 import type { PullResponse } from "@/shared/sync";
 import type { EntityTable } from "dexie";
-import { getMeta, setMeta, type ClientDb, type MetaValues } from "../db";
+import { nameKey } from "@/shared/names";
+import {
+  getMeta,
+  setMeta,
+  withNameKey,
+  type ClientDb,
+  type MetaValues,
+} from "../db";
 import { applyLocal, type LocalState } from "./apply";
 
 /** An op without its envelope: mutate() adds opId, clientId, and hlc. */
@@ -134,6 +141,19 @@ export async function mutateLocal(
                   .filter((i) => i.section === op.args.key)
                   .toArray()
               : [];
+      // An add or a rename takes the section of its name from each list
+      // (localSection), thus load the items with the name too (#182).
+      const name =
+        op.type === "addItem"
+          ? op.args.name
+          : op.type === "updateItem"
+            ? (op.args.fields.name ?? rows[0]?.name)
+            : undefined;
+      if (name !== undefined) {
+        rows.push(
+          ...(await db.items.where("nameKey").equals(nameKey(name)).toArray()),
+        );
+      }
       for (const row of rows) if (row) state.items.set(row.id, row);
 
       const changed = applyLocal(state, op, userId);
@@ -141,7 +161,7 @@ export async function mutateLocal(
         [...changed.lists].map((id) => state.lists.get(id)!),
       );
       await db.items.bulkPut(
-        [...changed.items].map((id) => state.items.get(id)!),
+        [...changed.items].map((id) => withNameKey(state.items.get(id)!)),
       );
       await db.sections.bulkPut(
         [...changed.sections].map((key) => state.sections.get(key)!),
@@ -183,10 +203,21 @@ export async function rebuildView(db: ClientDb): Promise<void> {
       // Write only the rows that changed. A full rewrite at each sync makes
       // large transactions that block the writes of the user.
       await writeChanged(db.lists, state.lists, (r) => r.id);
-      await writeChanged(db.items, state.items, (r) => r.id);
+      await writeChanged(db.items, state.items, (r) => r.id, withNameKey);
       await writeChanged(db.sections, state.sections, (r) => r.key);
     },
   );
+}
+
+/**
+ * True if two values are the same. An array (the hints of a section) is
+ * the same if its items are the same (#182): each read gives a new array.
+ */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
+  }
+  return a === b;
 }
 
 /** True if two flat records have the same keys and values. */
@@ -194,19 +225,24 @@ function sameRecord(a: object, b: object): boolean {
   const ra = a as Record<string, unknown>;
   const rb = b as Record<string, unknown>;
   const keys = new Set([...Object.keys(ra), ...Object.keys(rb)]);
-  for (const key of keys) if (ra[key] !== rb[key]) return false;
+  for (const key of keys) if (!sameValue(ra[key], rb[key])) return false;
   return true;
 }
 
-async function writeChanged<T extends object, K extends keyof T>(
+/**
+ * Write the rows of `next` that are not the same in `table`, and delete the
+ * rows that `next` does not have. `toRow` adds the fields of the view only.
+ */
+async function writeChanged<T extends object, K extends keyof T, R extends T>(
   table: EntityTable<T, K>,
-  next: Map<string, T>,
+  next: Map<string, R>,
   keyOf: (row: T) => string,
+  toRow: (row: R) => T = (row) => row,
 ) {
   const current = await table.toArray();
   const gone = current.filter((row) => !next.has(keyOf(row))).map(keyOf);
   const before = new Map(current.map((row) => [keyOf(row), row]));
-  const changed = [...next.values()].filter((row) => {
+  const changed = [...next.values()].map(toRow).filter((row) => {
     const old = before.get(keyOf(row));
     return !old || !sameRecord(old, row);
   });

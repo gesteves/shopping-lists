@@ -114,6 +114,11 @@ test("the app opens offline, takes a change, and syncs it online", async ({
   await expect(
     page.getByRole("heading", { level: 1, name: other }),
   ).toBeVisible();
+  // The section editor: the app caches it with each page (#182).
+  await page.goto("/settings/sections");
+  await expect(
+    page.getByRole("heading", { level: 1, name: copy.sections.title }),
+  ).toBeVisible();
   // A page that this device never opened gets the offline page.
   await page.goto("/settings");
   await expect(
