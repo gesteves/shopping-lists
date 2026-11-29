@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_ALLOWED_EMAIL, E2E_DATABASE_PATH } from "../playwright.config";
 import { copy } from "../src/copy";
+import { userMenu } from "./helpers";
 
 /** Sign in through the stub, as Google would. */
 function stubSignIn(page: Page, email: string, name = "Emily") {
@@ -40,15 +41,14 @@ test("an allowlisted account signs in and out", async ({ page }) => {
   await stubSignIn(page, E2E_ALLOWED_EMAIL);
   await expect(page).toHaveURL("/");
   await expect(
-    page.getByRole("img", { name: copy.header.signedInAs("Emily") }),
+    page.getByRole("button", { name: copy.header.menu("Emily") }),
   ).toBeVisible();
 
   // A signed-in user does not see the sign-in page.
   await page.goto("/sign-in");
   await expect(page).toHaveURL("/");
 
-  await page.getByRole("link", { name: copy.header.settings }).click();
-  await page.getByRole("button", { name: copy.settings.signOut }).click();
+  await userMenu(page, copy.header.signOut);
   await expect(page).toHaveURL("/sign-in");
   await page.goto("/");
   await expect(page).toHaveURL("/sign-in");

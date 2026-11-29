@@ -8,6 +8,7 @@ import {
   openList,
   signIn,
   synced,
+  userMenuButton,
 } from "./helpers";
 
 /** The visible list index: the page on a phone, the sidebar on a desktop. */
@@ -74,9 +75,7 @@ for (const { width, height, sidebar } of [
     await createList(page, name);
     await openList(page, name);
     // The header is there on the list page too.
-    await expect(
-      page.getByRole("link", { name: copy.header.settings }),
-    ).toBeVisible();
+    await expect(userMenuButton(page)).toBeVisible();
     const aside = page.getByRole("complementary", { name: copy.lists.sidebar });
     if (sidebar) await expect(aside).toBeVisible();
     else {

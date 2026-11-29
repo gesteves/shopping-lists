@@ -28,6 +28,7 @@ declare module "react" {
       "wa-input": Hydrated<"wa-input">;
       "wa-number-input": Hydrated<"wa-number-input">;
       "wa-option": Hydrated<"wa-option">;
+      "wa-random-content": Hydrated<"wa-random-content">;
       "wa-select": Hydrated<"wa-select">;
       "wa-skeleton": Hydrated<"wa-skeleton">;
       "wa-switch": Hydrated<"wa-switch">;

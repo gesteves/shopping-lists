@@ -165,6 +165,14 @@ wa-number-input::part(input) {
   padding-inline: var(--wa-space-2xs);
 }
 
+/* The menu of the user: on a small screen, the trigger is only the
+   avatar, as on the Web Awesome site. The name hides with `sm:inline`. */
+@media (width < 40rem) {
+  .user-menu-trigger::part(caret) {
+    display: none;
+  }
+}
+
 /* The skeleton of a list summary on the way (#143) does not pulse when
    the user asks for less motion. */
 @media (prefers-reduced-motion: reduce) {

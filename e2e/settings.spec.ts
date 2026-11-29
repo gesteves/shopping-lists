@@ -10,6 +10,7 @@ import {
   saveFakeSubscription,
   signIn,
   switchControl,
+  userMenu,
 } from "./helpers";
 
 /** A device with a fake push endpoint, saved through the API. */
@@ -51,7 +52,7 @@ test("turn a device off and on, send a test, and remove it", async ({
 }) => {
   await signIn(page);
   const label = await fakeDevice(page);
-  await page.getByRole("link", { name: copy.header.settings }).click();
+  await userMenu(page, copy.header.settings);
   await expect(
     page.getByRole("heading", { name: copy.settings.title }),
   ).toBeVisible();
@@ -126,7 +127,7 @@ test("mute and unmute a list", async ({ page }, testInfo) => {
     })
     .toBe(true);
 
-  await page.getByRole("link", { name: copy.header.settings }).click();
+  await userMenu(page, copy.header.settings);
   const toggleName = copy.settings.listSwitch(name);
   const toggle = page.getByRole("switch", { name: toggleName });
   await expect(toggle).toBeChecked();
@@ -181,7 +182,7 @@ test("Settings: the list switches show at once, disabled until the mutes load (#
   await signIn(page);
   const name = `Held ${randomUUID().slice(0, 8)}`;
   await createList(page, name);
-  await page.getByRole("link", { name: copy.header.settings }).click();
+  await userMenu(page, copy.header.settings);
   const toggle = page.getByRole("switch", {
     name: copy.settings.listSwitch(name),
   });
