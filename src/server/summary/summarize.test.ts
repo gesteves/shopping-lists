@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { claudeMessage, fakeClaude } from "@/test/fake-claude";
-import { MODEL } from "../notify/summarize";
+import { MODEL } from "../claude";
 import { MAX_SUMMARY, createListSummarizer, summaryInput } from "./summarize";
 
 const items = [

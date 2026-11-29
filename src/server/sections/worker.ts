@@ -14,6 +14,7 @@ import { log } from "../log";
 import { setAutoSections } from "../ops";
 import { loadCatalog } from "./catalog";
 import { MAX_BATCH, type Classifier, type ClassifierConfig } from "./classify";
+import { processSingleton } from "../singleton";
 
 export const SWEEP_MS = 30_000;
 /** The first wait after a failure for a name. It doubles each time. */
@@ -21,7 +22,7 @@ export const RETRY_MS = 60_000;
 export const MAX_RETRY_MS = 30 * 60_000;
 /** The most requests at the same time. */
 export const MAX_IN_FLIGHT = 2;
-const WORKER_KEY = "shopping-lists.section-worker";
+const WORKER_KEY = "section-worker";
 
 interface Entry {
   /** The sectionKey() of the item: its name and notes. */
@@ -239,18 +240,16 @@ export class SectionWorker {
 export function startSectionWorker(
   options: SectionWorkerOptions,
 ): SectionWorker {
-  const KEY = Symbol.for(WORKER_KEY);
-  const store = globalThis as typeof globalThis & { [KEY]?: SectionWorker };
-  if (store[KEY]) return store[KEY];
-  const worker = new SectionWorker(options);
-  bus.on("unsorted", ({ itemIds }) => worker.add(itemIds));
-  bus.on("sections", () => worker.sweep());
-  worker.sweep();
-  setInterval(() => worker.sweep(), SWEEP_MS).unref();
-  store[KEY] = worker;
-  log.info("sections", "started", {
-    model: options.config?.model,
-    thinking: options.config?.thinking ? "on" : "off",
+  return processSingleton(WORKER_KEY, () => {
+    const worker = new SectionWorker(options);
+    bus.on("unsorted", ({ itemIds }) => worker.add(itemIds));
+    bus.on("sections", () => worker.sweep());
+    worker.sweep();
+    setInterval(() => worker.sweep(), SWEEP_MS).unref();
+    log.info("sections", "started", {
+      model: options.config?.model,
+      thinking: options.config?.thinking ? "on" : "off",
+    });
+    return worker;
   });
-  return worker;
 }

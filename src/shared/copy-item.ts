@@ -3,7 +3,7 @@
 // #120): a name that is on the target list already gives no second item.
 // The app and the MCP tool copy_items (#162) use it.
 import { checkedFields } from "./duplicate";
-import { nameKey } from "./names";
+import { findNameMatch } from "./names";
 import type { OpRequest } from "./ops";
 import type { ItemRecord } from "./sync";
 
@@ -29,15 +29,10 @@ export function copyPlan(
   targetItems: readonly ItemRecord[],
   newId: string = crypto.randomUUID(),
 ): CopyPlan {
-  const key = nameKey(item.name);
-  const match = targetItems
-    .filter(
-      (i) =>
-        i.listId === toListId &&
-        i.deletedAt === null &&
-        nameKey(i.name) === key,
-    )
-    .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))[0];
+  const match = findNameMatch(
+    targetItems.filter((i) => i.listId === toListId && i.deletedAt === null),
+    item.name,
+  );
 
   if (!match) {
     return {

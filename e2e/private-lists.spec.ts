@@ -118,7 +118,9 @@ test("a private list shows only to its creator", async ({
   await expect(haley.getByText(copy.list.notFound)).toBeVisible();
 
   // On a shared list, Emily's autocomplete leaves out the private names.
+  // A second shared list: Move needs a target, also in a new database.
   await gotoReady(emily, "/");
+  await createList(emily, uniqueName("Other"));
   await openList(emily, shared);
   const box = emily.getByRole("combobox", { name: copy.addBar.name });
   await box.fill(secret.slice(0, 9).toLowerCase());

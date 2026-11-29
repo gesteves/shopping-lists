@@ -10,6 +10,19 @@ export function nameKey(name: string): string {
 }
 
 /**
+ * The oldest item (by `createdAt`, then `id`) with the name of `name`: the
+ * server merges an add of that name into it.
+ */
+export function findNameMatch<
+  T extends { id: string; name: string; createdAt: number },
+>(items: readonly T[], name: string): T | undefined {
+  const key = nameKey(name);
+  return items
+    .filter((i) => nameKey(i.name) === key)
+    .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))[0];
+}
+
+/**
  * White space, controls, and characters that show nothing (zero-width
  * spaces and joiners, the BOM, the soft hyphen, variation selectors, Hangul
  * fillers), and the braille blank.

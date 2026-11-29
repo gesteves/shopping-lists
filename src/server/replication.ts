@@ -7,6 +7,7 @@
 // If the txid goes up and no upload follows, replication is late from that
 // check. Litestream uploads each change in about one second.
 import "server-only";
+import { processSingleton } from "./singleton";
 
 /** Replication that is late by more than this gives 503. */
 export const MAX_LAG_MS = 5 * 60_000;
@@ -72,11 +73,6 @@ export class ReplicationMonitor {
   }
 }
 
-const KEY = Symbol.for("shopping-lists.replication");
-const store = globalThis as typeof globalThis & {
-  [KEY]?: ReplicationMonitor;
-};
-
 /** Read the metrics. Null if they are not available. */
 export async function fetchSample(
   url: string,
@@ -108,7 +104,9 @@ export async function replicationStatus(
 ): Promise<ReplicationStatus | null> {
   const url = options.url ?? process.env.LITESTREAM_METRICS_URL;
   if (!url) return null;
-  const monitor = options.monitor ?? (store[KEY] ??= new ReplicationMonitor());
+  const monitor =
+    options.monitor ??
+    processSingleton("replication", () => new ReplicationMonitor());
   const sample = await fetchSample(url, options.fetch);
   return monitor.check(sample, options.now ?? Date.now());
 }

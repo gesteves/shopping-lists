@@ -3,14 +3,19 @@
 // docs/PLAN.md. Each failure (an error, a timeout, a refusal, a bad answer)
 // gives null: the worker tries again later, and the page shows the count.
 import "server-only";
-import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { prompts } from "@/prompts";
 import type { SummaryItem } from "@/shared/summary";
-import { requestStructured } from "../claude";
+import {
+  FALLBACK_BETA,
+  MODEL,
+  claudeClient,
+  requestStructured,
+  type ClientOptions,
+} from "../claude";
 import { log } from "../log";
-import { FALLBACK_BETA, MODEL, cleanLine } from "../notify/summarize";
+import { cleanLine } from "../notify/summarize";
 
 /** The server cuts at this. It is more than `prompts.listSummary.length`. */
 export const MAX_SUMMARY = 90;
@@ -37,23 +42,14 @@ export type ListSummarizer = (
   items: SummaryItem[],
 ) => Promise<string | null>;
 
-export interface ListSummarizerOptions {
-  /** For tests. */
-  client?: Pick<Anthropic, "beta">;
-  apiKey?: string;
-}
-
 /**
  * The `summarize` function of the summary worker, or null without
  * ANTHROPIC_API_KEY.
  */
 export function createListSummarizer(
-  options: ListSummarizerOptions = {},
+  options: ClientOptions = {},
 ): ListSummarizer | null {
-  const apiKey = options.apiKey ?? process.env.ANTHROPIC_API_KEY;
-  const client =
-    options.client ??
-    (apiKey ? new Anthropic({ apiKey, timeout: 10_000, maxRetries: 1 }) : null);
+  const client = claudeClient(options, 10_000);
   if (!client) return null;
 
   return async (listName, items) => {

@@ -14,9 +14,10 @@ import {
 import { log } from "../log";
 import { setListSummary } from "../ops";
 import type { ListSummarizer } from "./summarize";
+import { hasProcessSingleton, processSingleton } from "../singleton";
 
 export const TICK_MS = 10_000;
-const WORKER_KEY = "shopping-lists.summary-worker";
+const WORKER_KEY = "summary-worker";
 /**
  * Wait this long after the last change of the items, by default. The env
  * var SUMMARY_QUIET_SECONDS changes it (quietMsFromEnv).
@@ -52,8 +53,7 @@ function seconds(ms: number): string {
 
 /** True if this process runs the summary worker (#143). */
 export function summaryWorkerRunning(): boolean {
-  const KEY = Symbol.for(WORKER_KEY);
-  return !!(globalThis as Record<symbol, unknown>)[KEY];
+  return hasProcessSingleton(WORKER_KEY);
 }
 
 export interface SummaryWorkerOptions {
@@ -277,13 +277,11 @@ export class SummaryWorker {
 export function startSummaryWorker(
   options: SummaryWorkerOptions,
 ): SummaryWorker {
-  const KEY = Symbol.for(WORKER_KEY);
-  const store = globalThis as typeof globalThis & { [KEY]?: SummaryWorker };
-  if (store[KEY]) return store[KEY];
-  const quietMs = options.quietMs ?? quietMsFromEnv();
-  const worker = new SummaryWorker({ ...options, quietMs });
-  log.info("summary", "started", { quiet: quietMs / 1000 });
-  setInterval(() => void worker.tick(), TICK_MS).unref();
-  store[KEY] = worker;
-  return worker;
+  return processSingleton(WORKER_KEY, () => {
+    const quietMs = options.quietMs ?? quietMsFromEnv();
+    const worker = new SummaryWorker({ ...options, quietMs });
+    log.info("summary", "started", { quiet: quietMs / 1000 });
+    setInterval(() => void worker.tick(), TICK_MS).unref();
+    return worker;
+  });
 }

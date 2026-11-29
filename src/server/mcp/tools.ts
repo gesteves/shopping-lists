@@ -43,6 +43,7 @@ import {
   cleanHints,
   labelKey,
   newSectionKey,
+  sortSections,
 } from "@/shared/sections";
 import type {
   ItemRecord,
@@ -73,6 +74,7 @@ import {
   readDeletedLists,
   readListById,
   readListItems,
+  readLiveListRecords,
   readLiveLists,
   readUsers,
   readSectionItemCounts,
@@ -271,7 +273,7 @@ export function resolveList(ctx: ToolContext, ref: string): ListRecord {
       );
     }
   }
-  const live = readLiveLists(ctx.userId, ctx.db).map((l) => l.list);
+  const live = readLiveListRecords(ctx.userId, ctx.db);
   const key = nameKey(ref);
   const matches = live.filter((l) => nameKey(l.name) === key);
   if (matches.length === 1) return matches[0];
@@ -363,9 +365,9 @@ function resolveDeletedList(
     (l) => nameKey(l.name) === key,
   );
   if (deleted) return { list: deleted, live: false };
-  const live = readLiveLists(ctx.userId, ctx.db)
-    .map((l) => l.list)
-    .filter((l) => nameKey(l.name) === key);
+  const live = readLiveListRecords(ctx.userId, ctx.db).filter(
+    (l) => nameKey(l.name) === key,
+  );
   if (live.length === 1) return { list: live[0], live: true };
   if (live.length > 1) {
     throw new ToolError(
@@ -420,7 +422,7 @@ function resolveHistoryList(
     );
   }
   const key = nameKey(ref);
-  const live = readLiveLists(ctx.userId, ctx.db).map((l) => l.list);
+  const live = readLiveListRecords(ctx.userId, ctx.db);
   const liveMatches = live.filter((l) => nameKey(l.name) === key);
   const matches =
     liveMatches.length > 0
@@ -687,6 +689,17 @@ function toItemOut(item: ServerItemRecord, catalog: Catalog) {
   };
 }
 
+/**
+ * The output of each item as it is after the write: an item that the write
+ * removed from the list keeps its values from before.
+ */
+function itemsAfter(ctx: ToolContext, listId: string) {
+  const now = new Map(readListItems(listId, ctx.db).map((i) => [i.id, i]));
+  const catalog = loadCatalog(ctx.db);
+  return (item: ServerItemRecord) =>
+    toItemOut(now.get(item.id) ?? item, catalog);
+}
+
 // --- store sections ----------------------------------------------------------
 
 type SectionRow = ReturnType<typeof readSectionRows>[number];
@@ -808,6 +821,15 @@ export function runTool(
 }
 
 const READ = { readOnlyHint: true } as const;
+
+/** The annotations of a write tool. */
+function write(destructive: boolean, idempotent: boolean): Annotations {
+  return {
+    readOnlyHint: false,
+    destructiveHint: destructive,
+    idempotentHint: idempotent,
+  };
+}
 
 /** The tools, in the order of tools/list. */
 export const TOOLS = [
@@ -1011,11 +1033,7 @@ export const TOOLS = [
     description:
       "Make a new shopping list. Returns its list_id. Fails if a list with the same name exists. A private list is only for the user: the other person does not see it, and it sends no notifications. Use it for a surprise, such as gifts.",
     scope: "lists:write",
-    annotations: {
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: false,
-    },
+    annotations: write(false, false),
     input: z.object({
       name: listName,
       private: z
@@ -1029,12 +1047,12 @@ export const TOOLS = [
       const { name } = input;
       const ids = idMaker(ctx, "create_list", input);
       const listId = ids("list");
-      const same = readLiveLists(ctx.userId, ctx.db).find(
-        (l) => nameKey(l.list.name) === nameKey(name),
+      const same = readLiveListRecords(ctx.userId, ctx.db).find(
+        (l) => nameKey(l.name) === nameKey(name),
       );
       if (same) {
         throw new ToolError(
-          `A list named “${same.list.name}” exists (list_id ${same.list.id}). Use it, or pick another name.`,
+          `A list named “${same.name}” exists (list_id ${same.id}). Use it, or pick another name.`,
         );
       }
       apply(
@@ -1058,11 +1076,7 @@ export const TOOLS = [
     title: "Rename a list",
     description: "Change the name of a list.",
     scope: "lists:write",
-    annotations: {
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: true,
-    },
+    annotations: write(false, true),
     input: z.object({
       list: listRef,
       name: listName,
@@ -1088,11 +1102,7 @@ export const TOOLS = [
     description:
       "Make a list private (only the user sees it and its items, and it sends no notifications), or share it again. Only the person who made the list can. When a list becomes private, it goes away at once for the other person, also the items that they added: confirm with the user first. When it is shared again, the other person sees it with all its items and its history, and gets a notification.",
     scope: "lists:write",
-    annotations: {
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: true,
-    },
+    annotations: write(false, true),
     input: z.object({
       list: listRef,
       private: z.boolean().describe("True for private, false for shared"),
@@ -1118,11 +1128,7 @@ export const TOOLS = [
     description:
       "Delete a list and all its items, for both people (only for the user, if the list is private). Confirm with the user first.",
     scope: "lists:write",
-    annotations: {
-      readOnlyHint: false,
-      destructiveHint: true,
-      idempotentHint: false,
-    },
+    annotations: write(true, false),
     input: z.object({ list: listRef, idempotency_key: idempotencyKey }),
     output: listOut.extend({ deleted_items: z.int() }),
     run: (ctx, input) => {
@@ -1148,11 +1154,7 @@ export const TOOLS = [
     description:
       "Bring back a deleted list with all its items, for both people (only for the user, if the list is private): for example, to undo delete_list. A deleted list stays for 30 days, then it is gone. If a list on the lists now has the same name, rename that list first.",
     scope: "lists:write",
-    annotations: {
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: true,
-    },
+    annotations: write(false, true),
     input: z.object({
       list: listRef.describe("The list_id, or the name of the deleted list"),
       idempotency_key: idempotencyKey,
@@ -1177,12 +1179,12 @@ export const TOOLS = [
       };
       if (live) return { ...out(), result: "not_deleted" as const };
       // Names are references: two live lists with one name are a problem.
-      const clash = readLiveLists(ctx.userId, ctx.db).find(
-        (l) => nameKey(l.list.name) === nameKey(list.name),
+      const clash = readLiveListRecords(ctx.userId, ctx.db).find(
+        (l) => nameKey(l.name) === nameKey(list.name),
       );
       if (clash) {
         throw new ToolError(
-          `The list “${clash.list.name}” has the same name. Rename it with rename_list first, then restore this list (list_id ${list.id}).`,
+          `The list “${clash.name}” has the same name. Rename it with rename_list first, then restore this list (list_id ${list.id}).`,
         );
       }
       apply(
@@ -1201,11 +1203,7 @@ export const TOOLS = [
     description:
       "Add items to a list. An item whose name is already on the list is not added again: if it was checked off, it is unchecked. Its quantity, notes, and url do not change; use update_item for that.",
     scope: "lists:write",
-    annotations: {
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: false,
-    },
+    annotations: write(false, false),
     input: z.object({
       list: listRef,
       items: z
@@ -1279,11 +1277,7 @@ export const TOOLS = [
     description:
       "Change the name, the quantity, the notes, the url, or the store section of an item, or mark it out of stock or in stock. A change of the section only does not uncheck the item. A change to a checked item also unchecks it, because the person is going to buy it again. Marking an item out of stock also unchecks it.",
     scope: "lists:write",
-    annotations: {
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: true,
-    },
+    annotations: write(false, true),
     input: z.object({
       list: listRef,
       item: itemRef,
@@ -1337,10 +1331,7 @@ export const TOOLS = [
         );
       }
       apply(ctx, idMaker(ctx, "update_item", input), specs);
-      const after = readListItems(list.id, ctx.db).find(
-        (i) => i.id === item.id,
-      );
-      return toItemOut(after ?? item, catalog);
+      return itemsAfter(ctx, list.id)(item);
     },
   }),
 
@@ -1353,11 +1344,7 @@ export const TOOLS = [
           ? "Check items off a list, as when they are in the cart. This also marks them in stock."
           : "Uncheck items, so they are to buy again.",
       scope: "lists:write",
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-      },
+      annotations: write(false, true),
       input: z.object({
         list: listRef,
         items: itemRefs,
@@ -1379,14 +1366,10 @@ export const TOOLS = [
             args: { itemId: i.id },
           })),
         );
-        const now = new Map(
-          readListItems(list.id, ctx.db).map((i) => [i.id, i]),
-        );
-        const catalog = loadCatalog(ctx.db);
         return {
           list_id: list.id,
           name: list.name,
-          items: items.map((i) => toItemOut(now.get(i.id) ?? i, catalog)),
+          items: items.map(itemsAfter(ctx, list.id)),
         };
       },
     }),
@@ -1398,11 +1381,7 @@ export const TOOLS = [
     description:
       "Remove items from a list, for both people. Confirm with the user first.",
     scope: "lists:write",
-    annotations: {
-      readOnlyHint: false,
-      destructiveHint: true,
-      idempotentHint: true,
-    },
+    annotations: write(true, true),
     input: z.object({
       list: listRef,
       items: itemRefs,
@@ -1438,11 +1417,7 @@ export const TOOLS = [
     description:
       'Bring back deleted items of a list, for both people (only for the user, on a private list): for example, to undo delete_items or clear_checked, or to get back an item that expired. A deleted item stays for 30 days, then it is gone: add it again with add_items. A restored item keeps its checked state, but an item that was checked off 29 days ago or more comes back unchecked: else it expires again. An item whose name is on the list now does not come back. Call get_history with the list and actions ["deleted", "expired"] to find the deleted items.',
     scope: "lists:write",
-    annotations: {
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: true,
-    },
+    annotations: write(false, true),
     input: z.object({
       list: listRef,
       items: itemRefs.describe(
@@ -1514,15 +1489,12 @@ export const TOOLS = [
         ]),
         ["restoreItem"],
       );
-      const after = new Map(
-        readListItems(list.id, ctx.db).map((i) => [i.id, i]),
-      );
-      const catalog = loadCatalog(ctx.db);
+      const out = itemsAfter(ctx, list.id);
       return {
         list_id: list.id,
         name: list.name,
         items: [...results.values()].map(({ item, result }) => ({
-          ...toItemOut(after.get(item.id) ?? item, catalog),
+          ...out(item),
           result,
         })),
       };
@@ -1535,11 +1507,7 @@ export const TOOLS = [
     description:
       "Move items from one list to another list. A move unchecks a checked item, and marks an out-of-stock item in stock. Both lists must be private, or both shared: to get an item across, use copy_items.",
     scope: "lists:write",
-    annotations: {
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: true,
-    },
+    annotations: write(false, true),
     input: z.object({
       list: listRef.describe(
         "The list that has the items now: list_id or name",
@@ -1570,12 +1538,10 @@ export const TOOLS = [
         );
       }
       // A move unchecks the item: return the items as they are now.
-      const after = new Map(readListItems(to.id, ctx.db).map((i) => [i.id, i]));
-      const catalog = loadCatalog(ctx.db);
       return {
         from_list_id: from.id,
         to_list_id: to.id,
-        items: items.map((i) => toItemOut(after.get(i.id) ?? i, catalog)),
+        items: items.map(itemsAfter(ctx, to.id)),
       };
     },
   }),
@@ -1586,11 +1552,7 @@ export const TOOLS = [
     description:
       "Copy items to another list. The copy has the same name, quantity, notes, and url, and the item stays on the first list. If the other list has an item with the same name: a checked one is unchecked, and gets the quantity, the notes, and the url of the copy when they are not the defaults; an unchecked one does not change. Copy works between private and shared lists. To move items, use move_items.",
     scope: "lists:write",
-    annotations: {
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: false,
-    },
+    annotations: write(false, false),
     input: z.object({
       list: listRef.describe("The list that has the items: list_id or name"),
       items: itemRefs,
@@ -1724,11 +1686,7 @@ export const TOOLS = [
       title: bulk.title,
       description: bulk.description,
       scope: "lists:write",
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: bulk.destructive,
-        idempotentHint: !bulk.destructive,
-      },
+      annotations: write(bulk.destructive, !bulk.destructive),
       input: z.object({ list: listRef, idempotency_key: idempotencyKey }),
       output: listOut.extend({ changed_items: z.int() }),
       run: (ctx, input) => {
@@ -1769,9 +1727,11 @@ export const TOOLS = [
     }),
     run: (ctx, { include_deleted }) => {
       const counts = readSectionItemCounts(ctx.userId, ctx.db);
-      const rows = readSectionRows(ctx.db)
-        .filter((r) => include_deleted || r.deletedAt === null)
-        .sort((a, b) => a.label.localeCompare(b.label, "en"));
+      const rows = sortSections(
+        readSectionRows(ctx.db).filter(
+          (r) => include_deleted || r.deletedAt === null,
+        ),
+      );
       return {
         sections: rows.map((row) => ({
           ...toSectionOut(row),
@@ -1788,11 +1748,7 @@ export const TOOLS = [
     description:
       "Add store sections, for all lists. A section with the same label as a live section is not added again. The label of a deleted section brings it back, with the new hints. After the add, the app sorts again each item whose section it selected.",
     scope: "lists:write",
-    annotations: {
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: false,
-    },
+    annotations: write(false, false),
     input: z.object({
       sections: z
         .array(
@@ -1863,11 +1819,7 @@ export const TOOLS = [
     description:
       "Rename store sections, or change their hints (what they have), for all lists. hints replaces all the hints; add_hints and remove_hints change only those hints. After a change, the app sorts again each item whose section it selected.",
     scope: "lists:write",
-    annotations: {
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: true,
-    },
+    annotations: write(false, true),
     input: z.object({
       sections: z
         .array(
@@ -1956,11 +1908,7 @@ export const TOOLS = [
     description:
       "Delete store sections, for all lists and both people. Each item in a deleted section goes back to the section that the app selects, also an item where a person selected that section. restore_sections brings a section back, but not the selections. Confirm with the user first.",
     scope: "lists:write",
-    annotations: {
-      readOnlyHint: false,
-      destructiveHint: true,
-      idempotentHint: true,
-    },
+    annotations: write(true, true),
     input: z.object({
       sections: sectionRefs,
       idempotency_key: idempotencyKey,
@@ -2015,11 +1963,7 @@ export const TOOLS = [
     description:
       "Bring back deleted store sections, for all lists. The items of a section do not come back to it at once: the app sorts them again.",
     scope: "lists:write",
-    annotations: {
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: true,
-    },
+    annotations: write(false, true),
     input: z.object({
       sections: sectionRefs,
       idempotency_key: idempotencyKey,

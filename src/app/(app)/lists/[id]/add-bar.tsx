@@ -17,14 +17,14 @@ import { showToast } from "@/client/toasts";
 import { write as writeOps } from "@/client/write";
 import { isBlankName, nameKey } from "@/shared/names";
 import { pastePlan, pastedNames } from "@/shared/paste";
-import { ITEM_NAME_MAX, NOTES_MAX, QUANTITY_MAX } from "@/shared/ops";
+import { ITEM_NAME_MAX, QUANTITY_MAX } from "@/shared/ops";
 import type { ItemRecord } from "@/shared/sync";
 import { normalizeUrl } from "@/shared/url";
 import { checkedFields, type Entry } from "@/shared/duplicate";
-import { Stepper } from "../../_components/stepper";
-import { UrlField, type UrlFieldHandle } from "../../_components/url-field";
+import type { UrlFieldHandle } from "../../_components/url-field";
 import { ConfirmDialog } from "../../_components/wa";
-import { AUTO, SectionSelect, sectionArg } from "./section-select";
+import { ItemFields } from "./item-fields";
+import { AUTO, sectionArg } from "./section-select";
 
 /**
  * The add bar at the bottom of a list. The name is required. The quantity,
@@ -322,33 +322,19 @@ export function AddBar({
       </div>
       {details && (
         <div id={ids.details} className="mt-3 flex flex-col gap-3">
-          {/* One row: the bar must stay short, or it covers the list. */}
-          <div className="flex items-end gap-3">
-            <Stepper
-              value={quantity}
-              onChange={setQuantity}
-              label={copy.addBar.quantity}
-            />
-            <div className="min-w-0 flex-1">
-              <SectionSelect value={section} onChange={setSection} />
-            </div>
-          </div>
-          <UrlField
-            label={copy.addBar.url}
-            placeholder={copy.addBar.urlPlaceholder}
-            value={url}
-            onChange={setUrl}
-            handleRef={urlField}
+          <ItemFields
+            labels={copy.addBar}
+            compact
+            quantity={quantity}
+            onQuantity={setQuantity}
+            section={section}
+            onSection={setSection}
+            url={url}
+            onUrl={setUrl}
+            urlRef={urlField}
+            notes={notes}
+            onNotes={setNotes}
           />
-          <wa-textarea
-            suppressHydrationWarning
-            label={copy.addBar.notes}
-            value={notes}
-            onInput={(e) => setNotes((e.target as HTMLTextAreaElement).value)}
-            placeholder={copy.addBar.notesPlaceholder}
-            maxlength={NOTES_MAX}
-            rows={2}
-          ></wa-textarea>
         </div>
       )}
       <ConfirmDialog

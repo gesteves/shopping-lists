@@ -14,6 +14,7 @@ import { canPushTo, sendToUser } from "../push";
 import { collapse } from "./collapse";
 import { renderFallback } from "./templates";
 import type { ActivityEvent } from "./types";
+import { processSingleton } from "../singleton";
 
 export interface NotifierOptions {
   db?: Db;
@@ -288,12 +289,10 @@ export class Notifier {
  * (src/instrumentation-node.ts).
  */
 export function startNotifier(options: NotifierOptions = {}): Notifier {
-  const KEY = Symbol.for("shopping-lists.notifier");
-  const store = globalThis as typeof globalThis & { [KEY]?: Notifier };
-  if (store[KEY]) return store[KEY];
-  const notifier = new Notifier(options);
-  log.info("notify", "started");
-  setInterval(() => void notifier.tick(), TICK_MS).unref();
-  store[KEY] = notifier;
-  return notifier;
+  return processSingleton("notifier", () => {
+    const notifier = new Notifier(options);
+    log.info("notify", "started");
+    setInterval(() => void notifier.tick(), TICK_MS).unref();
+    return notifier;
+  });
 }

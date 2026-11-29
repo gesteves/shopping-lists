@@ -6,7 +6,7 @@ import { initials } from "@/client/format";
 import { signOutAndClear, syncBeforeSignOut } from "@/client/sign-out";
 import { showToast } from "@/client/toasts";
 import { copy } from "@/copy";
-import { ConfirmDialog, useWaEvents } from "./wa";
+import { ConfirmDialog, useMenu } from "./wa";
 
 /**
  * The server sign-out, then the browser part (#103, #181). A full load of
@@ -54,20 +54,20 @@ export function UserMenu({
   }
 
   const greeting = useRef<HTMLElement & { randomize(): void }>(null);
-  const menu = useWaEvents<HTMLElement>({
-    // A new greeting at each open. The random content is inside the
-    // dropdown: check the target, as its own events can bubble.
-    "wa-show": (event) => {
-      if (event.target === event.currentTarget) greeting.current?.randomize();
-    },
-    "wa-select": (event) => {
-      const value = (event as CustomEvent<{ item: { value: string } }>).detail
-        .item.value;
+  const menu = useMenu(
+    (value) => {
       // The router, not `href`: a client navigation keeps the app state.
       if (value === "settings") router.push("/settings");
       if (value === "sign-out") void startSignOut();
     },
-  });
+    {
+      // A new greeting at each open. The random content is inside the
+      // dropdown: check the target, as its own events can bubble.
+      "wa-show": (event) => {
+        if (event.target === event.currentTarget) greeting.current?.randomize();
+      },
+    },
+  );
 
   return (
     <>

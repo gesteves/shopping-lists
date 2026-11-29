@@ -4,7 +4,7 @@
 // newer. The next pull and rebuildView() then correct it.
 import { parse } from "@/shared/hlc";
 import { indexSections, isValidSection, localSection } from "@/client/sections";
-import { nameKey } from "@/shared/names";
+import { findNameMatch } from "@/shared/names";
 import { sectionKey } from "@/shared/section-key";
 import type { Op } from "@/shared/ops";
 import { cleanHints, labelKey, type SectionRecord } from "@/shared/sections";
@@ -150,10 +150,7 @@ export function applyLocal(
       const picked = isValidSection(section, index);
       // The server rejects an add to a missing or deleted list.
       if (!liveList(listId) || state.items.has(itemId)) break;
-      const key = nameKey(name);
-      const match = liveItemsOf(listId)
-        .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))
-        .find((i) => nameKey(i.name) === key);
+      const match = findNameMatch(liveItemsOf(listId), name);
       if (match) {
         // Dedupe: the server merges the add into this item. A section in
         // the add is a selection of the person.

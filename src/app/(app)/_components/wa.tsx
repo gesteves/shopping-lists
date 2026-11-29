@@ -1,7 +1,13 @@
 "use client";
 
 // Helpers for Web Awesome components in React (#51).
-import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  type JSX,
+  type ReactNode,
+} from "react";
 import { copy } from "@/copy";
 
 type Listeners = Record<string, (event: Event) => void>;
@@ -27,6 +33,45 @@ export function useWaEvents<T extends HTMLElement>(listeners: Listeners) {
       for (const [type, fn] of added) el.removeEventListener(type, fn);
     };
   }, []);
+}
+
+/**
+ * The listeners of a `<wa-dropdown>`: `onSelect` gets the value of the
+ * selected item. `more` adds listeners of other events.
+ */
+export function useMenu<T extends HTMLElement = HTMLElement>(
+  onSelect: (value: string) => void,
+  more: Listeners = {},
+) {
+  return useWaEvents<T>({
+    ...more,
+    "wa-select": (event) =>
+      onSelect(
+        (event as CustomEvent<{ item: { value: string } }>).detail.item.value,
+      ),
+  });
+}
+
+/**
+ * A `<wa-switch>`. `onToggle` gets the new state, and the switch: a failed
+ * change can set it back.
+ */
+export function Switch({
+  onToggle,
+  ...props
+}: Omit<JSX.IntrinsicElements["wa-switch"], "onChange"> & {
+  onToggle: (checked: boolean, control: HTMLInputElement) => void;
+}) {
+  return (
+    <wa-switch
+      suppressHydrationWarning
+      {...props}
+      onChange={(event) => {
+        const control = event.currentTarget as unknown as HTMLInputElement;
+        onToggle(control.checked, control);
+      }}
+    ></wa-switch>
+  );
 }
 
 /**

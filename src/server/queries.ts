@@ -219,6 +219,20 @@ export function readLiveLists(userId: string, db: Reader = getDb()) {
 }
 
 /**
+ * The lists of readLiveLists, in the same order, with no item counts: for a
+ * lookup by name.
+ */
+export function readLiveListRecords(userId: string, db: Reader = getDb()) {
+  return db
+    .select()
+    .from(lists)
+    .where(and(isNull(lists.deletedAt), visibleTo(userId)))
+    .orderBy(sql`${lists.name} collate nocase`, asc(lists.createdAt))
+    .all()
+    .map(toListRecord);
+}
+
+/**
  * A list by ID that the user can see, tombstone included, or undefined. A
  * private list of another user is undefined (#154).
  */

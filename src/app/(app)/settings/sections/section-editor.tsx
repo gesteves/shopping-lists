@@ -3,9 +3,7 @@
 import { useCallback, useRef, useState, type FormEvent } from "react";
 import { useSectionCounts, useSections } from "@/client/hooks";
 import type { SectionIndex } from "@/client/sections";
-import { showToast } from "@/client/toasts";
-import { useMedia } from "@/client/use-media";
-import { write } from "@/client/write";
+import { showUndo, write } from "@/client/write";
 import { copy } from "@/copy";
 import { isBlankName } from "@/shared/names";
 import {
@@ -17,6 +15,10 @@ import {
   newSectionKey,
   type SectionRecord,
 } from "@/shared/sections";
+import {
+  ResponsiveSheet,
+  useLatched,
+} from "../../_components/responsive-sheet";
 import { useWaEvents } from "../../_components/wa";
 
 /** The section in the sheet: a section to edit, or "new" for an add. */
@@ -126,60 +128,24 @@ function SectionSheet({
   counts: Map<string, number> | undefined;
   onClose: () => void;
 }) {
-  const large = useMedia("(min-width: 64rem)");
-  // Keep the last section while the sheet closes, so its content stays.
-  const [shown, setShown] = useState(editing);
-  if (editing && editing !== shown) setShown(editing);
   // Each open gets a new form, with the values of that time.
-  const [opens, setOpens] = useState(editing ? 1 : 0);
-  const [open, setOpen] = useState(editing !== null);
-  if ((editing !== null) !== open) {
-    setOpen(editing !== null);
-    if (editing) setOpens(opens + 1);
-  }
-
-  const ref = useWaEvents<HTMLElement>({
-    "wa-after-hide": (event) => {
-      // Only the sheet: the fields in it fire their own hide events.
-      if (event.target === event.currentTarget) onClose();
-    },
-  });
-
+  const { shown, opens } = useLatched(editing);
   const label =
     shown && shown !== "new"
       ? copy.sections.editTitle(shown.label)
       : copy.sections.addTitle;
-  const content = shown && sections && (
-    <SectionForm
-      key={`${shown === "new" ? "new" : shown.key}:${opens}`}
-      section={shown === "new" ? null : shown}
-      sections={sections}
-      count={shown === "new" ? 0 : (counts?.get(shown.key) ?? 0)}
-      onDone={onClose}
-    />
-  );
-  return large ? (
-    <wa-dialog
-      suppressHydrationWarning
-      ref={ref}
-      open={editing !== null}
-      label={label}
-      light-dismiss
-    >
-      {content}
-    </wa-dialog>
-  ) : (
-    <wa-drawer
-      suppressHydrationWarning
-      ref={ref}
-      open={editing !== null}
-      label={label}
-      placement="bottom"
-      light-dismiss
-      style={{ "--size": "auto" }}
-    >
-      {content}
-    </wa-drawer>
+  return (
+    <ResponsiveSheet open={editing !== null} label={label} onClose={onClose}>
+      {shown && sections && (
+        <SectionForm
+          key={`${shown === "new" ? "new" : shown.key}:${opens}`}
+          section={shown === "new" ? null : shown}
+          sections={sections}
+          count={shown === "new" ? 0 : (counts?.get(shown.key) ?? 0)}
+          onDone={onClose}
+        />
+      )}
+    </ResponsiveSheet>
   );
 }
 
@@ -279,14 +245,9 @@ function SectionForm({
     const { key } = section;
     if (!(await write({ type: "deleteSection", args: { key } }))) return;
     onDone();
-    showToast({
-      message: copy.sections.deleted(section.label, count),
-      action: {
-        label: copy.common.undo,
-        run: async () => {
-          await write({ type: "restoreSection", args: { key } });
-        },
-      },
+    showUndo(copy.sections.deleted(section.label, count), {
+      type: "restoreSection",
+      args: { key },
     });
   }
 

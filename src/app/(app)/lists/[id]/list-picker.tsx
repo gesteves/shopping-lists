@@ -5,10 +5,10 @@ import { copyPlan } from "@/shared/copy-item";
 import { getClientDb } from "@/client/db";
 import { useLists } from "@/client/hooks";
 import { showToast } from "@/client/toasts";
-import { write } from "@/client/write";
+import { showUndo, write } from "@/client/write";
 import { copy } from "@/copy";
 import type { ItemRecord, ListRecord } from "@/shared/sync";
-import { PrivateIcon } from "../../_components/list-index";
+import { PrivateIcon } from "../../_components/list-actions";
 import { useWaEvents } from "../../_components/wa";
 
 export type PickMode = "move" | "copy";
@@ -164,16 +164,9 @@ async function move(item: ItemRecord, target: ListRecord) {
     args: { itemId: item.id, toListId: target.id },
   });
   if (!ok) return;
-  showToast({
-    message: copy.item.moved(item.name, target.name),
-    action: {
-      label: copy.common.undo,
-      run: () =>
-        void write({
-          type: "moveItem",
-          args: { itemId: item.id, toListId: item.listId },
-        }),
-    },
+  showUndo(copy.item.moved(item.name, target.name), {
+    type: "moveItem",
+    args: { itemId: item.id, toListId: item.listId },
   });
 }
 
@@ -185,13 +178,9 @@ async function copyTo(item: ItemRecord, target: ListRecord) {
   const plan = copyPlan(item, target.id, there);
   if (!(await write(plan.requests))) return;
   if (plan.kind === "add") {
-    showToast({
-      message: copy.item.copied(item.name, target.name),
-      action: {
-        label: copy.common.undo,
-        run: () =>
-          void write({ type: "deleteItem", args: { itemId: plan.itemId } }),
-      },
+    showUndo(copy.item.copied(item.name, target.name), {
+      type: "deleteItem",
+      args: { itemId: plan.itemId },
     });
   } else {
     showToast({

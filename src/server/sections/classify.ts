@@ -2,15 +2,18 @@
 // names. The model is a setting (SECTIONS_MODEL), to compare Sonnet and
 // Haiku. Each failure gives null for the names: the worker tries again.
 import "server-only";
-import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { prompts } from "@/prompts";
 import { SECTION_NONE } from "@/shared/ops";
-import { requestStructured } from "../claude";
+import {
+  FALLBACK_BETA,
+  claudeClient,
+  requestStructured,
+  type ClientOptions,
+} from "../claude";
 import { log } from "../log";
 import type { Section } from "@/shared/sections";
-import { FALLBACK_BETA } from "../notify/summarize";
 
 export const MODELS = {
   sonnet: "claude-sonnet-5-5",
@@ -134,10 +137,7 @@ export function requestParams(config: ClassifierConfig) {
   };
 }
 
-export interface ClassifierOptions {
-  /** For tests. */
-  client?: Pick<Anthropic, "beta">;
-  apiKey?: string;
+export interface ClassifierOptions extends ClientOptions {
   config?: ClassifierConfig;
 }
 
@@ -145,10 +145,7 @@ export interface ClassifierOptions {
 export function createClassifier(
   options: ClassifierOptions = {},
 ): Classifier | null {
-  const apiKey = options.apiKey ?? process.env.ANTHROPIC_API_KEY;
-  const client =
-    options.client ??
-    (apiKey ? new Anthropic({ apiKey, timeout: 15_000, maxRetries: 1 }) : null);
+  const client = claudeClient(options, 15_000);
   if (!client) return null;
   const config = options.config ?? configFromEnv();
 

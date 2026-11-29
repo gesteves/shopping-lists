@@ -9,6 +9,7 @@ import {
 } from "@/shared/presence";
 import { bus } from "./bus";
 import { log } from "./log";
+import { processSingleton } from "./singleton";
 
 /** How often the store removes expired entries. */
 const SWEEP_MS = 5_000;
@@ -130,15 +131,11 @@ export function presenceFor(
   };
 }
 
-const KEY = Symbol.for("shopping-lists.presence");
-const store = globalThis as typeof globalThis & { [KEY]?: PresenceStore };
-
 /** The store of the process, with its sweep timer. */
 export function getPresence(): PresenceStore {
-  if (!store[KEY]) {
+  return processSingleton("presence", () => {
     const presence = new PresenceStore();
     setInterval(() => presence.sweep(), SWEEP_MS).unref();
-    store[KEY] = presence;
-  }
-  return store[KEY];
+    return presence;
+  });
 }

@@ -3,6 +3,7 @@
 import { setGroupBySection, useGroupBySection } from "@/client/sections";
 import { copy } from "@/copy";
 import { KeepScreenOnSwitch } from "../../_components/keep-screen-on";
+import { Switch } from "../../_components/wa";
 
 /**
  * The switches below the list name: "Keep screen on" (#82; Settings has it
@@ -27,19 +28,13 @@ export function ListSwitches({
     <div className="mt-3 flex flex-wrap gap-x-6 gap-y-3">
       <KeepScreenOnSwitch />
       {showGroup && (
-        <wa-switch
-          suppressHydrationWarning
+        <Switch
           disabled={grouped === undefined}
           checked={grouped === true}
-          onChange={(event) =>
-            setGroupBySection(
-              listId,
-              (event.currentTarget as unknown as HTMLInputElement).checked,
-            )
-          }
+          onToggle={(checked) => setGroupBySection(listId, checked)}
         >
           {copy.sections.group}
-        </wa-switch>
+        </Switch>
       )}
     </div>
   );
