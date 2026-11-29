@@ -205,8 +205,12 @@ test("sign-out leaves no data of the user on the device", async ({
   await expect(page).toHaveURL("/sign-in");
   const after = await deviceState(page);
   expect(after.lists).toEqual([]);
-  // The worker does not cache the sign-in page either (#117).
-  expect(after.pages).toEqual([]);
+  // The worker does not cache the sign-in page either (#117). The full load
+  // of the sign-in page gets the manifest again (#181), and the worker can
+  // cache it: it has no data of the user.
+  expect(
+    after.pages.filter((url) => !url.endsWith("/manifest.webmanifest")),
+  ).toEqual([]);
 
   // Offline, the pages of the user are gone too.
   await context.setOffline(true);

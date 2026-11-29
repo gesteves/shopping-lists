@@ -33,6 +33,11 @@ test.beforeEach(async ({ page }) => {
       configurable: true,
       get: () => w.pageVisibility,
     });
+    // As in the browser: an unload (the full load of the sign-in page,
+    // #181) fires `pagehide`, then `visibilitychange` with "hidden".
+    window.addEventListener("pagehide", () => {
+      w.pageVisibility = "hidden";
+    });
   }, CLEARS);
 });
 
