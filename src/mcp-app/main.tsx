@@ -21,7 +21,7 @@ import "./styles.css";
 const t = copy.mcpApp;
 
 /**
- * The time between two checks for changes of the other person (#206).
+ * The time between two checks for changes of the other person (#204).
  * The view checks only while the user can see it.
  */
 const POLL_MS = 15_000;
@@ -90,7 +90,7 @@ function View() {
   const listId = data?.mode === "list" ? data.list.list_id : null;
   const version = data?.mode === "list" ? data.list.version : undefined;
 
-  // Changes of the other person (#206): while the user can see the view,
+  // Changes of the other person (#204): while the user can see the view,
   // ask for the version of the list. A new version loads the list again.
   // A check that fails changes nothing: the next one tries again.
   useEffect(() => {

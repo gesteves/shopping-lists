@@ -271,7 +271,7 @@ function quoteNames(names: string[]): string {
 }
 
 /**
- * The version of a list for the list view (#206): the last seq of the list
+ * The version of a list for the list view (#204): the last seq of the list
  * and its items, and the version of the store sections (a rename changes
  * the section labels).
  */
@@ -810,7 +810,7 @@ export interface ToolDef<
    */
   view?: true;
   /**
-   * True for a tool that only the list view calls (#206): the host does not
+   * True for a tool that only the list view calls (#204): the host does not
    * show it to Claude (`_meta.ui.visibility`). Its calls log at debug.
    */
   appOnly?: true;

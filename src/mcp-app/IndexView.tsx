@@ -1,5 +1,5 @@
 // The list index in the view (#204). A tap on a list asks Claude to show
-// it (#206): an inline card has no drill-in (design guidelines).
+// it (#204): an inline card has no drill-in (design guidelines).
 import { copy } from "@/copy";
 import type { ViewActions, ViewListRow } from "./logic";
 

@@ -32,7 +32,7 @@ const hostScript = buildSync({
 /**
  * Opens the host page, with tool calls to /mcp as the token owner. The page
  * paints the chat surface in light and dark, as Claude does: the view has
- * no background of its own (#206).
+ * no background of its own (#204).
  */
 async function openHost(page: Page, token: string) {
   await page.exposeFunction(
@@ -180,7 +180,7 @@ test("check, change, and add items in the view", async ({
     .toBe(false);
 });
 
-test("a tap on a list in the index asks Claude for it (#206)", async ({
+test("a tap on a list in the index asks Claude for it (#204)", async ({
   page,
   request,
   baseURL,
@@ -194,7 +194,7 @@ test("a tap on a list in the index asks Claude for it (#206)", async ({
   await expect(
     view.getByRole("heading", { level: 1, name: t.heading }),
   ).toBeVisible();
-  // The line of the app: the name of the one item (#206).
+  // The line of the app: the name of the one item (#204).
   const row = view.getByRole("button", { name: `${name} Apples` });
   await row.click();
   await expect
@@ -209,7 +209,7 @@ test("a tap on a list in the index asks Claude for it (#206)", async ({
 /** The names of 10 items, in the order that the view shows them. */
 const MANY = Array.from({ length: 10 }, (_, i) => `Item ${i + 1}`);
 
-test("a long list shows its first items inline (#206)", async ({
+test("a long list shows its first items inline (#204)", async ({
   page,
   request,
   baseURL,
@@ -230,7 +230,7 @@ test("a long list shows its first items inline (#206)", async ({
   await expect(view.getByRole("button", { name: t.showAll(10) })).toBeHidden();
 });
 
-test("a long list opens in full screen (#206)", async ({
+test("a long list opens in full screen (#204)", async ({
   page,
   request,
   baseURL,
@@ -253,7 +253,7 @@ test("a long list opens in full screen (#206)", async ({
   await expect(checks).toHaveCount(10);
 });
 
-test("a change of the other person shows without a reload (#206)", async ({
+test("a change of the other person shows without a reload (#204)", async ({
   page,
   signedInPage,
   request,

@@ -1,4 +1,4 @@
-// Portable tool schemas (#206). zod writes a simple nullable field as
+// Portable tool schemas (#204). zod writes a simple nullable field as
 // `"type": ["string", "null"]`. That is legal JSON Schema, but less
 // portable: a client that maps a tool schema onto a dialect with one `type`
 // (such as the OpenAPI subset of Gemini) can refuse the tool, and the MCP

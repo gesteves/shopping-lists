@@ -1,4 +1,4 @@
-// The app icon for MCP clients (#206), in serverInfo. Claude shows it on
+// The app icon for MCP clients (#204), in serverInfo. Claude shows it on
 // the views, and does not fetch icon URLs: thus an inline PNG, 64 to 128
 // px, less than 10 KB. It is public/icon-192.png at 96 px. To make it
 // again: sips -Z 96 public/icon-192.png --out icon.png, then base64.

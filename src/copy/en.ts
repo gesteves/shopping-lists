@@ -440,10 +440,10 @@ export const en = {
     /** The unchecked items of a list, in the index (an old output). */
     remaining: (n: number) =>
       n === 0 ? "Nothing to get" : `${items(n)} to get`,
-    /** A tap on a list in the index: a message in the chat (#206). */
+    /** A tap on a list in the index: a message in the chat (#204). */
     showList: (name: string) => `Show the ${q(name)} shopping list.`,
     messageFailed: "Claude didn’t get the message. Try again.",
-    /** The button under the first items of a long list (#206). */
+    /** The button under the first items of a long list (#204). */
     showAll: (n: number) => `Show all ${items(n)}`,
     addLabel: "New item",
     addPlaceholder: "Add an item",

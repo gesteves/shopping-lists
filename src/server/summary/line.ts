@@ -1,6 +1,6 @@
 // The line under a list name, as the lists page of the app shows it
 // (listLine in src/client/queries.ts). The MCP tool list_lists gives it
-// (#206). The server has no "updating" state: a summary that is not for
+// (#204). The server has no "updating" state: a summary that is not for
 // the items now gives the count.
 import "server-only";
 import { copy } from "@/copy";

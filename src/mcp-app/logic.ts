@@ -20,7 +20,7 @@ export interface ViewList {
   list_id: string;
   name: string;
   private: boolean;
-  /** Changes when the list changes (#206). The view polls list_version. */
+  /** Changes when the list changes (#204). The view polls list_version. */
   version?: string;
   items: ViewItem[];
 }
@@ -31,7 +31,7 @@ export interface ViewListRow {
   private: boolean;
   items: number;
   unchecked: number;
-  /** The line of the app under the list name (#206). */
+  /** The line of the app under the list name (#204). */
   summary?: string;
 }
 
@@ -88,7 +88,7 @@ export function groupItems(items: readonly ViewItem[]): ItemGroup[] {
 }
 
 /**
- * The most unchecked items of an inline card (#206). The host caps the
+ * The most unchecked items of an inline card (#204). The host caps the
  * height of an inline card and cuts what does not fit: full screen shows
  * all the items.
  */
@@ -146,7 +146,7 @@ export interface ViewActions {
   /** Runs a write, then loads the list again. False if it failed. */
   write: (call: ToolCall, context: string) => Promise<boolean>;
   openLink: (url: string) => void;
-  /** Asks Claude to show a list: a message in the chat (#206). */
+  /** Asks Claude to show a list: a message in the chat (#204). */
   showList: (name: string) => void;
   /**
    * Asks the host for full screen. False if the host did not give it: the

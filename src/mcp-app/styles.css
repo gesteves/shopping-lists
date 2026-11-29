@@ -1,5 +1,5 @@
 /*
- * The list view in Claude (#204, #206). It follows the MCP Apps design
+ * The list view in Claude (#204). It follows the MCP Apps design
  * guidelines of Claude:
  *   - No background of its own: the chat shows through (transparent
  *     theming). The frame is borderless (prefersBorder: false).

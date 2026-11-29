@@ -227,7 +227,7 @@ export function readLiveLists(userId: string, db: Reader = getDb()) {
 
 /**
  * The unchecked live items of the lists, by list ID, with the fields of a
- * list summary (#206): the name and the quantity.
+ * list summary (#204): the name and the quantity.
  */
 export function readUncheckedByList(
   listIds: readonly string[],
@@ -286,7 +286,7 @@ export function readListById(id: string, userId: string, db: Reader = getDb()) {
 }
 
 /**
- * The last seq of a list and of its items, deleted items too (#206). It
+ * The last seq of a list and of its items, deleted items too (#204). It
  * changes with each change of the list or its items: the list view in
  * Claude polls it.
  */

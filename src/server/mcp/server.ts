@@ -99,7 +99,7 @@ function register(server: McpServer, ctx: ToolContext, tool: ToolDef) {
     {
       title: tool.title,
       description: tool.description,
-      // No `type` arrays in the JSON Schema: see portable.ts (#206).
+      // No `type` arrays in the JSON Schema: see portable.ts (#204).
       inputSchema: portable(tool.input),
       outputSchema: portable(tool.output),
       annotations: { ...tool.annotations, openWorldHint: false },
@@ -107,7 +107,7 @@ function register(server: McpServer, ctx: ToolContext, tool: ToolDef) {
       scopeChallenge: requireScopes(tool.scope),
       // A host that supports MCP Apps shows the list view (#204).
       ...(tool.view ? { _meta: VIEW_TOOL_META } : {}),
-      // A tool for the view only, hidden from Claude (#206).
+      // A tool for the view only, hidden from Claude (#204).
       ...(tool.appOnly ? { _meta: APP_ONLY_TOOL_META } : {}),
     },
     // The SDK checks the arguments with inputSchema, and the result with
@@ -124,7 +124,7 @@ function register(server: McpServer, ctx: ToolContext, tool: ToolDef) {
       });
       try {
         const out = runTool(ctx, tool, args);
-        // The view polls an app-only tool (#206): routine traffic.
+        // The view polls an app-only tool (#204): routine traffic.
         log[tool.appOnly ? "debug" : "info"]("mcp", "call", {
           ...fields(),
           result: "ok",

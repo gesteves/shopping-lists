@@ -69,7 +69,7 @@ describe("groupItems", () => {
   });
 });
 
-describe("limitGroups (#206)", () => {
+describe("limitGroups (#204)", () => {
   it("keeps the first items in group order, and counts the others", () => {
     const [a, b, c, d] = [item(), item(), item(), item()];
     const groups = [

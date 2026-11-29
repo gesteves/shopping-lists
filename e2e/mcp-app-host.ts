@@ -23,11 +23,11 @@ declare global {
     modelContext: string;
     /** The URLs that the view asked the host to open. */
     openedLinks: string[];
-    /** The chat messages that the view sent (#206). */
+    /** The chat messages that the view sent (#204). */
     sentMessages: string[];
     /**
      * Shows the view. With `fullscreen`, the host offers full screen and
-     * gives it when the view asks (#206).
+     * gives it when the view asks (#204).
      */
     startView: (
       html: string,

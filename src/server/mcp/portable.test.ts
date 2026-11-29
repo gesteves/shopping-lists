@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { portable, splitTypeUnions } from "./portable";
 
-describe("splitTypeUnions (#206)", () => {
+describe("splitTypeUnions (#204)", () => {
   it("makes anyOf branches of a type array", () => {
     expect(
       splitTypeUnions({
@@ -39,7 +39,7 @@ describe("splitTypeUnions (#206)", () => {
   });
 });
 
-describe("portable (#206)", () => {
+describe("portable (#204)", () => {
   const schema = z.object({ section: z.string().nullable() });
 
   it("writes no type array in the JSON Schema", () => {

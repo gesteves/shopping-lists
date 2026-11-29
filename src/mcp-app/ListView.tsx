@@ -1,7 +1,7 @@
 // One list in the view (#204): add, check, quantity, and edit. A change
 // shows at once (an override on the item), and the next load of the list
 // removes the override: the server data wins. Inline, a long list shows its
-// first items and a button for full screen (#206).
+// first items and a button for full screen (#204).
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { copy } from "@/copy";
 import { ITEM_NAME_MAX, NOTES_MAX } from "@/shared/ops";

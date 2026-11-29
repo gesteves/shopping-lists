@@ -6,7 +6,7 @@ import { summaryKey } from "./worker";
 const milk = { name: "Milk", quantity: 1 };
 const eggs = { name: "Eggs", quantity: 12 };
 
-describe("summaryLine (#206)", () => {
+describe("summaryLine (#204)", () => {
   const none = { summary: null, summaryKey: null };
 
   it("is the same line as the lists page of the app", () => {

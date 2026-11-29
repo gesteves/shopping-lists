@@ -464,7 +464,7 @@ describe("tools", () => {
       private: false,
       items: 2,
       unchecked: 2,
-      // No summary from Claude in the tests: the count (#206).
+      // No summary from Claude in the tests: the count (#204).
       summary: "2 items",
     });
 
@@ -1337,14 +1337,14 @@ describe("MCP Apps view (#204)", () => {
     });
   });
 
-  it("sends no type arrays in the tool schemas (#206)", async () => {
+  it("sends no type arrays in the tool schemas (#204)", async () => {
     const client = await connect("modern");
     const { tools } = await client.listTools();
     // A type array is less portable: the Inspector warns about it.
     expect(JSON.stringify(tools)).not.toMatch(/"type":\[/);
   });
 
-  it("names the server with an inline PNG icon (#206)", async () => {
+  it("names the server with an inline PNG icon (#204)", async () => {
     const client = await connect("legacy");
     const [icon] = client.getServerVersion()?.icons ?? [];
     expect(icon.mimeType).toBe("image/png");
@@ -1376,7 +1376,7 @@ describe("MCP Apps view (#204)", () => {
     expect(page.text).toContain('<div id="root"></div>');
     // The page loads no file: the frame of the host has no network.
     expect(page.text).not.toMatch(/<script[^>]+src=|<link[^>]+href=/);
-    // Borderless, with a transparent page (#206). The only origin is the
+    // Borderless, with a transparent page (#204). The only origin is the
     // one of the fonts of Claude.
     expect(page._meta).toEqual({
       ui: {
@@ -1405,9 +1405,9 @@ describe("MCP Apps view (#204)", () => {
     });
   });
 
-  it("gives a version that changes with each change of the list (#206)", async () => {
+  it("gives a version that changes with each change of the list (#204)", async () => {
     const client = await connect("modern");
-    const made = await callTool(client, "create_list", { name: "Poll #206" });
+    const made = await callTool(client, "create_list", { name: "Poll #204" });
     const listId = made.structuredContent.list_id as string;
     const version = async () =>
       (await callTool(client, "list_version", { list: listId }))
@@ -1432,13 +1432,13 @@ describe("MCP Apps view (#204)", () => {
     expect(await version()).not.toBe(checked);
   });
 
-  it("logs a list_version call at debug only (#206)", async () => {
+  it("logs a list_version call at debug only (#204)", async () => {
     const { captureLogs } = await import("@/test/logs");
     const client = await connect("modern");
-    await callTool(client, "create_list", { name: "Quiet #206" });
+    await callTool(client, "create_list", { name: "Quiet #204" });
     const logs = captureLogs();
     try {
-      await callTool(client, "list_version", { list: "Quiet #206" });
+      await callTool(client, "list_version", { list: "Quiet #204" });
       expect(logs.lines.filter((l) => l.includes("list_version"))).toEqual([]);
     } finally {
       vi.restoreAllMocks();

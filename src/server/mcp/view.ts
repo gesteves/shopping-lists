@@ -28,7 +28,7 @@ export const VIEW_TOOL_META = {
 };
 
 /**
- * The `_meta` of a tool that only the view calls (#206). The host does not
+ * The `_meta` of a tool that only the view calls (#204). The host does not
  * show it to Claude. Another client ignores `_meta`.
  */
 export const APP_ONLY_TOOL_META = {
