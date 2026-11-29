@@ -607,6 +607,13 @@ export const en = {
     lists: "List notifications",
     listsHint: "Turn off a list to mute it on all your devices.",
     listSwitch: (list: string) => `Notifications about ${list}`,
+    /** The display name (#212). */
+    profile: "Profile",
+    displayName: "Display name",
+    displayNameHint: (googleName: string) =>
+      `The other person sees this name, also in notifications. Leave it empty to use your Google name, ${googleName}.`,
+    displayNameSaved: "Your name is saved.",
+    displayNameFailed: "Your name didn’t change. Try again.",
     screen: "Screen",
     keepScreenOn: "Keep screen on",
     keepScreenOnHint:
