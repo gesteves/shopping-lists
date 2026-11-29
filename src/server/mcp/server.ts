@@ -15,7 +15,15 @@ import { appOrigin, mcpResource } from "@/lib/oauth";
 import { prompts } from "@/prompts";
 import { log } from "../log";
 import { isLoggedRefusal, withMcpAuth } from "./auth";
-import { TOOLS, ToolError, type ToolContext, type ToolDef } from "./tools";
+import { SECTION_HINTS_MAX } from "@/shared/sections";
+import {
+  SECTIONS_PER_CALL,
+  TOOLS,
+  ToolError,
+  runTool,
+  type ToolContext,
+  type ToolDef,
+} from "./tools";
 
 export const SERVER_INFO = { name: "shopping-lists", version: "1.0.0" };
 
@@ -34,6 +42,16 @@ function userIdOf(authInfo: AuthInfo | undefined): string {
   return userId;
 }
 
+/**
+ * The most array elements and object members in the arguments of one tool
+ * call (the SDK counts them). It must be at least the count of the largest
+ * input that a schema accepts (#178). That is update_sections: 2 members
+ * (sections, idempotency_key), and 50 entries, each with 5 members and 3
+ * lists of 40 hints: 2 + 50 × (1 + 5 + 3 × 40) = 6302. add_items is 603.
+ */
+export const MAX_TOOL_INPUT_ELEMENTS =
+  2 + SECTIONS_PER_CALL * (1 + 5 + 3 * SECTION_HINTS_MAX);
+
 /** A server for one request and one caller. */
 export function buildMcpServer(ctx: ToolContext): McpServer {
   const server = new McpServer(SERVER_INFO, {
@@ -43,8 +61,7 @@ export function buildMcpServer(ctx: ToolContext): McpServer {
       "tools/list": { ttlMs: 60 * 60_000, cacheScope: "private" },
       "server/discover": { ttlMs: 60 * 60_000, cacheScope: "private" },
     },
-    // The largest add_items call: 100 items with 3 fields.
-    maxToolInputElements: 1000,
+    maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
   });
 
   for (const tool of TOOLS) register(server, ctx, tool as ToolDef);
@@ -76,7 +93,7 @@ function register(server: McpServer, ctx: ToolContext, tool: ToolDef) {
         ms: Math.round(performance.now() - started),
       });
       try {
-        const out = tool.run(ctx, args);
+        const out = runTool(ctx, tool, args);
         log.info("mcp", "call", { ...fields(), result: "ok" });
         return {
           content: [{ type: "text", text: JSON.stringify(out) }],

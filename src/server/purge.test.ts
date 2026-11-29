@@ -5,7 +5,7 @@ import { items, lists } from "@/db/schema";
 import { HlcClock, serialize } from "@/shared/hlc";
 import { opSchema, type Op } from "@/shared/ops";
 import { SAM, createTestDb } from "@/test/db";
-import { activity, processedOps } from "@/db/schema";
+import { activity, mcpOutputs, processedOps } from "@/db/schema";
 import { bus } from "./bus";
 import { applyOps, expireCheckedItems } from "./ops";
 import {
@@ -25,6 +25,7 @@ const RESULT: PurgeResult = {
   lists: 1,
   items: 2,
   processedOps: 3,
+  mcpOutputs: 0,
   tombstoned: 0,
   purgedSeq: 5,
 };
@@ -324,9 +325,25 @@ describe("purgeTombstones", () => {
       lists: 0,
       items: 0,
       processedOps: 0,
+      mcpOutputs: 0,
       tombstoned: 0,
       purgedSeq: 0,
     });
+  });
+
+  it("keeps the stored MCP outputs for 180 days (#178)", () => {
+    const old = NOW - 31 * DAY;
+    db.insert(mcpOutputs)
+      .values({
+        callId: "call-1",
+        userId: SAM.id,
+        output: {},
+        createdAt: new Date(old),
+      })
+      .run();
+    expect(purge(old + 179 * DAY).mcpOutputs).toBe(0);
+    expect(purge(old + 181 * DAY).mcpOutputs).toBe(1);
+    expect(db.select().from(mcpOutputs).all()).toEqual([]);
   });
 
   describe("expireCheckedItems", () => {
