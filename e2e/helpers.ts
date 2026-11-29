@@ -109,6 +109,19 @@ export function userMenuButton(page: Page) {
   });
 }
 
+/** Select a tab of Settings (#210), then wait until it shows. */
+export async function settingsTab(
+  page: Page,
+  tab: keyof typeof copy.settings.tabs,
+) {
+  const control = page.getByRole("tab", {
+    name: copy.settings.tabs[tab],
+    exact: true,
+  });
+  await control.click();
+  await expect(control).toHaveAttribute("aria-selected", "true");
+}
+
 /** Open the menu of the user (the avatar), then select an item. */
 export async function userMenu(page: Page, action: string) {
   await userMenuButton(page).click();

@@ -565,6 +565,13 @@ export const en = {
 
   settings: {
     title: "Settings",
+    /** The tabs of Settings (#210). */
+    tabs: {
+      general: "General",
+      notifications: "Notifications",
+      apps: "Apps",
+      admin: "Admin",
+    },
     thisDevice: "This device",
     pushNotConfigured: "Notifications aren’t set up on the server yet.",
     pushNeedsInstall:

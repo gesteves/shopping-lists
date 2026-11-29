@@ -12,6 +12,7 @@ import {
   userMenu,
   gotoReady,
   reloadReady,
+  settingsTab,
 } from "./helpers";
 
 /** A device with a fake push endpoint, saved through the API. */
@@ -47,6 +48,9 @@ test("turn a device off and on, send a test, and remove it", async ({
   await expect(
     page.getByRole("heading", { name: copy.settings.title }),
   ).toBeVisible();
+  await settingsTab(page, "notifications");
+  // The hash keeps the tab after a reload.
+  await expect(page).toHaveURL(/\/settings#notifications$/);
 
   const toggleName = copy.settings.deviceSwitch(label);
   const toggle = page.getByRole("switch", { name: toggleName });
@@ -106,7 +110,7 @@ test("mute and unmute a list", { tag: "@once" }, async ({ page }) => {
   await saveFakeSubscription(page, endpoint, "Mute test device");
   const name = `Mute ${randomUUID().slice(0, 8)}`;
   await pushLists(page.request, [{ name }]);
-  await gotoReady(page, "/settings");
+  await gotoReady(page, "/settings#notifications");
   const toggleName = copy.settings.listSwitch(name);
   const toggle = page.getByRole("switch", { name: toggleName });
   await expect(toggle).toBeChecked();
@@ -163,6 +167,7 @@ test(
     await pushLists(page.request, [{ name }]);
     await gotoReady(page, "/");
     await userMenu(page, copy.header.settings);
+    await settingsTab(page, "notifications");
     const toggle = page.getByRole("switch", {
       name: copy.settings.listSwitch(name),
     });
@@ -196,7 +201,7 @@ test.describe("errors", () => {
             ? route.fulfill({ status: 500 })
             : route.fallback(),
         );
-        await gotoReady(page, "/settings");
+        await gotoReady(page, "/settings#notifications");
 
         const deviceName = copy.settings.deviceSwitch(label);
         const device = page.getByRole("switch", { name: deviceName });
@@ -244,7 +249,7 @@ test("this device: Safari on iPhone asks for the Home Screen app", async ({
   if (testInfo.project.name !== "mobile") {
     await context.grantPermissions(["notifications"]);
   }
-  await page.goto("/settings");
+  await page.goto("/settings#notifications");
   const section = page.getByRole("region", { name: copy.settings.thisDevice });
   if (testInfo.project.name === "mobile") {
     await expect(section).toContainText(copy.settings.pushNeedsInstall);
@@ -275,7 +280,7 @@ test(
         },
       });
     });
-    await gotoReady(page, "/settings");
+    await gotoReady(page, "/settings#apps");
     const url = `${baseURL}/mcp`;
     await expect(
       page.getByRole("textbox", { name: copy.settings.connectorUrl }),
