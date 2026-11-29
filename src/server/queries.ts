@@ -228,24 +228,6 @@ export function readListById(id: string, userId: string, db: Reader = getDb()) {
   return row && toListRecord(row);
 }
 
-/**
- * An item by ID, also a deleted item, if its list is visible to the user
- * (#154). Else undefined.
- */
-export function readItemById(
-  id: string,
-  userId: string,
-  db: Reader = getDb(),
-): ServerItemRecord | undefined {
-  const row = db
-    .select({ item: items })
-    .from(items)
-    .innerJoin(lists, eq(lists.id, items.listId))
-    .where(and(eq(items.id, id), visibleTo(userId)))
-    .get();
-  return row && toServerItemRecord(row.item);
-}
-
 /** The live items of a list: unchecked first, then the last updated first. */
 export function readListItems(listId: string, db: Reader = getDb()) {
   return db

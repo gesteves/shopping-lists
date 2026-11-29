@@ -514,9 +514,8 @@ export const processedOps = sqliteTable(
 
 /**
  * The output of each MCP write call with an `idempotency_key` (#178). A
- * retry with the same key and arguments gets it again, before any lookup.
- * The output has only IDs, keys, codes, counts, and times: the server fills
- * in the names and the other text from the rows (src/server/mcp/outputs.ts).
+ * retry with the same key and arguments gets it again, unchanged, before
+ * any lookup (src/server/mcp/outputs.ts). No log line has it.
  */
 export const mcpOutputs = sqliteTable(
   "mcp_outputs",

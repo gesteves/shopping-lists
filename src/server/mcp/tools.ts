@@ -788,11 +788,11 @@ export function runTool(
         ? idMaker(ctx, tool.name, { ...args, idempotency_key: key })("call")
         : undefined;
     if (callId) {
-      const kept = readOutput(ctx.db, ctx.userId, callId, args);
-      if (kept) return kept as Record<string, unknown>;
+      const kept = readOutput(ctx.db, ctx.userId, callId);
+      if (kept) return kept;
     }
     const output = tool.run(ctx, args);
-    if (callId) keepOutput(ctx.db, ctx.userId, callId, output, args);
+    if (callId) keepOutput(ctx.db, ctx.userId, callId, output);
     return output;
   });
 }

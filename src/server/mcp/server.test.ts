@@ -2227,53 +2227,21 @@ describe("idempotent retries (#178)", () => {
     expect(snapshot()).toEqual(before);
   });
 
-  it("keeps no names, notes, URLs, labels, or hints in a stored output", async () => {
-    const MARK = "QZV";
+  it("keeps the output of the first call as it is, and only with a key", async () => {
     const { mcpOutputs } = await import("@/db/schema");
-    const list = `${MARK} list #178`;
-    const key = (n: string) => ({ idempotency_key: `${MARK}-${n}` });
-    await ok("create_list", { name: list, ...key("create") });
-    await ok("add_items", {
-      list,
-      items: [
-        {
-          name: `${MARK} item`,
-          notes: `${MARK} note`,
-          url: `https://${MARK.toLowerCase()}.test/a`,
-        },
-      ],
-      ...key("add"),
+    const count = () => h.db.select().from(mcpOutputs).all().length;
+    const before = count();
+    await make("Kept");
+    expect(count()).toBe(before);
+    const first = await ok("add_items", {
+      list: L("Kept"),
+      items: [{ name: "Milk", notes: "2%", url: "https://example.test/" }],
+      idempotency_key: "kept-178",
     });
-    await ok("check_items", { list, items: [`${MARK} item`], ...key("check") });
-    await ok("update_item", {
-      list,
-      item: `${MARK} item`,
-      name: `${MARK} item 2`,
-      ...key("update"),
-    });
-    await ok("add_sections", {
-      sections: [{ label: `${MARK} Aisle`, hints: [`${MARK} hint`] }],
-      ...key("sections"),
-    });
-    await ok("update_sections", {
-      sections: [{ section: `${MARK} nothing`, label: `${MARK} x` }],
-      ...key("update-sections"),
-    });
-    await ok("delete_sections", {
-      sections: [`${MARK} nothing`],
-      ...key("delete-sections"),
-    });
-    await ok("delete_items", {
-      list,
-      items: [`${MARK} item 2`],
-      ...key("delete"),
-    });
-    const stored = h.db.select().from(mcpOutputs).all();
-    expect(stored.length).toBeGreaterThanOrEqual(8);
-    const text = JSON.stringify(stored.map((r) => r.output));
-    // A section key is an ID, but it comes from the first label.
-    expect(text.replaceAll(`"${MARK.toLowerCase()}-aisle"`, "")).not.toMatch(
-      new RegExp(MARK, "i"),
+    expect(count()).toBe(before + 1);
+    const rows = h.db.select().from(mcpOutputs).all();
+    expect(rows).toContainEqual(
+      expect.objectContaining({ userId, output: first.structuredContent }),
     );
   });
 });

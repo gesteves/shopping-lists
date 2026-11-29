@@ -9,6 +9,7 @@ import { HlcClock, serialize } from "@/shared/hlc";
 import { ALEX, SAM, createTestDb } from "@/test/db";
 import { captureLogs } from "@/test/logs";
 import { handleClientLog, resetClientLogLimits } from "./client-log";
+import { createHandler } from "./mcp/server";
 import { Notifier, QUIET_MS } from "./notify/worker";
 import { PresenceStore } from "./presence";
 import { saveSubscription, sendToUser } from "./push";
@@ -224,8 +225,69 @@ describe("the log has no personal data", () => {
       SAM.id,
     );
 
+    // MCP: a write with an idempotency_key, and its retry, which gets the
+    // stored output (#178). The output has the names.
+    const mcp = createHandler({ db: () => db });
+    const mcpCall = async (name: string, args: Record<string, unknown>) => {
+      const res = await mcp.fetch(
+        new Request("http://localhost/mcp", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            "mcp-protocol-version": "2026-07-28",
+            "mcp-method": "tools/call",
+            "mcp-name": name,
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: {
+              name,
+              arguments: args,
+              _meta: {
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientInfo": {
+                  name: "test",
+                  version: "1.0.0",
+                },
+                "io.modelcontextprotocol/clientCapabilities": {},
+              },
+            },
+          }),
+        }),
+        {
+          authInfo: {
+            token: "t",
+            clientId: "mcp-client",
+            scopes: ["lists:read", "lists:write"],
+            extra: { userId: SAM.id },
+          },
+        },
+      );
+      return (await res.json()).result;
+    };
+    const add = {
+      list: LIST,
+      items: [
+        {
+          name: `${MARK} mcp`,
+          notes: `${MARK} mcp note`,
+          url: `https://${MARK.toLowerCase()}.test/mcp`,
+        },
+      ],
+      idempotency_key: `${MARK}-key`,
+    };
+    const first = await mcpCall("add_items", add);
+    const again = await mcpCall("add_items", add);
+    expect(first.isError).toBeFalsy();
+    expect(again.structuredContent).toEqual(first.structuredContent);
+    expect(JSON.stringify(again.structuredContent)).toMatch(MARK);
+
     // Each path wrote its lines.
     for (const prefix of [
+      "info [mcp] call",
       "info [sync] push",
       "info [sync] pull",
       "info [notify] burst",
