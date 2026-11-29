@@ -8,6 +8,7 @@ import {
 } from "@playwright/test";
 import { E2E_ALLOWED_EMAIL } from "./server";
 import { copy } from "../src/copy";
+import type { PullResponse } from "../src/shared/sync";
 
 /** Sign in through the stub, as Google would. */
 export async function signIn(
@@ -18,6 +19,43 @@ export async function signIn(
   const params = new URLSearchParams({ email, name });
   await page.goto(`/api/auth/e2e/sign-in?${params}`);
   await expect(page).toHaveURL("/");
+  await ready(page);
+}
+
+/**
+ * Wait until the app is hydrated (`data-hydrated` on <html>, #176) and the
+ * Web Awesome components are defined. A click before that is lost.
+ */
+export async function ready(page: Page) {
+  await page.waitForFunction(
+    () =>
+      document.documentElement.hasAttribute("data-hydrated") &&
+      [...document.querySelectorAll("*")].every(
+        (el) =>
+          !el.localName.startsWith("wa-") || customElements.get(el.localName),
+      ),
+  );
+}
+
+/** Open a page, then wait until it is hydrated. */
+export async function gotoReady(page: Page, url: string) {
+  await page.goto(url);
+  await ready(page);
+}
+
+/** Load the page again, then wait until it is hydrated. */
+export async function reloadReady(page: Page) {
+  await page.reload();
+  await ready(page);
+}
+
+/**
+ * Sign out through the menu of the user. The sign-out waits as long as 5 s
+ * for the service worker (src/client/sign-out.ts), thus a long timeout.
+ */
+export async function signOut(page: Page) {
+  await userMenu(page, copy.header.signOut);
+  await expect(page).toHaveURL("/sign-in", { timeout: 15_000 });
 }
 
 /**
@@ -30,10 +68,10 @@ export function listIndex(page: Page) {
     .filter({ visible: true });
 }
 
-// All tests use the same lists, and parallel tests add lists at the same
-// time. Thus the rows and the Create button can move between the scroll and
-// the click of Playwright, and the click hits a different element. Thus
-// these helpers use the Enter key, not a click.
+// The list index sorts its rows again after a change (a new list, a sync,
+// a presence badge). A row can move between the scroll and the click of
+// Playwright, thus these helpers use the Enter key or an event with no hit
+// test, not a click.
 
 /** Make a list on the index, then wait for its row. */
 export async function createList(page: Page, name: string) {
@@ -49,10 +87,7 @@ export async function openList(page: Page, name: string) {
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 }
 
-/**
- * Open the menu of a list on the index, then select an item. The click
- * events go to the elements with no hit test, because the rows can move.
- */
+/** Open the menu of a list on the index, then select an item. */
 export async function listAction(page: Page, name: string, action: string) {
   await listIndex(page)
     .getByRole("button", { name: copy.lists.more(name) })
@@ -95,16 +130,25 @@ export async function itemAction(page: Page, name: string, action: string) {
 }
 
 /**
- * Select a list in the open select of a Move or Copy dialog. Parallel tests
- * add lists, thus the options move between the scroll and the click of
- * Playwright, and a click can select the next option (for example the list
- * of the same test in the other browser). The select takes an option at
- * mouseup: send it to the option itself, with no hit test.
+ * Select an option in an open select, then check that the select has its
+ * value. `check: false` for an option that does not stay selected (for
+ * example "Edit sections…", which opens a page).
  */
-export async function pickOption(picker: Locator, name: string) {
+export async function pickOption(
+  picker: Locator,
+  name: string,
+  { check = true } = {},
+) {
   const option = picker.getByRole("option", { name, exact: true });
   await expect(option).toBeVisible();
-  await option.dispatchEvent("mouseup");
+  const value = await option.evaluate((el) => (el as HTMLOptionElement).value);
+  // The select, before the click: then its options are hidden.
+  const select = await option.evaluateHandle((el) => el.closest("wa-select")!);
+  await option.click();
+  if (check) {
+    await expect.poll(() => select.evaluate((el) => el.value)).toBe(value);
+  }
+  await select.dispose();
 }
 
 /**
@@ -154,6 +198,27 @@ export function outboxCount(page: Page): Promise<number> {
         };
       }),
   );
+}
+
+/**
+ * All the rows that the user can see, through each page of the pull (#176).
+ * One pull gives only the first page.
+ */
+export async function pullAll(request: APIRequestContext) {
+  const all: { lists: PullResponse["lists"]; items: PullResponse["items"] } = {
+    lists: [],
+    items: [],
+  };
+  let since = 0;
+  for (;;) {
+    const res = await request.get(`/api/sync/pull?since=${since}`);
+    expect(res.status()).toBe(200);
+    const page = (await res.json()) as PullResponse;
+    all.lists.push(...page.lists);
+    all.items.push(...page.items);
+    if (!page.hasMore) return all;
+    since = page.cursor;
+  }
 }
 
 /** Wait until the server has every local change. */

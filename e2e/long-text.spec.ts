@@ -11,6 +11,7 @@ import {
   settled,
   signIn,
   itemAction,
+  gotoReady,
 } from "./helpers";
 
 // Long names and notes wrap (#129). No element goes past the right edge of
@@ -325,7 +326,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     try {
       await signIn(page);
       const { lists, itemName } = await seedManyLists(page);
-      await page.goto(`/lists/${lists[0].id}`);
+      await gotoReady(page, `/lists/${lists[0].id}`);
       await itemAction(page, itemName, copy.item.move);
       const picker = dialog(page, copy.item.moveTitle(itemName));
       const select = picker.getByRole("combobox", { name: copy.item.targets });

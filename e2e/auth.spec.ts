@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { expect, test, type Page, E2E_ALLOWED_EMAIL } from "./fixtures";
 import { copy } from "../src/copy";
-import { userMenu } from "./helpers";
+import { gotoReady, signOut } from "./helpers";
 
 /** Sign in through the stub, as Google would. */
 function stubSignIn(page: Page, email: string, name = "Emily") {
@@ -44,11 +44,10 @@ test("an allowlisted account signs in and out", async ({ page }) => {
   ).toBeVisible();
 
   // A signed-in user does not see the sign-in page.
-  await page.goto("/sign-in");
+  await gotoReady(page, "/sign-in");
   await expect(page).toHaveURL("/");
 
-  await userMenu(page, copy.header.signOut);
-  await expect(page).toHaveURL("/sign-in");
+  await signOut(page);
   await page.goto("/");
   await expect(page).toHaveURL("/sign-in");
 });

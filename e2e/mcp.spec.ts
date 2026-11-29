@@ -16,6 +16,7 @@ import {
   signIn,
   synced,
   itemAction,
+  gotoReady,
 } from "./helpers";
 
 const REDIRECT = "http://127.0.0.1:59999/callback";
@@ -53,7 +54,7 @@ async function connectClaude(
     code = new URL(route.request().url()).searchParams.get("code") ?? "";
     return route.fulfill({ body: "ok" });
   });
-  await page.goto(`/api/auth/oauth2/authorize?${params}`);
+  await gotoReady(page, `/api/auth/oauth2/authorize?${params}`);
   await page
     .getByRole("button", { name: copy.consent.connect, exact: true })
     .click();

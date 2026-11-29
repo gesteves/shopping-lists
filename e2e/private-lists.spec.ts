@@ -12,6 +12,7 @@ import {
   scan,
   signIn,
   synced,
+  gotoReady,
 } from "./helpers";
 
 function uniqueName(prefix: string) {
@@ -29,11 +30,8 @@ async function createPrivateList(page: Page, name: string) {
       has: page.getByRole("switch", { name: copy.lists.newPrivate }),
     })
     .locator('[part~="control"]');
-  // A click before hydration ends is lost: try again until it is on.
-  await expect(async () => {
-    if (!(await control.isChecked())) await part.click();
-    await expect(control).toBeChecked({ timeout: 1_000 });
-  }).toPass();
+  await part.click();
+  await expect(control).toBeChecked();
   await createList(page, name);
   // The switch goes back to off after each create.
   await expect(control).not.toBeChecked();
@@ -120,7 +118,7 @@ test("a private list shows only to its creator", async ({ browser }) => {
     await expect(haley.getByText(copy.list.notFound)).toBeVisible();
 
     // On a shared list, Emily's autocomplete leaves out the private names.
-    await emily.goto("/");
+    await gotoReady(emily, "/");
     await openList(emily, shared);
     const box = emily.getByRole("combobox", { name: copy.addBar.name });
     await box.fill(secret.slice(0, 9).toLowerCase());
@@ -212,7 +210,7 @@ test("making a list private takes it from the other person, and sharing gives it
       .getByRole("button", { name: copy.privacy.shareConfirm })
       .click();
     await synced(emily);
-    await haley.goto(`/lists/${id}`);
+    await gotoReady(haley, `/lists/${id}`);
     await expect(
       haley.getByRole("checkbox", { name: /^Balloons\b/ }),
     ).toBeVisible();

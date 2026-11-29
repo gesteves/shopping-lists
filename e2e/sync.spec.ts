@@ -161,7 +161,8 @@ test.describe("sign-out", () => {
     await userMenu(page, copy.header.signOut);
     await expect(confirm).toContainText(copy.header.signOutPendingBody(1));
     await confirm.getByRole("button", { name: copy.header.signOut }).click();
-    await expect(page).toHaveURL("/sign-in");
+    // The sign-out waits as long as 5 s for the service worker.
+    await expect(page).toHaveURL("/sign-in", { timeout: 15_000 });
     expect(await outboxCount(page)).toBe(0);
   });
 });

@@ -1,7 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page, E2E_SECOND_EMAIL } from "./fixtures";
 import { copy } from "../src/copy";
-import { createList, dialog, openList, signIn, synced } from "./helpers";
+import {
+  createList,
+  dialog,
+  openList,
+  signIn,
+  synced,
+  gotoReady,
+  reloadReady,
+  pullAll,
+} from "./helpers";
 
 async function newList(page: Page, prefix: string) {
   const name = `${prefix} ${randomUUID().slice(0, 8)}`;
@@ -27,7 +36,7 @@ test("typing suggests past items from every list", async ({ page }) => {
   await add(page, `${word} purple`);
   await expect(item(page, `${word} purple`)).toBeVisible();
 
-  await page.goto("/");
+  await gotoReady(page, "/");
   const second = await newList(page, "Next");
   await openList(page, second);
   const box = page.getByRole("combobox", { name: copy.addBar.name });
@@ -123,7 +132,7 @@ test("two people adding the same name make one row", async ({ browser }) => {
     await synced(a);
     await openList(a, name);
     // Realtime has its own test. Here a reload gets the list.
-    await b.reload();
+    await reloadReady(b);
     await openList(b, name);
 
     // Both add before either one syncs.
@@ -138,9 +147,8 @@ test("two people adding the same name make one row", async ({ browser }) => {
     await expect(b.getByRole("checkbox", { name: /^avocados/i })).toHaveCount(
       1,
     );
-    const pull = await a.request.get("/api/sync/pull?since=0");
     const listId = new URL(a.url()).pathname.split("/").at(-1);
-    const rows = (await pull.json()).items.filter(
+    const rows = (await pullAll(a.request)).items.filter(
       (i: { name: string; listId: string; deletedAt: number | null }) =>
         i.listId === listId &&
         i.name.toLowerCase() === "avocados" &&
