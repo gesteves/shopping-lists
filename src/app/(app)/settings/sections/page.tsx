@@ -20,7 +20,7 @@ export default function SectionsPage() {
       <AdminOnly>
         <div className="mx-auto flex w-full max-w-xl flex-col gap-6 py-6">
           <Link
-            href="/settings"
+            href="/settings#admin"
             className="-ml-2 inline-flex min-h-11 items-center gap-1 self-start rounded-md pr-2 font-medium text-accent"
           >
             <wa-icon suppressHydrationWarning name="chevron-left"></wa-icon>

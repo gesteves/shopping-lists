@@ -16,6 +16,7 @@ import {
   switchControl,
   synced,
   gotoReady,
+  settingsTab,
 } from "./helpers";
 
 /** The labels of the first sections (migration 0014). Tests do not edit them. */
@@ -160,6 +161,7 @@ test("adds, renames, deletes, and restores a section in the editor", async ({
   const [diapers, nails] = ["Diapers", "Nails"].map((n) => `${n} ${id}`);
 
   await gotoReady(page, "/settings");
+  await settingsTab(page, "admin");
   await page.getByRole("link", { name: copy.sections.manage }).click();
   await expect(
     page.getByRole("heading", { name: copy.sections.title, level: 1 }),
@@ -241,6 +243,7 @@ test.describe("only an admin edits the sections (#201)", () => {
     page,
   }) => {
     await gotoReady(page, "/settings");
+    await settingsTab(page, "admin");
     await expect(
       page.getByRole("heading", { name: copy.sections.title, level: 2 }),
     ).toBeVisible();
@@ -251,6 +254,15 @@ test.describe("only an admin edits the sections (#201)", () => {
     await gotoReady(page, "/settings/sections");
     await expect(
       page.getByRole("heading", { name: copy.sections.title, level: 1 }),
+    ).toBeVisible();
+    // Back to Settings opens the Admin tab (#210).
+    await page.getByRole("link", { name: copy.sections.back }).click();
+    await expect(page).toHaveURL(/\/settings#admin$/);
+    await expect(
+      page.getByRole("tab", { name: copy.settings.tabs.admin, exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(
+      page.getByRole("link", { name: copy.sections.manage }),
     ).toBeVisible();
 
     await openNewList(page, `Admin ${randomUUID().slice(0, 8)}`);
@@ -268,6 +280,17 @@ test.describe("only an admin edits the sections (#201)", () => {
     await expect(
       haley.getByRole("heading", { name: copy.settings.title, level: 1 }),
     ).toBeVisible();
+    await expect(
+      haley.getByRole("tab", { name: copy.settings.tabs.general, exact: true }),
+    ).toBeVisible();
+    await expect(
+      haley.getByRole("tab", { name: copy.settings.tabs.admin, exact: true }),
+    ).toHaveCount(0);
+    // A hash of a tab that is not there opens General.
+    await gotoReady(haley, "/settings#admin");
+    await expect(
+      haley.getByRole("tab", { name: copy.settings.tabs.general, exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
     await expect(
       haley.getByRole("heading", { name: copy.sections.title }),
     ).toHaveCount(0);

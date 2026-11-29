@@ -22,6 +22,9 @@ import "@web.awesome.me/webawesome-pro/dist/components/random-content/random-con
 import "@web.awesome.me/webawesome-pro/dist/components/select/select.js";
 import "@web.awesome.me/webawesome-pro/dist/components/skeleton/skeleton.js";
 import "@web.awesome.me/webawesome-pro/dist/components/switch/switch.js";
+import "@web.awesome.me/webawesome-pro/dist/components/tab/tab.js";
+import "@web.awesome.me/webawesome-pro/dist/components/tab-group/tab-group.js";
+import "@web.awesome.me/webawesome-pro/dist/components/tab-panel/tab-panel.js";
 import "@web.awesome.me/webawesome-pro/dist/components/tag-input/tag-input.js";
 import "@web.awesome.me/webawesome-pro/dist/components/textarea/textarea.js";
 import "@web.awesome.me/webawesome-pro/dist/components/toast/toast.js";

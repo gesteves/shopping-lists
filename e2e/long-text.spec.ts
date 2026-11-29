@@ -109,7 +109,26 @@ function overflow(page: Page) {
       ]);
     const name = (el: Element) =>
       `${el.localName}.${[...el.classList].join(".")}`;
+    // The parent of an element in the flat tree: the slot of a slotted
+    // element (a tab), and the host at the top of a shadow root.
+    const parent = (el: Element): Element | null =>
+      el.assignedSlot ??
+      el.parentElement ??
+      (el.getRootNode() instanceof ShadowRoot
+        ? (el.getRootNode() as ShadowRoot).host
+        : null);
+    // In a box that scrolls on purpose, such as the tabs of Settings on a
+    // narrow screen (#210).
+    const scrolls = (el: Element): boolean => {
+      const up = parent(el);
+      if (!up) return false;
+      return (
+        ["auto", "scroll"].includes(getComputedStyle(up).overflowX) ||
+        scrolls(up)
+      );
+    };
     const wide = all(document).flatMap((el) => {
+      if (scrolls(el)) return [];
       const rect = el.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return [];
       if (rect.left >= -1 && rect.right <= width + 1) return [];
@@ -128,7 +147,7 @@ function overflow(page: Page) {
     const spill = all(document).flatMap((el) => {
       if (el.clientWidth === 0) return [];
       if (el.localName === "input" || el.localName === "textarea") return [];
-      if (hidden(el)) return [];
+      if (hidden(el) || scrolls(el)) return [];
       if (getComputedStyle(el).overflowX !== "visible") return [];
       const right = el.getBoundingClientRect().left + el.scrollWidth;
       if (right <= width + 1) return [];
@@ -244,13 +263,13 @@ test("long names and notes wrap on a narrow screen", async ({ page }) => {
     await noOverflow(page, "toast");
 
     // Settings: the devices and the lists.
-    await page.goto("/settings");
+    await page.goto("/settings#notifications");
     await expect(
       page.getByRole("switch", { name: copy.settings.listSwitch(listName) }),
-    ).toBeAttached();
+    ).toBeVisible();
     await expect(
       page.getByRole("switch", { name: copy.settings.deviceSwitch(device) }),
-    ).toBeAttached();
+    ).toBeVisible();
     await noOverflow(page, "settings");
   } finally {
     await removeFakeSubscription(page, endpoint);

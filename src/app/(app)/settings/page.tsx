@@ -8,6 +8,7 @@ import { listConnectedApps } from "@/server/connected-apps";
 import { KeepScreenOnSetting } from "../_components/keep-screen-on";
 import { ConnectedApps } from "./connected-apps";
 import { NotificationSettings } from "./notification-settings";
+import { SettingsTabs } from "./settings-tabs";
 import { StoreSectionsSetting } from "./store-sections";
 
 export const metadata: Metadata = {
@@ -30,15 +31,19 @@ export default function SettingsPage() {
 async function Settings() {
   const user = await requireUser();
   return (
-    <>
-      <NotificationSettings />
-      <KeepScreenOnSetting />
-      {/* Only an admin edits the sections (#201). */}
-      {user.admin && <StoreSectionsSetting />}
-      <ConnectedApps
-        apps={listConnectedApps(getDb(), user.id)}
-        mcpUrl={mcpResource()}
-      />
-    </>
+    <SettingsTabs
+      panels={{
+        general: <KeepScreenOnSetting />,
+        notifications: <NotificationSettings />,
+        apps: (
+          <ConnectedApps
+            apps={listConnectedApps(getDb(), user.id)}
+            mcpUrl={mcpResource()}
+          />
+        ),
+        // Only an admin edits the sections (#201).
+        admin: user.admin ? <StoreSectionsSetting /> : undefined,
+      }}
+    />
   );
 }

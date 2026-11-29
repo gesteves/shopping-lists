@@ -15,6 +15,7 @@ import {
   openNewList,
   pushLists,
   scanSchemes,
+  settingsTab,
   switchControl,
   synced,
   userMenu,
@@ -96,11 +97,16 @@ test("the main screens pass axe in light and dark", async ({ page }) => {
     await expect(page.getByRole("dialog", { name: title })).toBeHidden();
   }
 
-  await page.goto("/settings");
+  await gotoReady(page, "/settings");
   await expect(
     page.getByRole("heading", { name: copy.settings.title }),
   ).toBeVisible();
   await scanSchemes(page, "settings");
+  // Each tab (#210). Emily is an admin.
+  for (const tab of ["notifications", "apps", "admin"] as const) {
+    await settingsTab(page, tab);
+    await scanSchemes(page, `settings, ${tab}`);
+  }
 
   await page.goto("/~offline");
   await scanSchemes(page, "offline");

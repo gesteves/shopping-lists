@@ -42,7 +42,7 @@ test(
     expect((await mcp(accessToken)).status()).toBe(200);
 
     // Disconnect it.
-    await gotoReady(page, "/settings");
+    await gotoReady(page, "/settings#apps");
     const row = page.getByRole("listitem").filter({ hasText: name });
     await expect(row).toBeVisible();
     await row
