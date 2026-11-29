@@ -42,7 +42,9 @@ export type RejectReason =
   /** No store section has the key. */
   | "section_not_found"
   /** A different section has the key, or (for a rename) the label. */
-  | "section_exists";
+  | "section_exists"
+  /** Only an admin can edit the store sections (#201). */
+  | "not_admin";
 
 /** The result of an op, as processed_ops keeps it. */
 export type StoredResult =

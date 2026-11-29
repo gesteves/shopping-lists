@@ -667,6 +667,8 @@ const REJECTED: Record<RejectReason, string> = {
     "The store section does not exist. Call list_sections to see the sections.",
   section_exists:
     "A different store section has this key or this label. Call list_sections, and try again.",
+  not_admin:
+    "Only an admin can change the store sections. Tell the user; do not try again.",
 };
 
 function iso(ms: number): string {
@@ -780,6 +782,11 @@ export interface ToolDef<
   title: string;
   description: string;
   scope: "lists:read" | "lists:write";
+  /**
+   * True for a tool that only an admin gets (#201): the server does not
+   * register it for another user. applyOps checks again (`not_admin`).
+   */
+  adminOnly?: boolean;
   annotations: Annotations;
   input: I;
   output: O;
@@ -1748,6 +1755,7 @@ export const TOOLS = [
     description:
       "Add store sections, for all lists. A section with the same label as a live section is not added again. The label of a deleted section brings it back, with the new hints. After the add, the app sorts again each item whose section it selected.",
     scope: "lists:write",
+    adminOnly: true,
     annotations: write(false, false),
     input: z.object({
       sections: z
@@ -1819,6 +1827,7 @@ export const TOOLS = [
     description:
       "Rename store sections, or change their hints (what they have), for all lists. hints replaces all the hints; add_hints and remove_hints change only those hints. After a change, the app sorts again each item whose section it selected.",
     scope: "lists:write",
+    adminOnly: true,
     annotations: write(false, true),
     input: z.object({
       sections: z
@@ -1908,6 +1917,7 @@ export const TOOLS = [
     description:
       "Delete store sections, for all lists and both people. Each item in a deleted section goes back to the section that the app selects, also an item where a person selected that section. restore_sections brings a section back, but not the selections. Confirm with the user first.",
     scope: "lists:write",
+    adminOnly: true,
     annotations: write(true, true),
     input: z.object({
       sections: sectionRefs,
@@ -1963,6 +1973,7 @@ export const TOOLS = [
     description:
       "Bring back deleted store sections, for all lists. The items of a section do not come back to it at once: the app sorts them again.",
     scope: "lists:write",
+    adminOnly: true,
     annotations: write(false, true),
     input: z.object({
       sections: sectionRefs,

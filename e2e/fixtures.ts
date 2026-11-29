@@ -8,7 +8,9 @@
 // gives a page of a second person. The `request` fixture has no cookies, as
 // an app that is not signed in. A test that signs out must sign in itself
 // (`signIn` in e2e/helpers.ts): sign-out ends the session, and the other
-// tests of the worker use the saved session.
+// tests of the worker use the saved session. Emily is an admin (#201);
+// Haley is not.
+import { execFileSync } from "node:child_process";
 import {
   test as base,
   type BrowserContext,
@@ -97,6 +99,13 @@ export const test = base.extend<
           await request.dispose();
         }
       }
+      // Emily is an admin (#201): only an admin edits the store sections.
+      // The admin command (scripts/admin.mjs) needs her account first.
+      execFileSync(
+        process.execPath,
+        ["scripts/admin.mjs", "grant", USERS.emily.email],
+        { env: { ...process.env, DATABASE_PATH: server.databasePath } },
+      );
       await provide(sessions);
     },
     { scope: "worker" },

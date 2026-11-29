@@ -33,7 +33,8 @@ async function Settings() {
     <>
       <NotificationSettings />
       <KeepScreenOnSetting />
-      <StoreSectionsSetting />
+      {/* Only an admin edits the sections (#201). */}
+      {user.admin && <StoreSectionsSetting />}
       <ConnectedApps
         apps={listConnectedApps(getDb(), user.id)}
         mcpUrl={mcpResource()}

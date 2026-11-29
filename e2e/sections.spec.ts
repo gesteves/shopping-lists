@@ -12,6 +12,7 @@ import {
   openList,
   openNewList,
   pickOption,
+  scanSchemes,
   switchControl,
   synced,
   gotoReady,
@@ -222,4 +223,92 @@ test("adds, renames, deletes, and restores a section in the editor", async ({
     .click();
   await expect(renamed).toBeVisible();
   await synced(page);
+});
+
+test.describe("only an admin edits the sections (#201)", () => {
+  /** Opens the Section select of the add bar. */
+  async function openSelect(page: Page) {
+    const bar = page.getByRole("form", { name: copy.addBar.label });
+    await bar.getByRole("button", { name: copy.addBar.details }).click();
+    await bar.getByRole("combobox", { name: copy.sections.label }).click();
+    await expect(
+      bar.getByRole("option", { name: copy.sections.auto, exact: true }),
+    ).toBeVisible();
+    return bar;
+  }
+
+  test("an admin sees the Settings part, the page, and Edit sections…", async ({
+    page,
+  }) => {
+    await gotoReady(page, "/settings");
+    await expect(
+      page.getByRole("heading", { name: copy.sections.title, level: 2 }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: copy.sections.manage }),
+    ).toBeVisible();
+
+    await gotoReady(page, "/settings/sections");
+    await expect(
+      page.getByRole("heading", { name: copy.sections.title, level: 1 }),
+    ).toBeVisible();
+
+    await openNewList(page, `Admin ${randomUUID().slice(0, 8)}`);
+    const bar = await openSelect(page);
+    await expect(
+      bar.getByRole("option", { name: copy.sections.edit, exact: true }),
+    ).toBeVisible();
+  });
+
+  test("another user does not see the editor, and still selects a section", async ({
+    signedInPage,
+  }) => {
+    const haley = await signedInPage("haley");
+    await gotoReady(haley, "/settings");
+    await expect(
+      haley.getByRole("heading", { name: copy.settings.title, level: 1 }),
+    ).toBeVisible();
+    await expect(
+      haley.getByRole("heading", { name: copy.sections.title }),
+    ).toHaveCount(0);
+    await expect(
+      haley.getByRole("link", { name: copy.sections.manage }),
+    ).toHaveCount(0);
+    await scanSchemes(haley, "settings, not an admin");
+
+    // The not-found page. With Cache Components the shell streams first,
+    // thus the status stays 200 (docs/PLAN.md, Store sections).
+    await gotoReady(haley, "/settings/sections");
+    await expect(haley.getByText(copy.notFound.message)).toBeVisible();
+    await expect(
+      haley.getByRole("heading", { name: copy.sections.title }),
+    ).toHaveCount(0);
+    await expect(
+      haley.getByRole("button", { name: copy.sections.add }),
+    ).toHaveCount(0);
+    await scanSchemes(haley, "section editor, not an admin");
+
+    // The select has no "Edit sections…", and a pick still works.
+    const id = randomUUID().slice(0, 8);
+    const name = `Shampoo ${id}`;
+    await openNewList(haley, `Not admin ${id}`);
+    const bar = await openSelect(haley);
+    await expect(
+      bar.getByRole("option", { name: copy.sections.edit, exact: true }),
+    ).toHaveCount(0);
+    await pickOption(bar, label("household"));
+    const field = bar.getByRole("combobox", { name: copy.addBar.name });
+    await field.click();
+    await field.fill(name);
+    await bar
+      .getByRole("button", { name: copy.addBar.add, exact: true })
+      .click();
+    await expect(item(haley, name)).toBeVisible();
+    await synced(haley);
+    await itemAction(haley, name, copy.item.edit);
+    const sheet = dialog(haley, copy.itemSheet.title);
+    await expect(
+      sheet.getByRole("combobox", { name: copy.sections.label }),
+    ).toHaveValue(label("household"));
+  });
 });

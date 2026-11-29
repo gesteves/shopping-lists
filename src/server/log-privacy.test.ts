@@ -116,6 +116,21 @@ describe("the log has no personal data", () => {
       db,
       now: () => NOW,
     });
+    // A section op from a user who is not an admin (#201): not_admin.
+    await handlePush(
+      json("/api/sync/push", {
+        clientId: CLIENT,
+        ops: [
+          op("addSection", {
+            key: "zqx-garden",
+            label: `${MARK} Garden`,
+            hints: [`${MARK} Seeds`],
+          }),
+        ],
+      }),
+      { id: ALEX.id },
+      { db, clock, now: () => NOW },
+    );
 
     // Push: one device that works and one that fails.
     const vapid = {
