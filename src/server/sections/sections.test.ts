@@ -1,7 +1,14 @@
 import { eq, isNull } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "@/db/client";
-import { activity, items, nameSections, storeSections } from "@/db/schema";
+import {
+  activity,
+  admins,
+  items,
+  nameSections,
+  processedOps,
+  storeSections,
+} from "@/db/schema";
 import { HlcClock, serialize } from "@/shared/hlc";
 import { opSchema, type Op, type OpType } from "@/shared/ops";
 import { prompts } from "@/prompts";
@@ -40,6 +47,8 @@ const onUnsorted = ({ itemIds }: { itemIds: string[] }) =>
 
 beforeEach(() => {
   db = createTestDb();
+  // Sam is an admin: only an admin edits the sections (#201). Alex is not.
+  db.insert(admins).values({ userId: SAM.id }).run();
   clock = new HlcClock("server", undefined, () => NOW);
   unsorted = [];
   bus.on("unsorted", onUnsorted);
@@ -597,6 +606,101 @@ describe("the section worker", () => {
     w.add([ITEM]);
     await w.idle();
     expect(calls).toBe(0);
+  });
+});
+
+describe("only an admin edits the sections (#201)", () => {
+  /** Each section op, for the key "snacks". */
+  const sectionOps = () => [
+    op("addSection", { key: "garden", label: "Garden", hints: ["Seeds"] }),
+    op("updateSection", { key: "snacks", fields: { label: "Chips & Dips" } }),
+    op("deleteSection", { key: "snacks" }),
+    op("restoreSection", { key: "snacks" }),
+  ];
+
+  const sectionRows = () => db.select().from(storeSections).all();
+
+  it("applies each section op from an admin", () => {
+    const [add, update, del, restore] = sectionOps();
+    const results = [add, update, del, restore].map((o) => apply(o).results[0]);
+    expect(results.map((r) => r.status)).toEqual([
+      "applied",
+      "applied",
+      "applied",
+      "applied",
+    ]);
+    expect(results.every((r) => r.status === "applied" && r.changed)).toBe(
+      true,
+    );
+  });
+
+  it("refuses each section op from another user, and changes nothing", () => {
+    seedList();
+    apply(
+      op("addItem", {
+        itemId: ITEM,
+        listId: LIST,
+        name: "Chips",
+        section: "snacks",
+      }),
+    );
+    const before = { sections: sectionRows(), item: item(), v: version() };
+    const ops = sectionOps();
+    const { results, seq } = applyOps(ALEX, "app", ops, {
+      db,
+      clock,
+      now: () => NOW,
+    });
+    expect(results).toEqual(
+      ops.map((o) => ({
+        opId: o.opId,
+        status: "rejected",
+        reason: "not_admin",
+      })),
+    );
+    expect(seq).toBeNull();
+    expect(sectionRows()).toEqual(before.sections);
+    expect(item()).toEqual(before.item);
+    expect(version()).toBe(before.v);
+    // A retry gets the same answer.
+    expect(
+      applyOps(ALEX, "app", [ops[0]], { db, clock, now: () => NOW }).results[0],
+    ).toMatchObject({ status: "duplicate", original: { reason: "not_admin" } });
+    expect(
+      db
+        .select()
+        .from(processedOps)
+        .all()
+        .filter((r) => ops.some((o) => o.opId === r.opId)),
+    ).toHaveLength(4);
+  });
+
+  it("refuses at once after a revoke, also through MCP", () => {
+    db.delete(admins).run();
+    const [add] = sectionOps();
+    expect(
+      applyOps(SAM, "mcp", [add], { db, clock, now: () => NOW }).results[0],
+    ).toMatchObject({ status: "rejected", reason: "not_admin" });
+  });
+
+  it("lets another user still select a section for an item", () => {
+    seedList();
+    const { results } = applyOps(
+      ALEX,
+      "app",
+      [
+        op("addItem", {
+          itemId: ITEM,
+          listId: LIST,
+          name: "Chips",
+          section: "snacks",
+        }),
+        op("updateItem", { itemId: ITEM, fields: { section: "produce" } }),
+      ],
+      { db, clock, now: () => NOW },
+    );
+    expect(results.map((r) => r.status)).toEqual(["applied", "applied"]);
+    expect(item()).toMatchObject({ section: "produce", sectionAuto: false });
   });
 });
 

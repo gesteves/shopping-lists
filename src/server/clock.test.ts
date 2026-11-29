@@ -3,7 +3,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "@/db/client";
-import { items, lists, storeSections as sections } from "@/db/schema";
+import { admins, items, lists, storeSections as sections } from "@/db/schema";
 import { HlcClock, serialize } from "@/shared/hlc";
 import { opSchema, type OpInput } from "@/shared/ops";
 import { SAM, createTestDb } from "@/test/db";
@@ -32,6 +32,8 @@ function restart() {
 
 beforeEach(() => {
   db = createTestDb();
+  // Only an admin edits the sections (#201).
+  db.insert(admins).values({ userId: SAM.id }).run();
   now = Date.now();
   restart();
 });

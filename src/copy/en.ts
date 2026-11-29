@@ -145,6 +145,12 @@ export const en = {
   },
 
   /** The error boundary of the app (#147). */
+  /** The page of a path that is not there, or not for this user (#201). */
+  notFound: {
+    message: "This page isn’t available.",
+    home: "Go to your lists",
+  },
+
   pageError: {
     message:
       "This page stopped working. Your lists and changes are still on this device.",
@@ -461,6 +467,7 @@ export const en = {
       privacy_mismatch: "items can’t move between private and shared lists",
       section_not_found: "the section doesn’t exist anymore",
       section_exists: "there’s already a section with that name",
+      not_admin: "only an admin can change the store sections",
       invalid: "the change wasn’t valid",
     },
     mergedUnchecked: (name: string) =>

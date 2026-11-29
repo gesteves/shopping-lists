@@ -13,6 +13,7 @@ import type { Db } from "@/db/client";
 import type { Auth } from "@/lib/auth";
 import { appOrigin, mcpResource } from "@/lib/oauth";
 import { prompts } from "@/prompts";
+import { isAdmin } from "../admins";
 import { elapsed, log } from "../log";
 import { isLoggedRefusal, withMcpAuth } from "./auth";
 import { SECTION_HINTS_MAX } from "@/shared/sections";
@@ -52,19 +53,32 @@ function userIdOf(authInfo: AuthInfo | undefined): string {
 export const MAX_TOOL_INPUT_ELEMENTS =
   2 + SECTIONS_PER_CALL * (1 + 5 + 3 * SECTION_HINTS_MAX);
 
-/** A server for one request and one caller. */
+/**
+ * The cache time of `tools/list` and `server/discover`. The tool list and
+ * the instructions change with a deploy, and when a user becomes an admin
+ * or stops being one (#201). A reconnect of the connector also shows it.
+ */
+export const MCP_CACHE_TTL_MS = 5 * 60_000;
+
+/**
+ * A server for one request and one caller. An admin-only tool is not
+ * registered for another user (#201): a call to it fails as an unknown tool.
+ */
 export function buildMcpServer(ctx: ToolContext): McpServer {
+  const admin = isAdmin(ctx.userId, ctx.db);
   const server = new McpServer(SERVER_INFO, {
-    instructions: prompts.mcpInstructions,
+    instructions: prompts.mcpInstructions(admin),
     cacheHints: {
-      // The tool list changes only with a deploy.
-      "tools/list": { ttlMs: 60 * 60_000, cacheScope: "private" },
-      "server/discover": { ttlMs: 60 * 60_000, cacheScope: "private" },
+      "tools/list": { ttlMs: MCP_CACHE_TTL_MS, cacheScope: "private" },
+      "server/discover": { ttlMs: MCP_CACHE_TTL_MS, cacheScope: "private" },
     },
     maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
   });
 
-  for (const tool of TOOLS) register(server, ctx, tool as ToolDef);
+  for (const tool of TOOLS as readonly ToolDef[]) {
+    if (tool.adminOnly && !admin) continue;
+    register(server, ctx, tool);
+  }
   return server;
 }
 

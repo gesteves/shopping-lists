@@ -9,6 +9,7 @@ import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
   activity,
+  admins,
   items,
   lists,
   processedOps,
@@ -36,8 +37,13 @@ import { bus } from "../bus";
 import { Notifier, QUIET_MS } from "../notify/worker";
 import { purgeTombstones } from "../purge";
 import { prompts } from "@/prompts";
-import { MAX_MCP_BODY_BYTES, UNEXPECTED_ERROR, createMcpRoute } from "./server";
-import { TOOLS } from "./tools";
+import {
+  MAX_MCP_BODY_BYTES,
+  MCP_CACHE_TTL_MS,
+  UNEXPECTED_ERROR,
+  createMcpRoute,
+} from "./server";
+import { TOOLS, ToolError, runTool, type ToolDef } from "./tools";
 
 const MODERN = "2026-07-28";
 const LEGACY = "2025-11-25";
@@ -61,6 +67,8 @@ beforeAll(async () => {
     })
   ).access_token;
   userId = h.db.select().from(users).get()!.id;
+  // The first user is an admin (#201): the section tools are for admins.
+  h.db.insert(admins).values({ userId }).run();
 });
 
 // --- raw HTTP --------------------------------------------------------------
@@ -133,8 +141,8 @@ describe("transport", () => {
     expect(result).toMatchObject({
       resultType: "complete",
       capabilities: { tools: {} },
-      instructions: prompts.mcpInstructions,
-      ttlMs: 3_600_000,
+      instructions: prompts.mcpInstructions(true),
+      ttlMs: MCP_CACHE_TTL_MS,
       cacheScope: "private",
       _meta: {
         "io.modelcontextprotocol/serverInfo": { name: "shopping-lists" },
@@ -262,7 +270,7 @@ describe("tools/list", () => {
     expect(first.status).toBe(200);
     expect(first.body.result).toMatchObject({
       resultType: "complete",
-      ttlMs: 3_600_000,
+      ttlMs: MCP_CACHE_TTL_MS,
       cacheScope: "private",
     });
     const names = first.body.result.tools.map((t: { name: string }) => t.name);
@@ -985,6 +993,114 @@ describe("tools", () => {
   });
 });
 
+describe("admin-only tools (#201)", () => {
+  const SECTION_WRITES = [
+    "add_sections",
+    "update_sections",
+    "delete_sections",
+    "restore_sections",
+  ];
+  let samToken: string;
+  let samId: string;
+
+  beforeAll(async () => {
+    const cookie = (await h.signIn(SECOND, "Sam"))!;
+    samToken = (
+      await h.getTokens(await h.registerClient("Sam's Claude"), { cookie })
+    ).access_token;
+    samId = h.db.select().from(users).where(eq(users.email, SECOND)).get()!.id;
+  });
+
+  const toolNames = async (accessToken: string) =>
+    (await rpc("tools/list", {}, { token: accessToken })).body.result.tools.map(
+      (t: { name: string }) => t.name,
+    );
+
+  it("marks only the four section write tools", () => {
+    expect(
+      (TOOLS as readonly ToolDef[])
+        .filter((t) => t.adminOnly)
+        .map((t) => t.name),
+    ).toEqual(SECTION_WRITES);
+  });
+
+  it("gives an admin the section write tools, and no one else", async () => {
+    expect(await toolNames(token)).toEqual(TOOLS.map((t) => t.name));
+    const names = await toolNames(samToken);
+    expect(names).toEqual(
+      TOOLS.map((t) => t.name).filter((n) => !SECTION_WRITES.includes(n)),
+    );
+    expect(names).toContain("list_sections");
+  });
+
+  it("gives each user the instructions for their role", async () => {
+    const discover = async (accessToken: string) =>
+      (await rpc("server/discover", {}, { token: accessToken })).body.result
+        .instructions;
+    expect(await discover(token)).toBe(prompts.mcpInstructions(true));
+    expect(await discover(samToken)).toBe(prompts.mcpInstructions(false));
+  });
+
+  it("has an instructions text for each role", () => {
+    const admin = prompts.mcpInstructions(true);
+    const other = prompts.mcpInstructions(false);
+    for (const name of SECTION_WRITES) {
+      expect(admin).toContain(name);
+      expect(other).not.toContain(name);
+    }
+    expect(other).toContain("list_sections");
+    expect(other).toContain("Only an admin");
+    // The rest of the text is the same.
+    expect(other.split("\n")[0]).toBe(admin.split("\n")[0]);
+    expect(other.split("\n").at(-1)).toBe(admin.split("\n").at(-1));
+  });
+
+  it("fails a call to a section write tool from another user", async () => {
+    const samClient = await connect("modern", samToken);
+    const before = h.db.select().from(storeSections).all();
+    for (const name of SECTION_WRITES) {
+      const args =
+        name === "add_sections"
+          ? { sections: [{ label: "Garden #201" }] }
+          : { sections: [{ section: "produce" }] };
+      const result = await samClient
+        .callTool({ name, arguments: args })
+        .catch((error: Error) => ({ isError: true, error }));
+      expect(result.isError, name).toBe(true);
+    }
+    expect(h.db.select().from(storeSections).all()).toEqual(before);
+  });
+
+  it("refuses the op in applyOps too, for a client with an old tool list", () => {
+    const tool = (TOOLS as readonly ToolDef[]).find(
+      (t) => t.name === "add_sections",
+    )!;
+    const call = () =>
+      runTool({ db: h.db, userId: samId }, tool, {
+        sections: [{ label: "Garden #201" }],
+      });
+    expect(call).toThrow(ToolError);
+    expect(call).toThrow(/Only an admin can change the store sections/);
+    expect(
+      h.db
+        .select()
+        .from(storeSections)
+        .where(eq(storeSections.label, "Garden #201"))
+        .get(),
+    ).toBeUndefined();
+  });
+
+  it("applies a grant at the next request", async () => {
+    h.db.insert(admins).values({ userId: samId }).run();
+    try {
+      expect(await toolNames(samToken)).toEqual(TOOLS.map((t) => t.name));
+    } finally {
+      h.db.delete(admins).where(eq(admins.userId, samId)).run();
+    }
+    expect(await toolNames(samToken)).not.toContain("add_sections");
+  });
+});
+
 describe("get_history (#152)", () => {
   let client: Client;
   let sam: Client;
@@ -1160,7 +1276,7 @@ describe("legacy clients (2025-11-25)", () => {
   it("initializes, lists the same tools, and calls a tool", async () => {
     const client = await connect("legacy");
     expect(client.getServerVersion()?.name).toBe("shopping-lists");
-    expect(client.getInstructions()).toBe(prompts.mcpInstructions);
+    expect(client.getInstructions()).toBe(prompts.mcpInstructions(true));
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name)).toEqual(TOOLS.map((t) => t.name));
     const lists = await client.callTool({ name: "list_lists", arguments: {} });

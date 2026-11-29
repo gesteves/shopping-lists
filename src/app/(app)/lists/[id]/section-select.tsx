@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useSections } from "@/client/hooks";
+import { useIsAdmin } from "@/client/users";
 import { copy } from "@/copy";
 import { SECTIONS_PATH } from "@/shared/offline";
 import { SECTION_NONE } from "@/shared/ops";
@@ -23,7 +24,8 @@ export function sectionArg(value: string): string | null {
 
 /**
  * The store section of an item: Auto, each live section by label, "No
- * section", and "Edit sections…", which opens the section editor.
+ * section", and for an admin "Edit sections…", which opens the section
+ * editor (#201).
  */
 export function SectionSelect({
   value,
@@ -34,6 +36,7 @@ export function SectionSelect({
   onChange: (value: string) => void;
 }) {
   const sections = useSections();
+  const admin = useIsAdmin();
   const router = useRouter();
   const ref = useWaEvents<HTMLElement>({
     change: (event) => {
@@ -71,10 +74,14 @@ export function SectionSelect({
       <wa-option suppressHydrationWarning value={SECTION_NONE}>
         {copy.sections.none}
       </wa-option>
-      <wa-divider suppressHydrationWarning></wa-divider>
-      <wa-option suppressHydrationWarning value={EDIT}>
-        {copy.sections.edit}
-      </wa-option>
+      {admin && (
+        <>
+          <wa-divider suppressHydrationWarning></wa-divider>
+          <wa-option suppressHydrationWarning value={EDIT}>
+            {copy.sections.edit}
+          </wa-option>
+        </>
+      )}
     </wa-select>
   );
 }

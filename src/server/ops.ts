@@ -56,6 +56,7 @@ import type {
   Via,
 } from "@/shared/ops";
 import type { OpResult, RejectReason, StoredResult } from "@/shared/sync";
+import { isAdmin } from "./admins";
 import { bus } from "./bus";
 import { getServerClock } from "./clock";
 
@@ -524,11 +525,15 @@ function dispatch(ctx: Ctx, op: Op): Outcome {
     case "checkAll":
       return changeAllItems(ctx, op);
     case "addSection":
-      return addSection(ctx, op);
     case "updateSection":
     case "deleteSection":
     case "restoreSection":
-      return changeSection(ctx, op);
+      // Only an admin edits the store sections (#201). Read in the
+      // transaction: a revoke applies at once.
+      if (!isAdmin(ctx.actor.id, ctx.tx)) return reject(op, "not_admin");
+      return op.type === "addSection"
+        ? addSection(ctx, op)
+        : changeSection(ctx, op);
   }
 }
 
