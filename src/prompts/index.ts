@@ -97,7 +97,7 @@ const MCP_INSTRUCTIONS_END = `- move_items moves items to another list, and copy
 - delete_list, delete_items, and clear_checked remove things for both people (on a private list, only for the user). Ask the user to confirm before you call them.
 - restore_list and restore_items bring back a deleted list or deleted items (also items that expired), for 30 days after the delete. Use them to undo a delete. After 30 days, a deleted list or item is gone: add it again.
 - Write tools accept an optional idempotency_key. When you retry a call after an error or a timeout, send the same key: the retry then changes nothing.
-- In a client that shows views, get_list, list_lists, add_items, and create_list also show the list in a view where the user can check items off, change them, and add items. The changes that the user makes in the view come to you as context; call get_list for the current items.`;
+- In a client that shows views, get_list, list_lists, add_items, and create_list also show the list in a view where the user can check items off, change them, and add items. The changes that the user makes in the view come to you as context; call get_list for the current items. There, delete_items, clear_checked, and delete_list also show a card with an Undo button: the user can undo the delete there.`;
 
 /**
  * The MCP server instructions. Only an admin can change the store sections

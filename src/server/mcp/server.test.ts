@@ -1328,10 +1328,22 @@ describe("MCP Apps view (#204)", () => {
       "get_list",
       "list_version",
       "create_list",
+      "delete_list",
       "add_items",
+      "delete_items",
+      "clear_checked",
     ]);
     // add_items and create_list show the list too (#206).
-    for (const name of ["list_lists", "get_list", "create_list", "add_items"]) {
+    // The deletes show an undo card (#207).
+    for (const name of [
+      "list_lists",
+      "get_list",
+      "create_list",
+      "add_items",
+      "delete_list",
+      "delete_items",
+      "clear_checked",
+    ]) {
       const tool = tools.find((t) => t.name === name)!;
       expect(tool._meta).toEqual({
         ui: { resourceUri: VIEW_URI },
@@ -1437,6 +1449,42 @@ describe("MCP Apps view (#204)", () => {
     // A delete changes it too: the item rows keep their seq.
     await callTool(client, "delete_items", { list: listId, items: ["Figs"] });
     expect(await version()).not.toBe(checked);
+  });
+
+  it("clear_checked names the items that it deleted (#207)", async () => {
+    const client = await connect("modern");
+    const made = await callTool(client, "create_list", { name: "Clear #207" });
+    const listId = made.structuredContent.list_id as string;
+    const added = await callTool(client, "add_items", {
+      list: listId,
+      items: [{ name: "Figs" }, { name: "Dates" }, { name: "Kiwis" }],
+    });
+    const ids = Object.fromEntries(
+      (
+        added.structuredContent.items as { item_id: string; name: string }[]
+      ).map((i) => [i.name, i.item_id]),
+    );
+    await callTool(client, "check_items", {
+      list: listId,
+      items: ["Figs", "Dates"],
+    });
+    const cleared = await callTool(client, "clear_checked", { list: listId });
+    expect(cleared.structuredContent.changed_items).toBe(2);
+    expect(
+      (cleared.structuredContent.deleted as { item_id: string }[])
+        .map((i) => i.item_id)
+        .sort(),
+    ).toEqual([ids.Dates, ids.Figs].sort());
+    // The undo of the card: restore_items with the IDs.
+    const restored = await callTool(client, "restore_items", {
+      list: listId,
+      items: [ids.Figs, ids.Dates],
+    });
+    expect(
+      (restored.structuredContent.items as { result: string }[]).map(
+        (i) => i.result,
+      ),
+    ).toEqual(["restored", "restored"]);
   });
 
   it("logs a list_version call at debug only (#204)", async () => {

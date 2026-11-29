@@ -494,6 +494,15 @@ textarea {
   text-decoration: underline;
 }
 
+/* The undo card after a delete (#207). */
+.receipt p {
+  margin: 0 0 8px;
+}
+
+.receipt .secondary {
+  margin-top: 4px;
+}
+
 /* An older view of a list (#206): a newer view shows it. */
 .superseded .content {
   opacity: 0.5;

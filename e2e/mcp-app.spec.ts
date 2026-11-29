@@ -54,6 +54,22 @@ async function openHost(page: Page, token: string) {
   await page.goto(`${HOST}/`);
 }
 
+/**
+ * scanSchemes for the view. axe checks each frame alone: behind a
+ * transparent frame, it reads white. Thus paint the chat surface of the
+ * host in the frame for the scan only.
+ */
+async function scanView(page: Page, screen: string) {
+  const frame = viewFrame(page);
+  await frame.evaluate(() => {
+    document.documentElement.style.background = "light-dark(#ffffff, #262624)";
+  });
+  await scanSchemes(page, screen);
+  await frame.evaluate(() => {
+    document.documentElement.style.background = "";
+  });
+}
+
 /** The frame of the view. */
 function viewFrame(page: Page) {
   const frame = page.frames().find((f) => f !== page.mainFrame());
@@ -106,15 +122,7 @@ test("check, change, and add items in the view", async ({
 
   await expect(view.getByRole("heading", { level: 1, name })).toBeVisible();
   await expect(view.getByText("Unsweetened")).toBeVisible();
-  // axe checks each frame alone: behind a transparent frame, it reads
-  // white. Paint the chat surface of the host in the frame for the scan.
-  await viewFrame(page).evaluate(() => {
-    document.documentElement.style.background = "light-dark(#ffffff, #262624)";
-  });
-  await scanSchemes(page, "MCP view");
-  await viewFrame(page).evaluate(() => {
-    document.documentElement.style.background = "";
-  });
+  await scanView(page, "MCP view");
 
   // The link of an item opens through the host.
   await view
@@ -361,4 +369,93 @@ test("an older view of the same list steps back (#206)", async ({
   await expect(older.locator(".content")).toHaveAttribute("inert", "");
   await expect(second.locator(".content")).not.toHaveAttribute("inert");
   await expect(second.getByText(t.superseded)).toBeHidden();
+});
+
+test("delete_items shows an undo card (#207)", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const name = `Undo ${randomUUID().slice(0, 8)}`;
+  const [listId] = await pushLists(page.request, [
+    { name, items: ["Milk", "Eggs"] },
+  ]);
+  const { accessToken } = await connectClient(page, request, baseURL!);
+  await openHost(page, accessToken);
+  const view = await showTool(page, accessToken, "delete_items", {
+    list: listId,
+    items: ["Milk"],
+  });
+  await expect(view.getByText(t.receipt.deletedItems(1, name))).toBeVisible();
+  await scanView(page, "MCP undo card");
+  const live = async () =>
+    (await pullAll(page.request)).items
+      .filter((i) => i.listId === listId && i.deletedAt === null)
+      .map((i) => i.name)
+      .sort();
+  expect(await live()).toEqual(["Eggs"]);
+
+  await view.getByRole("button", { name: t.receipt.undo }).click();
+  await expect(view.getByText(t.receipt.restored)).toBeVisible();
+  expect(await live()).toEqual(["Eggs", "Milk"]);
+  await expect
+    .poll(() => page.evaluate(() => window.modelContext))
+    .toContain(t.context.restoredItems(["Milk"], name));
+});
+
+test("clear_checked shows an undo card (#207)", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const name = `Clear ${randomUUID().slice(0, 8)}`;
+  const [listId] = await pushLists(page.request, [
+    { name, items: ["Milk", "Eggs"] },
+  ]);
+  const { accessToken } = await connectClient(page, request, baseURL!);
+  await mcpCall(page.request, accessToken, "tools/call", {
+    name: "check_items",
+    arguments: { list: listId, items: ["Milk", "Eggs"] },
+  });
+  await openHost(page, accessToken);
+  const view = await showTool(page, accessToken, "clear_checked", {
+    list: listId,
+  });
+  await expect(view.getByText(t.receipt.deletedItems(2, name))).toBeVisible();
+  await view.getByRole("button", { name: t.receipt.undo }).click();
+  await expect(view.getByText(t.receipt.restored)).toBeVisible();
+  const items = (await pullAll(page.request)).items.filter(
+    (i) => i.listId === listId && i.deletedAt === null,
+  );
+  expect(items.map((i) => i.name).sort()).toEqual(["Eggs", "Milk"]);
+});
+
+test("delete_list shows an undo card (#207)", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const name = `Gone ${randomUUID().slice(0, 8)}`;
+  const [listId] = await pushLists(page.request, [{ name, items: ["Milk"] }]);
+  const { accessToken } = await connectClient(page, request, baseURL!);
+  await openHost(page, accessToken);
+  const view = await showTool(page, accessToken, "delete_list", {
+    list: listId,
+  });
+  await expect(view.getByText(t.receipt.deletedList(name, 1))).toBeVisible();
+  await view.getByRole("button", { name: t.receipt.undo }).click();
+  await expect(view.getByText(t.receipt.restored)).toBeVisible();
+  const list = (await pullAll(page.request)).lists.find((l) => l.id === listId);
+  expect(list?.deletedAt).toBeNull();
+
+  // A second undo of the same delete: it is back already.
+  const again = await showTool(page, accessToken, "delete_list", {
+    list: listId,
+  });
+  await mcpCall(page.request, accessToken, "tools/call", {
+    name: "restore_list",
+    arguments: { list: listId },
+  });
+  await again.getByRole("button", { name: t.receipt.undo }).click();
+  await expect(again.getByText(t.receipt.alreadyBack)).toBeVisible();
 });
