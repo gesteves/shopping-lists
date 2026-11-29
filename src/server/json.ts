@@ -74,7 +74,17 @@ export async function readJson<S extends z.ZodType>(
   const length = Number(request.headers.get("content-length") ?? 0);
   if (length > maxBytes) return refuse("too_large", 413);
 
-  const text = await readText(request, maxBytes);
+  let text: string | null;
+  try {
+    text = await readText(request, maxBytes);
+  } catch {
+    // The client left before the end of the body (#175): for example, a
+    // page that closes during a push. Nobody gets the response.
+    log.debug("request", "aborted", {
+      route: new URL(request.url).pathname,
+    });
+    return fail("aborted", 400);
+  }
   if (text === null) return refuse("too_large", 413);
   let body: unknown;
   try {

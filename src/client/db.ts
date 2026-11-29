@@ -65,6 +65,12 @@ export interface MetaValues {
   summaryKeys: boolean;
   /** The `sectionsTag` of the last pull that sent the sections. */
   sectionsTag: string;
+  /**
+   * The server layer or the outbox changed, and the view is not built
+   * again yet (#175). A page can stop between the two writes, for example
+   * on a navigation. Then the next run builds the view.
+   */
+  viewStale: true;
 }
 
 export interface MetaEntry<K extends keyof MetaValues = keyof MetaValues> {
