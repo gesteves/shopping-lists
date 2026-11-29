@@ -32,9 +32,38 @@ function cacheCurrentPage() {
 }
 
 /**
+ * Resolve when the worker is activated. A new worker takes control during
+ * its activate step (`clientsClaim`), and that step fetches each cached page
+ * again (src/sw/sw.ts). Until the step ends, the browser holds each fetch of
+ * the page, also the SVG of a toast icon.
+ */
+function whenActivated(worker: ServiceWorker): Promise<void> {
+  return new Promise((resolve) => {
+    if (worker.state === "activated") return resolve();
+    const onChange = () => {
+      if (worker.state !== "activated") return;
+      worker.removeEventListener("statechange", onChange);
+      resolve();
+    };
+    worker.addEventListener("statechange", onChange);
+  });
+}
+
+function showNewVersionToast() {
+  showToast({
+    message: copy.newVersion.message,
+    icon: "arrow-rotate-right",
+    variant: "brand",
+    duration: 0,
+    action: { label: copy.common.reload, run: () => location.reload() },
+  });
+}
+
+/**
  * Registers the service worker (production only) and saves each page that
- * the app shows. Shows a toast with Reload when a new version takes
- * control. It stays until the user closes it.
+ * the app shows. Shows a toast with Reload when a new version is activated.
+ * It stays until the user closes it. Before activation, the icon of the
+ * toast came about one second after the toast.
  */
 export function ServiceWorker() {
   const pathname = usePathname();
@@ -44,14 +73,9 @@ export function ServiceWorker() {
     if (!("serviceWorker" in navigator) || serwist) return;
     serwist = new Serwist("/sw.js", { scope: "/" });
     serwist.addEventListener("controlling", (event) => {
-      if (event.isUpdate) {
-        showToast({
-          message: copy.newVersion.message,
-          icon: "arrow-rotate-right",
-          variant: "brand",
-          duration: 0,
-          action: { label: copy.common.reload, run: () => location.reload() },
-        });
+      const worker = navigator.serviceWorker.controller;
+      if (event.isUpdate && worker) {
+        void whenActivated(worker).then(showNewVersionToast);
       }
       // The first page load came before the worker: save it now.
       cacheCurrentPage();
