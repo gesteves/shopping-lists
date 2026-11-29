@@ -3,24 +3,26 @@
 // timeout, a refusal, a bad answer, a too long answer) gives the fixed
 // fallback from templates.ts, so a push always goes out.
 import "server-only";
-import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { prompts } from "@/prompts";
-import { requestStructured } from "../claude";
+import {
+  FALLBACK_BETA,
+  MODEL,
+  claudeClient,
+  requestStructured,
+  type ClientOptions,
+} from "../claude";
 import { log } from "../log";
 import { renderFallback, who } from "./templates";
 import { snapshotFor, type ActivityEvent } from "./types";
 
-export const MODEL = "claude-sonnet-5-5";
 /**
  * A longer answer gives the fallback. The server does not cut the text: the
  * device cuts it when necessary (Apple guidelines). It is more than
  * `prompts.notificationSummary.length`.
  */
 export const MAX_BODY = 200;
-/** A refused request goes again on the model that Anthropic recommends. */
-export const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
 const Summary = z.object({ body: z.string() });
 
@@ -84,21 +86,12 @@ export function cleanBody(text: string): string | null {
   return body.length <= MAX_BODY ? body : null;
 }
 
-export interface SummarizerOptions {
-  /** For tests. */
-  client?: Pick<Anthropic, "beta">;
-  apiKey?: string;
-}
-
 /**
  * The `summarize` function of the notifier. Without ANTHROPIC_API_KEY it
  * gives the fallback and does not call Claude.
  */
-export function createSummarizer(options: SummarizerOptions = {}) {
-  const apiKey = options.apiKey ?? process.env.ANTHROPIC_API_KEY;
-  const client =
-    options.client ??
-    (apiKey ? new Anthropic({ apiKey, timeout: 10_000, maxRetries: 1 }) : null);
+export function createSummarizer(options: ClientOptions = {}) {
+  const client = claudeClient(options, 10_000);
 
   return async (events: ActivityEvent[], actorName: string) => {
     const fallback = renderFallback(events, actorName);

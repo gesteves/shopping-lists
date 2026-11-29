@@ -26,6 +26,7 @@ import { bus } from "./bus";
 import { getServerClock } from "./clock";
 import { elapsed, log } from "./log";
 import { expireCheckedItems, tombstoneItems } from "./ops";
+import { processSingleton } from "./singleton";
 
 /** Delete tombstones after this many days. */
 export const PURGE_AFTER_DAYS = 30;
@@ -235,14 +236,12 @@ export function startPurger(
   purge?: (days: number) => PurgeResult,
   expire?: () => number,
 ): void {
-  const KEY = Symbol.for("shopping-lists.purger");
-  const store = globalThis as typeof globalThis & { [KEY]?: true };
-  if (store[KEY]) return;
-  store[KEY] = true;
-  setTimeout(() => {
-    runPurge(purge);
-    runExpiry(expire);
-    setInterval(() => runPurge(purge), PURGE_EVERY_MS).unref();
-    setInterval(() => runExpiry(expire), EXPIRE_EVERY_MS).unref();
-  }, FIRST_PURGE_MS).unref();
+  processSingleton("purger", () =>
+    setTimeout(() => {
+      runPurge(purge);
+      runExpiry(expire);
+      setInterval(() => runPurge(purge), PURGE_EVERY_MS).unref();
+      setInterval(() => runExpiry(expire), EXPIRE_EVERY_MS).unref();
+    }, FIRST_PURGE_MS).unref(),
+  );
 }

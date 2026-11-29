@@ -3,9 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { claudeMessage, fakeClaude } from "@/test/fake-claude";
 import { captureLogs } from "@/test/logs";
 import { ev } from "@/test/notify-events";
+import { MODEL } from "../claude";
 import {
   MAX_BODY,
-  MODEL,
   cleanBody,
   createSummarizer,
   summaryInput,
