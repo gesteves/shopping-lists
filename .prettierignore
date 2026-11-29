@@ -12,4 +12,5 @@ public/sw.js
 
 # Built by scripts (#51).
 src/app/generated/
+src/server/mcp/generated/
 public/icons/

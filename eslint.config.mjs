@@ -10,7 +10,7 @@ const eslintConfig = defineConfig([
   {
     // UI copy lives in the dictionary (src/copy, #66). These rules find
     // text in JSX, and text in the props that show text.
-    files: ["src/app/**/*.tsx", "src/client/**/*.tsx"],
+    files: ["src/app/**/*.tsx", "src/client/**/*.tsx", "src/mcp-app/**/*.tsx"],
     rules: {
       "react/jsx-no-literals": [
         "error",
@@ -85,6 +85,8 @@ const eslintConfig = defineConfig([
     "test-results/**",
     // The service worker build output (scripts/build-sw.mjs).
     "public/sw.js",
+    // The MCP Apps view build output (scripts/build-mcp-app.mjs).
+    "src/server/mcp/generated/**",
     // Agent files and old worktree copies of the repository.
     ".claude/**",
   ]),

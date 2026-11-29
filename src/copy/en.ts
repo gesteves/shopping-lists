@@ -424,6 +424,66 @@ export const en = {
     viewing: (name: string) => `${name} has this list open`,
   },
 
+  /**
+   * The list view in Claude (MCP Apps, #204). The host shows it in a frame
+   * when Claude calls get_list or list_lists.
+   */
+  mcpApp: {
+    title: "Shopping lists",
+    loading: "Loading…",
+    heading: "Lists",
+    /** The button that opens the list index. */
+    allLists: "All lists",
+    refresh: "Refresh",
+    private: "Private",
+    noLists: "No lists yet. Ask Claude to make one.",
+    empty: "Nothing on this list yet. Add the first item above.",
+    allChecked: "Everything is checked off.",
+    /** The unchecked items of a list, in the index. */
+    remaining: (n: number) =>
+      n === 0 ? "Nothing to get" : `${items(n)} to get`,
+    addLabel: "New item",
+    addPlaceholder: "Add an item",
+    add: "Add",
+    check: (name: string) => `Check off ${name}`,
+    uncheck: (name: string) => `Uncheck ${name}`,
+    /** The fold of the checked items. */
+    checked: (n: number) => `Checked (${n})`,
+    quantity: (name: string) => `Quantity of ${name}`,
+    fewer: (name: string) => `Fewer ${name}`,
+    more: (name: string) => `More ${name}`,
+    edit: (name: string) => `Edit ${name}`,
+    /** Screen reader text before the host of the link of an item. */
+    linkFor: (name: string) => `Page for ${name}: `,
+    name: "Name",
+    notes: "Notes",
+    outOfStock: "Out of stock",
+    save: "Save",
+    cancel: "Cancel",
+    /** A call failed with no message from the server. */
+    failed: "The change wasn’t saved. Try again.",
+    loadFailed: "The list didn’t load. Try again.",
+    dismiss: "Dismiss",
+    /**
+     * What the user did in the view, for Claude (model context). The host
+     * gives Claude the last text only, thus the view sends all the lines.
+     */
+    context: {
+      intro: "The user made these changes in the shopping list view:",
+      checked: (item: string, list: string) =>
+        `- Checked off ${q(item)} on the ${q(list)} list.`,
+      unchecked: (item: string, list: string) =>
+        `- Unchecked ${q(item)} on the ${q(list)} list.`,
+      added: (item: string, list: string) =>
+        `- Added ${q(item)} to the ${q(list)} list.`,
+      quantity: (item: string, list: string, n: number) =>
+        `- Set the quantity of ${q(item)} on the ${q(list)} list to ${n}.`,
+      edited: (item: string, list: string) =>
+        `- Edited ${q(item)} on the ${q(list)} list.`,
+      outro: "Call get_list for the current items.",
+    },
+  },
+
   stepper: {
     /** The − and + buttons of a number input. */
     decrement: "Fewer",

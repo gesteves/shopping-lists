@@ -96,7 +96,8 @@ const MCP_SECTIONS_READ = `- The store sections are the same for all lists and b
 const MCP_INSTRUCTIONS_END = `- move_items moves items to another list, and copy_items copies them (the item stays on the first list). check_all checks off every unchecked item of a list.
 - delete_list, delete_items, and clear_checked remove things for both people (on a private list, only for the user). Ask the user to confirm before you call them.
 - restore_list and restore_items bring back a deleted list or deleted items (also items that expired), for 30 days after the delete. Use them to undo a delete. After 30 days, a deleted list or item is gone: add it again.
-- Write tools accept an optional idempotency_key. When you retry a call after an error or a timeout, send the same key: the retry then changes nothing.`;
+- Write tools accept an optional idempotency_key. When you retry a call after an error or a timeout, send the same key: the retry then changes nothing.
+- In a client that shows views, get_list and list_lists also show the list in a view where the user can check items off, change them, and add items. The changes that the user makes in the view come to you as context; call get_list for the current items.`;
 
 /**
  * The MCP server instructions. Only an admin can change the store sections

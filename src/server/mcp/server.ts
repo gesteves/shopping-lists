@@ -25,6 +25,7 @@ import {
   type ToolContext,
   type ToolDef,
 } from "./tools";
+import { registerView, VIEW_TOOL_META } from "./view";
 
 export const SERVER_INFO = { name: "shopping-lists", version: "1.0.0" };
 
@@ -54,9 +55,10 @@ export const MAX_TOOL_INPUT_ELEMENTS =
   2 + SECTIONS_PER_CALL * (1 + 5 + 3 * SECTION_HINTS_MAX);
 
 /**
- * The cache time of `tools/list` and `server/discover`. The tool list and
- * the instructions change with a deploy, and when a user becomes an admin
- * or stops being one (#201). A reconnect of the connector also shows it.
+ * The cache time of `tools/list`, `server/discover`, and the view resource
+ * (#204). The tool list, the instructions, and the view change with a
+ * deploy; the tool list also changes when a user becomes an admin or stops
+ * being one (#201). A reconnect of the connector also shows it.
  */
 export const MCP_CACHE_TTL_MS = 5 * 60_000;
 
@@ -71,6 +73,8 @@ export function buildMcpServer(ctx: ToolContext): McpServer {
     cacheHints: {
       "tools/list": { ttlMs: MCP_CACHE_TTL_MS, cacheScope: "private" },
       "server/discover": { ttlMs: MCP_CACHE_TTL_MS, cacheScope: "private" },
+      "resources/list": { ttlMs: MCP_CACHE_TTL_MS, cacheScope: "private" },
+      "resources/read": { ttlMs: MCP_CACHE_TTL_MS, cacheScope: "private" },
     },
     maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
   });
@@ -79,6 +83,7 @@ export function buildMcpServer(ctx: ToolContext): McpServer {
     if (tool.adminOnly && !admin) continue;
     register(server, ctx, tool);
   }
+  registerView(server, ctx);
   return server;
 }
 
@@ -93,6 +98,8 @@ function register(server: McpServer, ctx: ToolContext, tool: ToolDef) {
       annotations: { ...tool.annotations, openWorldHint: false },
       // 403 insufficient_scope before the tool runs.
       scopeChallenge: requireScopes(tool.scope),
+      // A host that supports MCP Apps shows the list view (#204).
+      ...(tool.view ? { _meta: VIEW_TOOL_META } : {}),
     },
     // The SDK checks the arguments with inputSchema, and the result with
     // outputSchema. The text block has the same JSON, for older clients.

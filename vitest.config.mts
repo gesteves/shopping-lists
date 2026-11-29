@@ -18,5 +18,7 @@ export default defineConfig({
     // request to an Anthropic host (src/test/no-claude.ts).
     env: { ANTHROPIC_API_KEY: "" },
     setupFiles: ["src/test/no-claude.ts"],
+    // The list view of the MCP server (#204).
+    globalSetup: ["src/test/build-view.ts"],
   },
 });

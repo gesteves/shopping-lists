@@ -787,6 +787,11 @@ export interface ToolDef<
    * register it for another user. applyOps checks again (`not_admin`).
    */
   adminOnly?: boolean;
+  /**
+   * True for a tool that opens the list view in a host that supports MCP
+   * Apps (#204, src/server/mcp/view.ts). The output stays the same.
+   */
+  view?: true;
   annotations: Annotations;
   input: I;
   output: O;
@@ -846,6 +851,7 @@ export const TOOLS = [
     description:
       "All shopping lists, by name, with the number of items and of unchecked items. It includes the private lists of the user.",
     scope: "lists:read",
+    view: true,
     annotations: READ,
     input: z.object({}),
     output: z.object({
@@ -874,6 +880,7 @@ export const TOOLS = [
     description:
       "The items of one list: unchecked first, then the most recently changed first. Each item says who added it and who changed it last, and when, and when it was checked off or unchecked.",
     scope: "lists:read",
+    view: true,
     annotations: READ,
     input: z.object({
       list: listRef,
