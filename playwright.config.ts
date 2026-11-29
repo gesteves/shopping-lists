@@ -6,7 +6,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   // Each worker starts its own server and database (e2e/fixtures.ts, #174).
-  // E2E_WORKERS sets the number. CI: the runner has 4 vCPU.
+  // E2E_WORKERS sets the number. CI: the runner has 4 vCPU. 3 workers was
+  // as fast as 4 on desktop and faster on mobile (#174).
   workers: process.env.E2E_WORKERS
     ? Number(process.env.E2E_WORKERS)
     : process.env.CI
