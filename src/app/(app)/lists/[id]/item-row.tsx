@@ -206,7 +206,7 @@ export function ItemRow({
         >
           <wa-icon
             suppressHydrationWarning
-            name="ellipsis"
+            name="ellipsis-vertical"
             label={copy.item.more(item.name)}
           ></wa-icon>
         </wa-button>

@@ -72,7 +72,7 @@ test("connect an app, then disconnect it in settings", async ({
   const row = page.getByRole("listitem").filter({ hasText: name });
   await expect(row).toBeVisible();
   await row
-    .getByRole("button", { name: `${copy.settings.disconnect} ${name}` })
+    .getByRole("button", { name: copy.settings.disconnectApp(name) })
     .click();
   const confirm = dialog(page, copy.settings.disconnectTitle(name));
   await confirm.getByRole("button", { name: copy.settings.disconnect }).click();

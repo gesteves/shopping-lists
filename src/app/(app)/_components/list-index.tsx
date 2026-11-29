@@ -101,7 +101,7 @@ function ListRow({ list, now }: { list: ListSummary; now: number | null }) {
           >
             <wa-icon
               suppressHydrationWarning
-              name="ellipsis"
+              name="ellipsis-vertical"
               label={copy.lists.more(list.name)}
             ></wa-icon>
           </wa-button>

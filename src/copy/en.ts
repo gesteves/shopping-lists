@@ -467,7 +467,7 @@ export const en = {
       "Not delivering. Notifications failed for 7 days. Turn it on to try again.",
     on: "On",
     off: "Off",
-    remove: "Remove",
+    removeDevice: (device: string) => `Remove ${device}`,
     sendTest: "Send a test notification",
     testSent: (n: number) =>
       `Sent a test notification to ${plural(n, { one: `${n} device`, other: `${n} devices` })}.`,
@@ -476,8 +476,7 @@ export const en = {
     testNoDevices: "No device has notifications on.",
     testFailed: "The test notification didn’t send.",
     lists: "List notifications",
-    listsHint:
-      "Turn off a list to mute it on all your devices.",
+    listsHint: "Turn off a list to mute it on all your devices.",
     listSwitch: (list: string) => `Notifications about ${list}`,
     screen: "Screen",
     keepScreenOn: "Keep screen on",
@@ -499,6 +498,7 @@ export const en = {
     copied: "Copied the URL.",
     copyFailed: "Can’t copy the URL. Select it and copy it.",
     disconnect: "Disconnect",
+    disconnectApp: (app: string) => `Disconnect ${app}`,
     disconnectTitle: (app: string) => `Disconnect ${app}?`,
     disconnectBody:
       "It can’t see or change your lists until you connect it again.",

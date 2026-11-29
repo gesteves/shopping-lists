@@ -160,8 +160,11 @@ export function NotificationSettings() {
                     appearance="plain"
                     onClick={() => void remove(device)}
                   >
-                    {copy.settings.remove}
-                    <span className="sr-only"> {label}</span>
+                    <wa-icon
+                      suppressHydrationWarning
+                      name="trash-can"
+                      label={copy.settings.removeDevice(label)}
+                    ></wa-icon>
                   </wa-button>
                 </li>
               );
