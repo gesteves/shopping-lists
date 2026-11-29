@@ -634,6 +634,12 @@ export const activity = sqliteTable(
      * each row of the list. It is not a foreign key, as `list_id`.
      */
     privateTo: text("private_to"),
+    /**
+     * The list before a move: the same value as `snapshot.fromListId`
+     * (#183). The history of a list also has the moves out of it, and an
+     * index on this column finds them. Null for all other rows.
+     */
+    fromListId: text("from_list_id"),
   },
   (t) => [
     // The notifier reads only the rows that it did not send.
@@ -644,6 +650,10 @@ export const activity = sqliteTable(
     index("activity_op_at_idx").on(t.opAt),
     index("activity_list_id_op_at_idx").on(t.listId, t.opAt),
     index("activity_item_id_op_at_idx").on(t.itemId, t.opAt),
+    // The moves out of a list (#183). Only moves have the column.
+    index("activity_from_list_id_op_at_idx")
+      .on(t.fromListId, t.opAt)
+      .where(sql`${t.fromListId} IS NOT NULL`),
   ],
 );
 

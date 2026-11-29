@@ -21,6 +21,7 @@ import {
 } from "./engine";
 import {
   clearForSignOut,
+  CLOCK_OFFSET_SLACK_MS,
   loadClock,
   mutateLocal,
   rebuildView,
@@ -665,6 +666,78 @@ describe("a run that stops before the view rebuild (#175)", () => {
     await makeEngine().engine.sync();
     expect(spy).not.toHaveBeenCalled();
     expect(await getMeta(db, "viewStale")).toBeUndefined();
+  });
+});
+
+describe("a pull with no changes (#183)", () => {
+  /** Each write to the client database: `table:type:key`. */
+  async function recordWrites(): Promise<string[]> {
+    const writes: string[] = [];
+    db.close();
+    db.use({
+      stack: "dbcore",
+      name: "record-writes",
+      create: (down) => ({
+        ...down,
+        table: (name) => {
+          const table = down.table(name);
+          return {
+            ...table,
+            mutate: (req) => {
+              const keys =
+                req.type === "deleteRange"
+                  ? ["range"]
+                  : req.type === "delete"
+                    ? req.keys
+                    : (req.keys ?? req.values.map(() => "?"));
+              for (const key of keys)
+                writes.push(`${name}:${req.type}:${String(key)}`);
+              return table.mutate(req);
+            },
+          };
+        },
+      }),
+    });
+    await db.open();
+    return writes;
+  }
+
+  it("writes no row and no meta value", async () => {
+    await seed();
+    const writes = await recordWrites();
+    const { engine } = makeEngine();
+    await engine.sync();
+    expect(net.pulls).toBe(1);
+    expect(writes).toEqual([]);
+  });
+
+  it("writes the clock offset only when it moves more than the slack", async () => {
+    await seed();
+    const offset = (await getMeta(db, "clockOffset")) ?? 0;
+    vi.spyOn(Date, "now").mockImplementation(
+      () => realNow() - CLOCK_OFFSET_SLACK_MS / 2,
+    );
+    await makeEngine().engine.sync();
+    expect(await getMeta(db, "clockOffset")).toBe(offset);
+
+    vi.spyOn(Date, "now").mockImplementation(
+      () => realNow() - 3 * CLOCK_OFFSET_SLACK_MS,
+    );
+    await makeEngine().engine.sync();
+    expect(await getMeta(db, "clockOffset")).toBeGreaterThan(
+      offset + 2 * CLOCK_OFFSET_SLACK_MS,
+    );
+  });
+
+  it("writes a user only when it changed", async () => {
+    await seed();
+    const spy = vi.spyOn(db.users, "bulkPut");
+    await makeEngine().engine.sync();
+    expect(spy).not.toHaveBeenCalled();
+    await db.users.update(ALEX.id, { name: "Old name" });
+    await makeEngine().engine.sync();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect((await db.users.get(ALEX.id))?.name).not.toBe("Old name");
   });
 });
 

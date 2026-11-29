@@ -127,6 +127,38 @@ describe("applyOps", () => {
     expect(item1).toMatchObject({ quantity: 1, checked: false });
   });
 
+  it("gives the new privacy to the next rows of the same call (#183)", () => {
+    seed();
+    now += 1000;
+    applyOps(
+      SAM,
+      "app",
+      [
+        op("addItem", { itemId: ITEM_2, listId: SHOP, name: "Eggs" }),
+        op("setListPrivate", { listId: SHOP, private: true }),
+        op("renameList", { listId: SHOP, name: "Mine" }),
+      ],
+      {
+        db,
+        clock: new HlcClock("server", undefined, () => now),
+        now: () => now,
+      },
+    );
+    const rows = db
+      .select({ type: activity.type, privateTo: activity.privateTo })
+      .from(activity)
+      .where(eq(activity.listId, SHOP))
+      .all();
+    expect(rows.map((r) => r.type)).toEqual([
+      "createList",
+      "addItem",
+      "addItem",
+      "setListPrivate",
+      "renameList",
+    ]);
+    expect(rows.every((r) => r.privateTo === SAM.id)).toBe(true);
+  });
+
   it("lets only the creator change the privacy", () => {
     seed();
     expect(

@@ -39,10 +39,38 @@ export async function localNow(db: ClientDb): Promise<() => number> {
   return () => Date.now() + offset;
 }
 
+/**
+ * The stored offset stays if the new one is not more than this far from it.
+ * Each response gives a slightly different offset (the network time), and
+ * a write at each pull makes the list index read again (#183). The offset
+ * is not more correct than the network time.
+ */
+export const CLOCK_OFFSET_SLACK_MS = 1000;
+
 /** Keep the offset from the server time of a push or a pull response. */
 export async function saveClockOffset(db: ClientDb, serverNow: number) {
   if (!Number.isFinite(serverNow)) return;
-  await setMeta(db, "clockOffset", Math.round(serverNow - Date.now()));
+  const offset = Math.round(serverNow - Date.now());
+  const stored = await getMeta(db, "clockOffset");
+  if (
+    stored !== undefined &&
+    Math.abs(offset - stored) <= CLOCK_OFFSET_SLACK_MS
+  )
+    return;
+  await setMeta(db, "clockOffset", offset);
+}
+
+/**
+ * Write a meta value only if it changed. A write starts each live query that
+ * reads the key, also with the same value (#183).
+ */
+async function setMetaIfChanged<K extends keyof MetaValues>(
+  db: ClientDb,
+  key: K,
+  value: MetaValues[K],
+) {
+  if (sameValue(await getMeta(db, key), value)) return;
+  await setMeta(db, key, value);
 }
 
 /**
@@ -280,15 +308,17 @@ export async function savePullPage(
       ) {
         await setMeta(db, "viewStale", true);
       }
-      await db.serverLists.bulkPut(page.lists);
-      await db.serverItems.bulkPut(page.items);
-      await db.users.bulkPut(page.users);
+      // Write only what changed (#183). A pull with no changes then starts
+      // no live query.
+      if (page.lists.length > 0) await db.serverLists.bulkPut(page.lists);
+      if (page.items.length > 0) await db.serverItems.bulkPut(page.items);
+      await saveUsers(db, page.users);
       // All the sections, when they changed: they replace the old ones.
       if (page.sections) {
         await db.serverSections.clear();
         await db.serverSections.bulkPut(page.sections);
         if (page.sectionsTag)
-          await setMeta(db, "sectionsTag", page.sectionsTag);
+          await setMetaIfChanged(db, "sectionsTag", page.sectionsTag);
       }
       if (marker) {
         marker.lists.push(...page.lists.map((l) => l.id));
@@ -306,17 +336,28 @@ export async function savePullPage(
         // saw. The server already limits the drift, thus there is no limit.
         const { clock } = await loadClock(db);
         clock.receive(page.hlc, Number.POSITIVE_INFINITY);
-        await setMeta(db, "hlc", clock.last);
+        await setMetaIfChanged(db, "hlc", clock.last);
       }
-      await setMeta(db, "cursor", page.cursor);
+      await setMetaIfChanged(db, "cursor", page.cursor);
       // An old server sends no purgedSeq.
       if (typeof page.purgedSeq === "number") {
-        await setMeta(db, "purgedSeq", page.purgedSeq);
+        await setMetaIfChanged(db, "purgedSeq", page.purgedSeq);
       }
       // An old server sends no `summaries`: it makes no skeleton (#143).
-      await setMeta(db, "summaries", page.summaries === true);
+      await setMetaIfChanged(db, "summaries", page.summaries === true);
     },
   );
+}
+
+/** Write the users that are new or not the same. */
+async function saveUsers(db: ClientDb, users: PullResponse["users"]) {
+  if (users.length === 0) return;
+  const stored = await db.users.bulkGet(users.map((u) => u.id));
+  const changed = users.filter((u, i) => {
+    const old = stored[i];
+    return !old || !sameRecord(old, u);
+  });
+  if (changed.length > 0) await db.users.bulkPut(changed);
 }
 
 /** Delete the rows whose ID is not in `keep`. */
