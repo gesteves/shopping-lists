@@ -125,6 +125,7 @@ describe("runMigrations", () => {
       "jwks",
       "list_mutes",
       "lists",
+      "mcp_outputs",
       "name_sections",
       "oauth_access_tokens",
       "oauth_client_assertions",

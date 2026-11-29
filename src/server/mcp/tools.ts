@@ -7,9 +7,13 @@
 //   - A tool takes a list (and an item) by ID or by name, case-insensitive.
 //   - A business error (an unknown list, a deleted item) is a ToolError.
 //     The server returns it as a result with isError: true.
+//   - A write tool call runs in one transaction (runTool): it changes all
+//     or nothing. A rejected op, or an op that must change and did not, is
+//     a ToolError, and the call changes nothing.
 //   - idempotency_key: the op IDs (and the IDs of new rows) come from the
-//     key, the user, and the position. Thus a retry with the same key gives
-//     "duplicate" results and changes nothing.
+//     key, the user, the arguments, and the position. The output of the call
+//     is kept (outputs.ts). A retry with the same key and arguments gets it
+//     again before any lookup, and changes nothing (#178).
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -56,7 +60,8 @@ import {
   type HistoryCursor,
   type HistoryRow,
 } from "../history";
-import { applyOps } from "../ops";
+import { applyOps, atomically } from "../ops";
+import { keepOutput, readOutput } from "./outputs";
 import {
   loadCatalog,
   readSectionRows,
@@ -579,11 +584,22 @@ function toHistoryEntry(
 
 type OpSpec = Pick<OpInput, "type" | "args">;
 
-/** Applies the ops for the caller with via "mcp". One result per op. */
+/** The text when an op that must change did not change (#178). */
+export const NOT_CHANGED =
+  "A newer change from a device came first. Nothing was changed. Read the list (get_list) or the sections (list_sections) again, and try again in a few minutes.";
+
+/**
+ * Applies the ops for the caller with via "mcp". One result per op: the
+ * first result for a duplicate. `mustChange` (all ops, or these op types):
+ * the tool tells that the op changed something, thus `changed: false` is an
+ * error. A rejected op is an error too. runTool() then rolls back all the
+ * ops of the call, thus the error says that nothing was changed.
+ */
 function apply(
   ctx: ToolContext,
   ids: ReturnType<typeof idMaker>,
   specs: OpSpec[],
+  mustChange: boolean | readonly OpSpec["type"][] = false,
 ): StoredResult[] {
   const clock = ctx.clock ?? getServerClock();
   const ops = specs.map((spec, i) =>
@@ -599,13 +615,23 @@ function apply(
     clock,
     now: ctx.now,
   });
-  return results.map((r) => {
-    const stored = r.status === "duplicate" ? r.original : r;
-    if (stored.status === "rejected") {
-      throw new ToolError(REJECTED[stored.reason]);
+  const stored = results.map((r) =>
+    r.status === "duplicate" ? r.original : r,
+  );
+  stored.forEach((result, i) => {
+    if (result.status === "rejected") {
+      throw new ToolError(`${REJECTED[result.reason]} Nothing was changed.`);
     }
-    return stored;
+    const must =
+      typeof mustChange === "boolean"
+        ? mustChange
+        : mustChange.includes(specs[i].type);
+    // A merge is not a change of the add: the tools tell "already_on_list".
+    if (must && result.status === "applied" && !result.changed) {
+      throw new ToolError(NOT_CHANGED);
+    }
   });
+  return stored;
 }
 
 /** The item count of a result: the items that the op changed. */
@@ -655,13 +681,16 @@ function toItemOut(item: ServerItemRecord, catalog: Catalog) {
 
 type SectionRow = ReturnType<typeof readSectionRows>[number];
 
+/** The most sections in one call of a section tool. */
+export const SECTIONS_PER_CALL = 50;
+
 const sectionRef = z
   .string()
   .trim()
   .min(1)
   .max(SECTION_LABEL_MAX)
   .describe("The key of the section, or its label (case-insensitive)");
-const sectionRefs = z.array(sectionRef).min(1).max(50);
+const sectionRefs = z.array(sectionRef).min(1).max(SECTIONS_PER_CALL);
 const hintList = z
   .array(z.string().trim().min(1).max(SECTION_HINT_MAX))
   .max(SECTION_HINTS_MAX);
@@ -738,6 +767,34 @@ function defineTool<I extends z.ZodObject, O extends z.ZodObject>(
   def: ToolDef<I, O>,
 ): ToolDef<I, O> {
   return def;
+}
+
+/**
+ * Runs a tool with arguments that passed its input schema. A write runs in
+ * one transaction: a ToolError rolls back all its ops. With an
+ * idempotency_key, the first output of the same call comes back before any
+ * lookup (#178), else the output is kept for a retry.
+ */
+export function runTool(
+  ctx: ToolContext,
+  tool: ToolDef,
+  args: Record<string, unknown>,
+): Record<string, unknown> {
+  if (tool.scope !== "lists:write") return tool.run(ctx, args);
+  return atomically(ctx.db, () => {
+    const key = args.idempotency_key;
+    const callId =
+      typeof key === "string"
+        ? idMaker(ctx, tool.name, { ...args, idempotency_key: key })("call")
+        : undefined;
+    if (callId) {
+      const kept = readOutput(ctx.db, ctx.userId, callId);
+      if (kept) return kept;
+    }
+    const output = tool.run(ctx, args);
+    if (callId) keepOutput(ctx.db, ctx.userId, callId, output);
+    return output;
+  });
 }
 
 const READ = { readOnlyHint: true } as const;
@@ -963,19 +1020,24 @@ export const TOOLS = [
       const ids = idMaker(ctx, "create_list", input);
       const listId = ids("list");
       const same = readLiveLists(ctx.userId, ctx.db).find(
-        (l) => nameKey(l.list.name) === nameKey(name) && l.list.id !== listId,
+        (l) => nameKey(l.list.name) === nameKey(name),
       );
       if (same) {
         throw new ToolError(
           `A list named “${same.list.name}” exists (list_id ${same.list.id}). Use it, or pick another name.`,
         );
       }
-      apply(ctx, ids, [
-        {
-          type: "createList",
-          args: { listId, name, private: input.private },
-        },
-      ]);
+      apply(
+        ctx,
+        ids,
+        [
+          {
+            type: "createList",
+            args: { listId, name, private: input.private },
+          },
+        ],
+        true,
+      );
       const list = readListById(listId, ctx.userId, ctx.db)!;
       return { list_id: listId, name: list.name, private: list.private };
     },
@@ -1056,9 +1118,12 @@ export const TOOLS = [
     run: (ctx, input) => {
       const { list: ref } = input;
       const list = resolveList(ctx, ref);
-      const [result] = apply(ctx, idMaker(ctx, "delete_list", input), [
-        { type: "deleteList", args: { listId: list.id } },
-      ]);
+      const [result] = apply(
+        ctx,
+        idMaker(ctx, "delete_list", input),
+        [{ type: "deleteList", args: { listId: list.id } }],
+        true,
+      );
       return {
         list_id: list.id,
         name: list.name,
@@ -1110,9 +1175,12 @@ export const TOOLS = [
           `The list “${clash.list.name}” has the same name. Rename it with rename_list first, then restore this list (list_id ${list.id}).`,
         );
       }
-      apply(ctx, idMaker(ctx, "restore_list", input), [
-        { type: "restoreList", args: { listId: list.id } },
-      ]);
+      apply(
+        ctx,
+        idMaker(ctx, "restore_list", input),
+        [{ type: "restoreList", args: { listId: list.id } }],
+        true,
+      );
       return { ...out(), result: "restored" as const };
     },
   }),
@@ -1344,6 +1412,7 @@ export const TOOLS = [
           type: "deleteItem" as const,
           args: { itemId: i.id },
         })),
+        true,
       );
       return {
         list_id: list.id,
@@ -1433,6 +1502,7 @@ export const TOOLS = [
             ? [{ type: "uncheck" as const, args: { itemId: i.id } }]
             : []),
         ]),
+        ["restoreItem"],
       );
       const after = new Map(
         readListItems(list.id, ctx.db).map((i) => [i.id, i]),
@@ -1486,6 +1556,7 @@ export const TOOLS = [
             type: "moveItem" as const,
             args: { itemId: i.id, toListId: to.id },
           })),
+          true,
         );
       }
       // A move unchecks the item: return the items as they are now.
@@ -1557,10 +1628,6 @@ export const TOOLS = [
       }[] = sources.map((source, i) => {
         const base = { item_id: source.id, name: source.name };
         const newId = ids("item", i);
-        // A retry with the same idempotency_key: the copy is there.
-        if (target.some((t) => t.id === newId)) {
-          return { ...base, result: "copied" as const, to_item_id: newId };
-        }
         const plan = copyPlan(source, to.id, target, newId);
         specs.push(...plan.requests);
         if (plan.kind === "add") {
@@ -1595,13 +1662,13 @@ export const TOOLS = [
           to_item_id: plan.itemId,
         };
       });
-      const results = specs.length > 0 ? apply(ctx, ids, specs) : [];
+      const results =
+        specs.length > 0 ? apply(ctx, ids, specs, ["addItem", "uncheck"]) : [];
       return {
         from_list_id: from.id,
         to_list_id: to.id,
         items: out.map(({ spec, ...item }) => {
-          // The other person added the same name between the read and the
-          // write: the server merged the add into that item.
+          // The server merged the add into an item with the same name.
           const r = spec === undefined ? undefined : results[spec];
           return r?.status === "merged"
             ? {
@@ -1731,7 +1798,7 @@ export const TOOLS = [
           }),
         )
         .min(1)
-        .max(50),
+        .max(SECTIONS_PER_CALL),
       idempotency_key: idempotencyKey,
     }),
     output: z.object({
@@ -1772,7 +1839,7 @@ export const TOOLS = [
         );
       }
       if (specs.length > 0) {
-        apply(ctx, idMaker(ctx, "add_sections", input), specs);
+        apply(ctx, idMaker(ctx, "add_sections", input), specs, true);
       }
       return {
         sections: out.map((section, i) => ({ ...section, result: results[i] })),
@@ -1805,7 +1872,7 @@ export const TOOLS = [
           }),
         )
         .min(1)
-        .max(50),
+        .max(SECTIONS_PER_CALL),
       idempotency_key: idempotencyKey,
     }),
     output: z.object({ sections: z.array(sectionUpdateOut) }),
@@ -1867,7 +1934,7 @@ export const TOOLS = [
         out.push({ ...toSectionOut(after), result: "updated" });
       }
       if (specs.length > 0) {
-        apply(ctx, idMaker(ctx, "update_sections", input), specs);
+        apply(ctx, idMaker(ctx, "update_sections", input), specs, true);
       }
       return { sections: out };
     },
@@ -1917,6 +1984,7 @@ export const TOOLS = [
                 type: "deleteSection" as const,
                 args: { key: r.key },
               })),
+              true,
             )
           : [];
       return {
@@ -1976,7 +2044,7 @@ export const TOOLS = [
         }
       }
       if (specs.length > 0) {
-        apply(ctx, idMaker(ctx, "restore_sections", input), specs);
+        apply(ctx, idMaker(ctx, "restore_sections", input), specs, true);
       }
       return { sections: out };
     },
