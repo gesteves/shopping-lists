@@ -9,9 +9,24 @@
 // After each sync, rebuildView() makes the view again from the two layers.
 // Thus a rejected op goes away, and a merged row is dropped.
 import { Dexie, type EntityTable } from "dexie";
+import { nameKey } from "@/shared/names";
 import type { Op } from "@/shared/ops";
 import type { SectionRecord } from "@/shared/sections";
 import type { ItemRecord, ListRecord, UserRecord } from "@/shared/sync";
+
+/**
+ * A row of the item view. It also has the name key of the item (#182): an
+ * index query finds the items with a name on all lists, for the section of
+ * a new name. Only the view has it, not the server layer.
+ */
+export interface LocalItemRecord extends ItemRecord {
+  nameKey?: string;
+}
+
+/** The row with the name key of its name. */
+export function withNameKey(row: ItemRecord): LocalItemRecord {
+  return { ...row, nameKey: nameKey(row.name) };
+}
 
 export interface OutboxEntry {
   /** The order of the ops. Dexie sets it. */
@@ -74,7 +89,7 @@ export interface MetaEntry<K extends keyof MetaValues = keyof MetaValues> {
 
 export class ClientDb extends Dexie {
   lists!: EntityTable<ListRecord, "id">;
-  items!: EntityTable<ItemRecord, "id">;
+  items!: EntityTable<LocalItemRecord, "id">;
   serverLists!: EntityTable<ListRecord, "id">;
   serverItems!: EntityTable<ItemRecord, "id">;
   users!: EntityTable<UserRecord, "id">;
@@ -97,6 +112,19 @@ export class ClientDb extends Dexie {
     });
     // The store sections (the section editor).
     this.version(2).stores({ sections: "key", serverSections: "key" });
+    // The name key of each item in the view (#182). The upgrade gives it to
+    // the rows that are there.
+    this.version(3)
+      .stores({ items: "id, listId, nameKey" })
+      .upgrade((tx) =>
+        tx
+          .table<LocalItemRecord, string>("items")
+          .toCollection()
+          .modify((item) => {
+            if (typeof item.name === "string")
+              item.nameKey = nameKey(item.name);
+          }),
+      );
   }
 }
 

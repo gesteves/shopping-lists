@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "@/db/client";
 import { items as serverItems, lists as serverLists } from "@/db/schema";
-import { applyOps } from "@/server/ops";
+import { applyOps, setAutoSections } from "@/server/ops";
 import { handlePull, handlePush } from "@/server/sync";
 import { HlcClock, MAX_DRIFT_MS, parse, serialize } from "@/shared/hlc";
 import { opSchema, type Op } from "@/shared/ops";
@@ -971,5 +971,102 @@ describe("resetForUser and an undecided user check (#115)", () => {
       expect.objectContaining({ id: LIST_2, createdBy: ALEX.id }),
     ]);
     expect(await db.items.count()).toBe(0);
+  });
+});
+
+describe("the section of a name on another list (#182)", () => {
+  const LIST_2 = "22222222-2222-4222-8222-222222222222";
+  const ITEM_3 = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+  /** Milk in Dairy on list 1, Bread from Claude on list 1, and list 2. */
+  async function seedSections() {
+    await seed();
+    serverWrite({
+      type: "updateItem",
+      args: { itemId: ITEM, fields: { section: "dairy-eggs" } },
+    });
+    serverWrite({
+      type: "addItem",
+      args: { itemId: ITEM_3, listId: LIST, name: "Bread" },
+    });
+    setAutoSections([{ key: "bread", section: "bakery" }], { db: serverDb });
+    await mutateLocal(db, {
+      type: "createList",
+      args: { listId: LIST_2, name: "JojaMart" },
+    });
+    await makeEngine().engine.sync();
+    expect((await db.items.get(ITEM))?.section).toBe("dairy-eggs");
+    expect((await db.items.get(ITEM_3))?.section).toBe("bakery");
+    net.online = false;
+  }
+
+  it("gives an offline add the section at once", async () => {
+    await seedSections();
+    await mutateLocal(db, {
+      type: "addItem",
+      args: { itemId: ITEM_2, listId: LIST_2, name: "milk" },
+    });
+    expect(await db.items.get(ITEM_2)).toMatchObject({
+      section: "dairy-eggs",
+      sectionAuto: true,
+    });
+  });
+
+  it("gives an offline add the section of Claude at once", async () => {
+    await seedSections();
+    await mutateLocal(db, {
+      type: "addItem",
+      args: { itemId: ITEM_2, listId: LIST_2, name: " BREAD " },
+    });
+    expect((await db.items.get(ITEM_2))?.section).toBe("bakery");
+  });
+
+  it("gives an offline rename the section at once", async () => {
+    await seedSections();
+    await mutateLocal(db, {
+      type: "addItem",
+      args: { itemId: ITEM_2, listId: LIST_2, name: "Eggs" },
+    });
+    expect((await db.items.get(ITEM_2))?.section).toBeNull();
+    await mutateLocal(db, {
+      type: "updateItem",
+      args: { itemId: ITEM_2, fields: { name: "Milk" } },
+    });
+    expect((await db.items.get(ITEM_2))?.section).toBe("dairy-eggs");
+  });
+
+  it("follows a local rename of the item that has the section", async () => {
+    await seedSections();
+    await mutateLocal(db, {
+      type: "updateItem",
+      args: { itemId: ITEM, fields: { name: "Oat milk" } },
+    });
+    await mutateLocal(db, {
+      type: "addItem",
+      args: { itemId: ITEM_2, listId: LIST_2, name: "oat  milk" },
+    });
+    expect((await db.items.get(ITEM_2))?.section).toBe("dairy-eggs");
+  });
+});
+
+describe("rebuildView and the sections (#182)", () => {
+  it("writes no section row when no section changed", async () => {
+    await seed();
+    expect(await db.sections.count()).toBeGreaterThan(0);
+    await mutateLocal(db, { type: "check", args: { itemId: ITEM } });
+    const put = vi.spyOn(db.sections, "bulkPut");
+    // The name key of the view does not make an item row "changed".
+    const putItems = vi.spyOn(db.items, "bulkPut");
+    await rebuildView(db);
+    expect(put).not.toHaveBeenCalled();
+    expect(putItems).not.toHaveBeenCalled();
+  });
+
+  it("writes a section whose hints are different", async () => {
+    await seed();
+    const server = (await db.serverSections.get("bakery"))!;
+    await db.sections.update("bakery", { hints: [...server.hints, "Bagels"] });
+    await rebuildView(db);
+    expect((await db.sections.get("bakery"))?.hints).toEqual(server.hints);
   });
 });

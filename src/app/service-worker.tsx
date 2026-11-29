@@ -5,20 +5,21 @@ import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { showToast } from "@/client/toasts";
 import { copy } from "@/copy";
-import { LIST_SHELL_PATH } from "@/shared/offline";
+import { OFFLINE_PAGES } from "@/shared/offline";
 
 let serwist: Serwist | undefined;
 
 /**
  * Save the current page in the service worker cache, for offline use. Also
  * the list shell (#103): the worker gives it for a list that this device did
- * not open online.
+ * not open online. And the section editor (#182): "Edit sections…" in the
+ * add bar opens it.
  */
 function cacheCurrentPage() {
   if (!navigator.onLine) return;
   void serwist?.messageSW({
     type: "CACHE_URLS",
-    payload: { urlsToCache: [location.href, LIST_SHELL_PATH] },
+    payload: { urlsToCache: [location.href, ...OFFLINE_PAGES] },
   });
 }
 

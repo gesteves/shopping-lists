@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useSections } from "@/client/hooks";
 import { copy } from "@/copy";
+import { SECTIONS_PATH } from "@/shared/offline";
 import { SECTION_NONE } from "@/shared/ops";
 import { useWaEvents } from "../../_components/wa";
 
@@ -14,9 +15,6 @@ export const AUTO = "auto";
  * have no "_"), thus no section can have it.
  */
 const EDIT = "_edit";
-
-/** The page that edits the store sections. */
-export const SECTIONS_PATH = "/settings/sections";
 
 /** The op value of a select value: null for Auto. */
 export function sectionArg(value: string): string | null {
