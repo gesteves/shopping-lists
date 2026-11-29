@@ -26,6 +26,7 @@ import {
   type ToolDef,
 } from "./tools";
 import { SERVER_ICON } from "./icon";
+import { portable } from "./portable";
 import { APP_ONLY_TOOL_META, registerView, VIEW_TOOL_META } from "./view";
 
 export const SERVER_INFO = {
@@ -98,8 +99,9 @@ function register(server: McpServer, ctx: ToolContext, tool: ToolDef) {
     {
       title: tool.title,
       description: tool.description,
-      inputSchema: tool.input,
-      outputSchema: tool.output,
+      // No `type` arrays in the JSON Schema: see portable.ts (#206).
+      inputSchema: portable(tool.input),
+      outputSchema: portable(tool.output),
       annotations: { ...tool.annotations, openWorldHint: false },
       // 403 insufficient_scope before the tool runs.
       scopeChallenge: requireScopes(tool.scope),

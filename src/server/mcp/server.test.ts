@@ -1337,6 +1337,13 @@ describe("MCP Apps view (#204)", () => {
     });
   });
 
+  it("sends no type arrays in the tool schemas (#206)", async () => {
+    const client = await connect("modern");
+    const { tools } = await client.listTools();
+    // A type array is less portable: the Inspector warns about it.
+    expect(JSON.stringify(tools)).not.toMatch(/"type":\[/);
+  });
+
   it("names the server with an inline PNG icon (#206)", async () => {
     const client = await connect("legacy");
     const [icon] = client.getServerVersion()?.icons ?? [];
