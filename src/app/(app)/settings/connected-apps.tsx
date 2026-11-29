@@ -79,8 +79,11 @@ export function ConnectedApps({
                   appearance="plain"
                   onClick={() => setConfirming(app)}
                 >
-                  {copy.settings.disconnect}
-                  <span className="sr-only"> {label}</span>
+                  <wa-icon
+                    suppressHydrationWarning
+                    name="trash-can"
+                    label={copy.settings.disconnectApp(label)}
+                  ></wa-icon>
                 </wa-button>
               </li>
             );

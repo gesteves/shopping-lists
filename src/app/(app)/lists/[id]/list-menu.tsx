@@ -117,7 +117,7 @@ export function ListHeader({ view }: { view: ListView }) {
           >
             <wa-icon
               suppressHydrationWarning
-              name="ellipsis"
+              name="ellipsis-vertical"
               label={copy.list.actions}
             ></wa-icon>
           </wa-button>

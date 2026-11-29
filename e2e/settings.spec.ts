@@ -87,7 +87,7 @@ test("turn a device off and on, send a test, and remove it", async ({
   ).toBeVisible();
 
   await page
-    .getByRole("button", { name: `${copy.settings.remove} ${label}` })
+    .getByRole("button", { name: copy.settings.removeDevice(label) })
     .click();
   await expect(toggle).toHaveCount(0);
   await page.reload();
@@ -235,7 +235,7 @@ test.describe("errors", () => {
       await expect(device).toBeChecked();
 
       await page
-        .getByRole("button", { name: `${copy.settings.remove} ${label}` })
+        .getByRole("button", { name: copy.settings.removeDevice(label) })
         .click();
       await expect(
         page.locator("wa-toast-item", { hasText: copy.settings.removeFailed }),

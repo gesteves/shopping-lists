@@ -110,7 +110,6 @@ export const en = {
       `Beep boop, ${name}!`,
       `Fresh greetings, ${name}!`,
       `Lettuce begin, ${name}!`,
-      `Olive you, ${name}!`,
       `What’s cookin’, ${name}?`,
       `Mellow greetings, ${name}!`,
       `What’s your boggle, ${name}?`,
@@ -468,7 +467,7 @@ export const en = {
       "Not delivering. Notifications failed for 7 days. Turn it on to try again.",
     on: "On",
     off: "Off",
-    remove: "Remove",
+    removeDevice: (device: string) => `Remove ${device}`,
     sendTest: "Send a test notification",
     testSent: (n: number) =>
       `Sent a test notification to ${plural(n, { one: `${n} device`, other: `${n} devices` })}.`,
@@ -476,9 +475,8 @@ export const en = {
       "The test notification didn’t reach your devices. Try again later.",
     testNoDevices: "No device has notifications on.",
     testFailed: "The test notification didn’t send.",
-    lists: "Lists",
-    listsHint:
-      "Turn off a list to get no notifications about it, on all your devices.",
+    lists: "List notifications",
+    listsHint: "Turn off a list to mute it on all your devices.",
     listSwitch: (list: string) => `Notifications about ${list}`,
     screen: "Screen",
     keepScreenOn: "Keep screen on",
@@ -500,6 +498,7 @@ export const en = {
     copied: "Copied the URL.",
     copyFailed: "Can’t copy the URL. Select it and copy it.",
     disconnect: "Disconnect",
+    disconnectApp: (app: string) => `Disconnect ${app}`,
     disconnectTitle: (app: string) => `Disconnect ${app}?`,
     disconnectBody:
       "It can’t see or change your lists until you connect it again.",
