@@ -5,6 +5,7 @@
 // server both use it.
 import { z } from "zod";
 import { NODE_PATTERN, isHlc, parse } from "./hlc";
+import { isBlankName } from "./names";
 import { URL_MAX, isWebUrl } from "./url";
 import {
   RESERVED_KEYS,
@@ -53,8 +54,21 @@ export type SectionClocks = Partial<Record<SectionField, string>>;
 
 const id = z.uuid();
 // The field schemas. The MCP tools (src/server/mcp/tools.ts) use them too.
-export const listName = z.string().trim().min(1).max(LIST_NAME_MAX);
-export const itemName = z.string().trim().min(1).max(ITEM_NAME_MAX);
+/** A name must have a visible character (#184). */
+const visible = (name: string) => !isBlankName(name);
+const VISIBLE_ERROR = { message: "Give a name with a visible character" };
+export const listName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(LIST_NAME_MAX)
+  .refine(visible, VISIBLE_ERROR);
+export const itemName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(ITEM_NAME_MAX)
+  .refine(visible, VISIBLE_ERROR);
 export const quantity = z.int().min(1).max(QUANTITY_MAX);
 /** An empty string removes the notes. */
 export const notes = z.string().trim().max(NOTES_MAX);
@@ -77,7 +91,12 @@ export const sectionKeyField = z
   .max(SECTION_KEY_MAX)
   .regex(SECTION_KEY)
   .refine((key) => !RESERVED_KEYS.has(key), { message: "A reserved key" });
-export const sectionLabel = z.string().trim().min(1).max(SECTION_LABEL_MAX);
+export const sectionLabel = z
+  .string()
+  .trim()
+  .min(1)
+  .max(SECTION_LABEL_MAX)
+  .refine(visible, VISIBLE_ERROR);
 export const sectionHints = z
   .array(z.string().trim().min(1).max(SECTION_HINT_MAX))
   .max(SECTION_HINTS_MAX);

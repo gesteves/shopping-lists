@@ -889,6 +889,22 @@ describe("tools", () => {
       expect(milk?.checked).toBe(false);
     });
 
+    it("refuses a name with no visible character (#184)", async () => {
+      const res = await client.callTool({
+        name: "add_items",
+        arguments: {
+          list: "Pierre’s General Store",
+          items: [{ name: "\u200b\u200b" }],
+        },
+      });
+      expect(res.isError).toBe(true);
+      const list = await client.callTool({
+        name: "create_list",
+        arguments: { name: "\u200b" },
+      });
+      expect(list.isError).toBe(true);
+    });
+
     it("refuses a second list with the same name", async () => {
       const res = await callTool(client, "create_list", {
         name: "pierre’s general store",

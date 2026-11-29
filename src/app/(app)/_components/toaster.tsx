@@ -14,6 +14,7 @@ import type { MergedDetail, RejectedDetail } from "@/client/sync";
 import { copy } from "@/copy";
 import {
   dismissToast,
+  runToastAction,
   showToast,
   toastStore,
   type Toast,
@@ -147,15 +148,19 @@ async function show(el: WaToast, toast: Toast) {
     actions.style.marginBlockStart = "var(--wa-space-xs)";
     actions.style.display = "flex";
     actions.style.gap = "var(--wa-space-xs)";
+    const buttons: HTMLElement[] = [];
     for (const { label, run } of all) {
       const button = document.createElement("wa-button");
       button.setAttribute("size", "s");
       button.setAttribute("variant", "brand");
       button.textContent = label;
       button.addEventListener("click", () => {
-        dismissToast(toast.id);
-        void run();
+        // One action, one time (#184): the buttons stay on the screen while
+        // the toast hides.
+        if (!runToastAction(toast.id, run)) return;
+        for (const b of buttons) b.setAttribute("disabled", "");
       });
+      buttons.push(button);
       actions.append(button);
     }
     item.append(actions);

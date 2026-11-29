@@ -5,15 +5,18 @@ import {
   useMemo,
   useRef,
   useState,
+  type ClipboardEvent,
   type FormEvent,
   type KeyboardEvent,
 } from "react";
 import { useSuggestionCandidates } from "@/client/hooks";
 import { rankSuggestions } from "@/client/suggest";
 import { copy } from "@/copy";
-import { mutate, type OpRequest } from "@/client/sync";
+import type { OpRequest } from "@/client/sync";
 import { showToast } from "@/client/toasts";
-import { nameKey } from "@/shared/names";
+import { write as writeOps } from "@/client/write";
+import { isBlankName, nameKey } from "@/shared/names";
+import { pastePlan, pastedNames } from "@/shared/paste";
 import { ITEM_NAME_MAX, NOTES_MAX, QUANTITY_MAX } from "@/shared/ops";
 import type { ItemRecord } from "@/shared/sync";
 import { normalizeUrl } from "@/shared/url";
@@ -22,13 +25,13 @@ import { Stepper } from "../../_components/stepper";
 import { UrlField, type UrlFieldHandle } from "../../_components/url-field";
 import { ConfirmDialog } from "../../_components/wa";
 import { AUTO, SectionSelect, sectionArg } from "./section-select";
-import { reportError } from "@/client/report";
 
 /**
  * The add bar at the bottom of a list. The name is required. The quantity,
  * the store section, the URL (#140), and the notes are behind the details
  * button, below the name. Typing shows suggestions from past items (#14).
- * A name that is already on the list asks first.
+ * A name that is already on the list asks first. A paste of many lines
+ * adds one item for each line (#184).
  */
 export function AddBar({
   listId,
@@ -88,7 +91,7 @@ export function AddBar({
 
   async function add(entry: Entry) {
     const key = nameKey(entry.name);
-    if (!key) return;
+    if (isBlankName(key)) return;
     // The field is invalid, thus a submit cannot get here with it open. A
     // suggestion can, and so can a submit with the details closed: show
     // the field and its error.
@@ -133,14 +136,38 @@ export function AddBar({
    * write shows a toast with the name. The other ops of the entry stop.
    */
   async function write(entry: Entry, requests: OpRequest[]) {
-    try {
-      for (const request of requests) await mutate(request);
-    } catch (error) {
-      console.error(error);
-      reportError("add", error);
-      // Plain, like the toasts of the changes that the server refused.
-      showToast({ message: copy.addBar.failed(entry.name.trim()) });
-    }
+    await writeOps(requests, {
+      area: "add",
+      message: copy.addBar.failed(entry.name.trim()),
+    });
+  }
+
+  /**
+   * A paste of many lines: one item for each line, with the dedupe rules
+   * of an add. One line is a normal paste. The text in the field stays.
+   */
+  function onPaste(event: ClipboardEvent<HTMLInputElement>) {
+    const names = pastedNames(event.clipboardData.getData("text/plain"));
+    if (!names) return;
+    event.preventDefault();
+    setDismissed(true);
+    void addPasted(names);
+  }
+
+  async function addPasted(names: string[]) {
+    const plan = pastePlan(names, listId, items);
+    const ok = await writeOps(plan.requests, {
+      area: "add",
+      message: copy.addBar.pasteFailed,
+    });
+    if (!ok) return;
+    showToast({
+      message: copy.addBar.pasted(
+        plan.added.length,
+        plan.unchecked.length,
+        plan.onList.length,
+      ),
+    });
   }
 
   function submit(event: FormEvent) {
@@ -250,6 +277,7 @@ export function AddBar({
             setDismissed(false);
           }}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           role="combobox"
@@ -286,7 +314,7 @@ export function AddBar({
           type="submit"
           variant="brand"
           size="l"
-          disabled={!name.trim()}
+          disabled={isBlankName(name)}
         >
           <wa-icon suppressHydrationWarning slot="start" name="plus"></wa-icon>
           {copy.addBar.add}
