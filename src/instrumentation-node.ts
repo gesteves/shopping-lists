@@ -27,6 +27,10 @@ export async function registerNode() {
     log.error("boot", "migrations failed, the server stops", {}, error);
     process.exit(1);
   }
+  // Start the server clock after the largest stored clock (#180), before
+  // the first request and the first worker write.
+  const { startServerClock } = await import("@/server/clock");
+  startServerClock();
   // Send notifications for activity (#16). Rows that a restart left are
   // sent at the next tick.
   const { startNotifier } = await import("@/server/notify/worker");

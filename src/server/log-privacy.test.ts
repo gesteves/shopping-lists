@@ -13,7 +13,7 @@ import { Notifier, QUIET_MS } from "./notify/worker";
 import { PresenceStore } from "./presence";
 import { saveSubscription, sendToUser } from "./push";
 import { SectionWorker } from "./sections/worker";
-import { SummaryWorker } from "./summary/worker";
+import { MAX_FAILURES, MAX_RETRY_MS, SummaryWorker } from "./summary/worker";
 import { handlePull, handlePush } from "./sync";
 
 const CLIENT = "3c3c3c3c-0000-4000-8000-000000000000";
@@ -170,6 +170,33 @@ describe("the log has no personal data", () => {
     await worker.tick();
     await worker.tick();
 
+    // A summary that always fails, until the worker gives up (#180).
+    await handlePush(
+      json("/api/sync/push", {
+        clientId: CLIENT,
+        ops: [
+          op("addItem", {
+            itemId: "aaaaaaaa-aaaa-4aaa-8aaa-000000000003",
+            listId: LIST,
+            name: `${MARK} third`,
+          }),
+        ],
+      }),
+      { id: SAM.id },
+      { db, clock, now: () => NOW },
+    );
+    const failing = new SummaryWorker({
+      db,
+      now: () => now,
+      quietMs: 0,
+      summarize: async () => null,
+    });
+    await failing.tick();
+    for (let i = 0; i < MAX_FAILURES; i++) {
+      await failing.tick();
+      now += MAX_RETRY_MS;
+    }
+
     // The section worker, with a fake Claude: one name sorted, one failed.
     const sections = new SectionWorker({
       db,
@@ -205,6 +232,7 @@ describe("the log has no personal data", () => {
       "info [push] sent",
       "warn [push] failed",
       "info [summary] done",
+      "warn [summary] gave up",
       "info [sections] classified",
       "debug [presence] set",
       "warn [client] error",
