@@ -512,6 +512,27 @@ export const processedOps = sqliteTable(
   (t) => [index("processed_ops_processed_at_idx").on(t.processedAt)],
 );
 
+/**
+ * The output of each MCP write call with an `idempotency_key` (#178). A
+ * retry with the same key and arguments gets it again, unchanged, before
+ * any lookup (src/server/mcp/outputs.ts). No log line has it.
+ */
+export const mcpOutputs = sqliteTable(
+  "mcp_outputs",
+  {
+    /** From the user, the tool, the key, and the arguments. */
+    callId: text("call_id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(userRef, { onDelete: "cascade" }),
+    output: text("output", { mode: "json" }).$type<unknown>().notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(now),
+  },
+  (t) => [index("mcp_outputs_created_at_idx").on(t.createdAt)],
+);
+
 /** The names in an activity row, at the time of the change. */
 export interface ActivitySnapshot {
   listName: string;

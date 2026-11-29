@@ -7,8 +7,15 @@ import {
 } from "@modelcontextprotocol/client";
 import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { activity, items, lists, users } from "@/db/schema";
-import { HlcClock } from "@/shared/hlc";
+import {
+  activity,
+  items,
+  lists,
+  processedOps,
+  serverSeq,
+  storeSections,
+  users,
+} from "@/db/schema";
 import {
   ALLOWED,
   RESOURCE,
@@ -16,7 +23,15 @@ import {
   setupOAuthHarness,
   testEnv,
 } from "@/test/oauth-harness";
+import { randomUUID } from "node:crypto";
+import { HlcClock, serialize } from "@/shared/hlc";
+import { opSchema } from "@/shared/ops";
 import type { PushPayload } from "@/shared/push";
+import {
+  SECTION_HINTS_MAX,
+  SECTION_HINT_MAX,
+  SECTION_LABEL_MAX,
+} from "@/shared/sections";
 import { bus } from "../bus";
 import { Notifier, QUIET_MS } from "../notify/worker";
 import { purgeTombstones } from "../purge";
@@ -1914,7 +1929,7 @@ describe("store sections", () => {
       },
       expect.objectContaining({ section: "produce", result: "already_exists" }),
     ]);
-    // A retry with the same key adds nothing.
+    // A retry with the same key adds nothing, and gives the first result.
     const retry = await callTool(client, "add_sections", {
       sections: [
         { label: "Baby Things", hints: ["Diapers"] },
@@ -1922,9 +1937,7 @@ describe("store sections", () => {
       ],
       idempotency_key: "add-sections-1",
     });
-    expect(
-      (retry.structuredContent.sections as Json[]).map((s) => s.result),
-    ).toEqual(["already_exists", "already_exists"]);
+    expect(retry.structuredContent).toEqual(added.structuredContent);
 
     const updated = await callTool(client, "update_sections", {
       sections: [
@@ -1993,5 +2006,339 @@ describe("store sections", () => {
     expect(
       (restored.structuredContent.sections as Json[]).map((s) => s.result),
     ).toEqual(["restored", "not_deleted", "not_found"]);
+  });
+});
+
+describe("idempotent retries (#178)", () => {
+  let client: Client;
+
+  beforeAll(async () => {
+    client = await connect("modern");
+  });
+
+  /** All the rows that a write can change. */
+  function snapshot() {
+    return JSON.stringify({
+      lists: h.db.select().from(lists).all(),
+      items: h.db.select().from(items).all(),
+      sections: h.db.select().from(storeSections).all(),
+      activity: h.db.select().from(activity).all().length,
+      ops: h.db.select().from(processedOps).all().length,
+      seq: h.db.select().from(serverSeq).all(),
+    });
+  }
+
+  async function ok(name: string, args: Record<string, unknown>) {
+    const result = await callTool(client, name, args);
+    expect(result.isError, `${name}: ${errorText(result)}`).toBeFalsy();
+    return result;
+  }
+
+  const L = (name: string) => `${name} #178`;
+  const add = (list: string, ...names: string[]) =>
+    ok("add_items", { list: L(list), items: names.map((n) => ({ name: n })) });
+  const make = (list: string) => ok("create_list", { name: L(list) });
+
+  /** For each write tool: the state before, and the arguments of the call. */
+  const CASES: Record<
+    string,
+    { setup?: () => Promise<unknown>; args: Record<string, unknown> }
+  > = {
+    create_list: { args: { name: L("Create") } },
+    rename_list: {
+      setup: () => make("Rename"),
+      args: { list: L("Rename"), name: L("Renamed") },
+    },
+    set_list_private: {
+      setup: () => make("Private"),
+      args: { list: L("Private"), private: true },
+    },
+    delete_list: {
+      setup: async () => {
+        await make("Delete");
+        await add("Delete", "Milk");
+      },
+      args: { list: L("Delete") },
+    },
+    restore_list: {
+      setup: async () => {
+        await make("Restore list");
+        await ok("delete_list", { list: L("Restore list") });
+      },
+      args: { list: L("Restore list") },
+    },
+    add_items: {
+      setup: () => make("Add"),
+      args: { list: L("Add"), items: [{ name: "Milk" }, { name: "Eggs" }] },
+    },
+    update_item: {
+      setup: async () => {
+        await make("Update");
+        await add("Update", "Milk");
+      },
+      args: { list: L("Update"), item: "Milk", name: "Oat milk" },
+    },
+    check_items: {
+      setup: async () => {
+        await make("Check");
+        await add("Check", "Milk");
+      },
+      args: { list: L("Check"), items: ["Milk"] },
+    },
+    uncheck_items: {
+      setup: async () => {
+        await make("Uncheck");
+        await add("Uncheck", "Milk");
+        await ok("check_items", { list: L("Uncheck"), items: ["Milk"] });
+      },
+      args: { list: L("Uncheck"), items: ["Milk"] },
+    },
+    delete_items: {
+      setup: async () => {
+        await make("Delete items");
+        await add("Delete items", "Milk", "Eggs");
+      },
+      args: { list: L("Delete items"), items: ["Milk"] },
+    },
+    restore_items: {
+      setup: async () => {
+        await make("Restore items");
+        await add("Restore items", "Milk");
+        await ok("delete_items", { list: L("Restore items"), items: ["Milk"] });
+      },
+      args: { list: L("Restore items"), items: ["Milk"] },
+    },
+    move_items: {
+      setup: async () => {
+        await make("Move from");
+        await make("Move to");
+        await add("Move from", "Milk");
+      },
+      args: { list: L("Move from"), items: ["Milk"], to_list: L("Move to") },
+    },
+    copy_items: {
+      // The first call unchecks the item on the other list.
+      setup: async () => {
+        await make("Copy from");
+        await make("Copy to");
+        await add("Copy from", "Milk", "Eggs");
+        await add("Copy to", "Milk");
+        await ok("check_items", { list: L("Copy to"), items: ["Milk"] });
+      },
+      args: {
+        list: L("Copy from"),
+        items: ["Milk", "Eggs"],
+        to_list: L("Copy to"),
+      },
+    },
+    clear_checked: {
+      setup: async () => {
+        await make("Clear");
+        await add("Clear", "Milk", "Eggs");
+        await ok("check_items", { list: L("Clear"), items: ["Milk"] });
+      },
+      args: { list: L("Clear") },
+    },
+    uncheck_all: {
+      setup: async () => {
+        await make("Uncheck all");
+        await add("Uncheck all", "Milk");
+        await ok("check_items", { list: L("Uncheck all"), items: ["Milk"] });
+      },
+      args: { list: L("Uncheck all") },
+    },
+    check_all: {
+      setup: async () => {
+        await make("Check all");
+        await add("Check all", "Milk");
+      },
+      args: { list: L("Check all") },
+    },
+    add_sections: {
+      args: { sections: [{ label: "Retry Aisle", hints: ["Rope"] }] },
+    },
+    update_sections: {
+      setup: () =>
+        ok("add_sections", { sections: [{ label: "Retry Update Aisle" }] }),
+      args: {
+        sections: [
+          { section: "Retry Update Aisle", label: "Retry Updated Aisle" },
+        ],
+      },
+    },
+    delete_sections: {
+      setup: () =>
+        ok("add_sections", { sections: [{ label: "Retry Delete Aisle" }] }),
+      args: { sections: ["Retry Delete Aisle"] },
+    },
+    restore_sections: {
+      setup: async () => {
+        await ok("add_sections", {
+          sections: [{ label: "Retry Restore Aisle" }],
+        });
+        await ok("delete_sections", { sections: ["Retry Restore Aisle"] });
+      },
+      args: { sections: ["Retry Restore Aisle"] },
+    },
+  };
+
+  it("has a case for each write tool", () => {
+    expect(Object.keys(CASES).sort()).toEqual(
+      TOOLS.filter((t) => t.scope === "lists:write")
+        .map((t) => t.name)
+        .sort(),
+    );
+  });
+
+  for (const [name, { setup, args }] of Object.entries(CASES)) {
+    it(`${name}: a retry with the same key gives the first result and changes nothing`, async () => {
+      await setup?.();
+      const call = { ...args, idempotency_key: `retry-${name}` };
+      const first = await ok(name, call);
+      const before = snapshot();
+      const again = await ok(name, call);
+      expect(again.structuredContent).toEqual(first.structuredContent);
+      expect(snapshot()).toEqual(before);
+    });
+  }
+
+  it("does not give the first result for the same key with different arguments", async () => {
+    const first = await ok("create_list", {
+      name: L("Key args"),
+      idempotency_key: "key-args",
+    });
+    // The same name, with a different value: a second list is an error.
+    const other = await callTool(client, "create_list", {
+      name: L("Key args"),
+      private: true,
+      idempotency_key: "key-args",
+    });
+    expect(other.isError).toBe(true);
+    expect(errorText(other)).toContain("exists");
+    expect(errorText(other)).toContain(first.structuredContent.list_id);
+  });
+
+  it("reports no change that did not occur, and then changes nothing", async () => {
+    await make("Clock");
+    await add("Clock", "Milk", "Eggs");
+    const got = await ok("get_list", { list: L("Clock") });
+    const milk = (got.structuredContent.items as Json[]).find(
+      (i) => i.name === "Milk",
+    )!.item_id as string;
+    // A phone with a fast clock edits Milk. The server clock did not get
+    // that time, thus a delete from MCP is older than the edit.
+    const { applyOps } = await import("../ops");
+    const phone = "phone178";
+    applyOps(
+      { id: userId },
+      "app",
+      [
+        opSchema.parse({
+          opId: randomUUID(),
+          clientId: phone,
+          hlc: serialize({
+            wall: Date.now() + 4 * 60_000,
+            counter: 0,
+            node: phone,
+          }),
+          type: "updateItem",
+          args: { itemId: milk, fields: { notes: "2%" } },
+        }),
+      ],
+      { db: h.db, clock: new HlcClock(phone) },
+    );
+    const before = snapshot();
+    const res = await callTool(client, "delete_items", {
+      list: L("Clock"),
+      items: ["Milk", "Eggs"],
+    });
+    expect(res.isError).toBe(true);
+    expect(errorText(res)).toContain("Nothing was changed");
+    expect(snapshot()).toEqual(before);
+  });
+
+  it("keeps the output of the first call as it is, and only with a key", async () => {
+    const { mcpOutputs } = await import("@/db/schema");
+    const count = () => h.db.select().from(mcpOutputs).all().length;
+    const before = count();
+    await make("Kept");
+    expect(count()).toBe(before);
+    const first = await ok("add_items", {
+      list: L("Kept"),
+      items: [{ name: "Milk", notes: "2%", url: "https://example.test/" }],
+      idempotency_key: "kept-178",
+    });
+    expect(count()).toBe(before + 1);
+    const rows = h.db.select().from(mcpOutputs).all();
+    expect(rows).toContainEqual(
+      expect.objectContaining({ userId, output: first.structuredContent }),
+    );
+  });
+});
+
+describe("input limit (#178)", () => {
+  let client: Client;
+
+  beforeAll(async () => {
+    client = await connect("modern");
+  });
+
+  const hints = (n: number) =>
+    Array.from({ length: SECTION_HINTS_MAX }, (_, i) =>
+      `${n}-${i}-`.padEnd(SECTION_HINT_MAX, "h"),
+    );
+  const label = (n: number) => `Limit ${n} `.padEnd(SECTION_LABEL_MAX, "l");
+
+  it("accepts the largest add_sections input that the schema allows", async () => {
+    const res = await client.callTool({
+      name: "add_sections",
+      arguments: {
+        sections: Array.from({ length: 50 }, (_, n) => ({
+          label: label(n),
+          hints: hints(n),
+        })),
+        idempotency_key: "k".repeat(200),
+      },
+    });
+    expect(res.isError, errorText(res)).toBeFalsy();
+  });
+
+  it("accepts the largest update_sections input that the schema allows", async () => {
+    const res = await client.callTool({
+      name: "update_sections",
+      arguments: {
+        sections: Array.from({ length: 50 }, (_, n) => ({
+          section: label(n),
+          label: label(n),
+          hints: hints(n),
+          add_hints: hints(n),
+          remove_hints: hints(n),
+        })),
+        idempotency_key: "k".repeat(200),
+      },
+    });
+    expect(res.isError, errorText(res)).toBeFalsy();
+  });
+
+  it("accepts the largest add_items input that the schema allows", async () => {
+    await client.callTool({
+      name: "create_list",
+      arguments: { name: "Limit #178" },
+    });
+    const res = await client.callTool({
+      name: "add_items",
+      arguments: {
+        list: "Limit #178",
+        items: Array.from({ length: 100 }, (_, n) => ({
+          name: `Limit item ${n}`,
+          quantity: 2,
+          notes: "n",
+          url: "https://example.test/",
+          section: "none",
+        })),
+        idempotency_key: "k".repeat(200),
+      },
+    });
+    expect(res.isError, errorText(res)).toBeFalsy();
   });
 });

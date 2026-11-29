@@ -158,13 +158,41 @@ export function applyOps(
     };
   });
 
-  if (seq !== null) bus.emit("poke", { seq });
-  // After the poke: the clients show the item first, then its section.
-  if (unsorted.size > 0) bus.emit("unsorted", { itemIds: [...unsorted] });
-  // One event for all the section ops of the call: the worker sorts the
-  // auto items again for the new version.
-  if (sectionsChanged) bus.emit("sections", {});
+  const emit = () => {
+    if (seq !== null) bus.emit("poke", { seq });
+    // After the poke: the clients show the item first, then its section.
+    if (unsorted.size > 0) bus.emit("unsorted", { itemIds: [...unsorted] });
+    // One event for all the section ops of the call: the worker sorts the
+    // auto items again for the new version.
+    if (sectionsChanged) bus.emit("sections", {});
+  };
+  if (pending) pending.push(emit);
+  else emit();
   return { results, seq };
+}
+
+/** The bus events of applyOps in the transaction of atomically(). */
+let pending: (() => void)[] | null = null;
+
+/**
+ * Runs `fn` in one transaction (#178). Each applyOps call in `fn` is a part
+ * of it: an error rolls back all the ops. applyOps sends its bus events only
+ * after the commit, and none after a rollback. The MCP tools use it: a tool
+ * call changes all or nothing. better-sqlite3 is synchronous, thus no other
+ * code runs while `fn` runs.
+ */
+export function atomically<T>(db: Db, fn: () => T): T {
+  if (pending) return fn();
+  const events: (() => void)[] = [];
+  pending = events;
+  let result: T;
+  try {
+    result = db.transaction(() => fn());
+  } finally {
+    pending = null;
+  }
+  for (const emit of events) emit();
+  return result;
 }
 
 /**
