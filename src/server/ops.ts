@@ -215,16 +215,27 @@ export function tombstoneItems(
   clock: HlcClock,
   now: Date,
 ): number | null {
+  return bumpItems(tx, rows, (row) => ({
+    clocks: { ...row.clocks, deleted: clock.now() },
+    deletedAt: now,
+    tombstonedAt: now,
+  }));
+}
+
+/**
+ * Give each item a new seq, and write the fields of `set` to it. It returns
+ * the last seq, or null if there are no rows.
+ */
+function bumpItems<R extends { id: string }>(
+  tx: Tx,
+  rows: readonly R[],
+  set: (row: R) => ItemSet = () => ({}),
+): number | null {
   let seq: number | null = null;
   for (const row of rows) {
     seq = bumpSeq(tx);
     tx.update(items)
-      .set({
-        clocks: { ...row.clocks, deleted: clock.now() },
-        deletedAt: now,
-        tombstonedAt: now,
-        seq,
-      })
+      .set({ ...set(row), seq })
       .where(eq(items.id, row.id))
       .run();
   }
@@ -559,30 +570,50 @@ function nextSeq(ctx: Ctx): number {
   return ctx.lastSeq;
 }
 
-/** The fields that a write sets on each changed row. */
+/** The fields that a write sets on each changed list or item. */
 function stamp(ctx: Ctx, op: Op, previous: Date) {
+  return { seq: nextSeq(ctx), ...changedBy(ctx, op, previous) };
+}
+
+/** Who changed the row, and when. A section has no seq. */
+function changedBy(ctx: Ctx, op: Op, previous: Date) {
   const time = opTime(op);
   return {
-    seq: nextSeq(ctx),
     updatedBy: ctx.actor.id,
     updatedVia: ctx.via,
     updatedAt: time > previous ? time : previous,
   };
 }
 
+/** The clock and the field of the deleted state: a list, an item, a section. */
+type DeleteClocks = { deleted?: string };
+type DeleteSet = { deletedAt?: Date | null };
+
 /**
  * Write deleted = false at `hlc`, if `hlc` is newer than the delete clock. A
  * deleted row comes back.
  */
 function markAlive(
-  clocks: ListClocks | ItemClocks,
+  clocks: DeleteClocks,
   deletedAt: Date | null,
-  set: ListSet | ItemSet,
+  set: DeleteSet,
   hlc: string,
 ) {
   if (!newer(hlc, clocks.deleted)) return;
   clocks.deleted = hlc;
   if (deletedAt) set.deletedAt = null;
+}
+
+/** Write deleted = true at the op HLC, if it is newer than the delete clock. */
+function markDeleted(
+  clocks: DeleteClocks,
+  deletedAt: Date | null,
+  set: DeleteSet,
+  op: Op,
+) {
+  if (!newer(op.hlc, clocks.deleted)) return;
+  clocks.deleted = op.hlc;
+  if (!deletedAt) set.deletedAt = opTime(op);
 }
 
 function getList(ctx: Ctx, id: string): ListRow | undefined {
@@ -620,51 +651,57 @@ function markTombstone(ctx: Ctx, set: ListSet | ItemSet) {
   else if (set.deletedAt === null) set.tombstonedAt = null;
 }
 
-/** Save the new clocks, and the fields in `set` if there are any. */
-function saveList(
-  ctx: Ctx,
-  op: Op,
-  row: ListRow,
-  set: ListSet,
-  clocks: ListClocks,
-) {
-  const changed = Object.keys(set).length > 0;
+/**
+ * Save the new clocks, and the fields in `set` if there are any. A changed
+ * list or item gets a stamp and markTombstone. A changed section gets a seq
+ * (for the poke: the pull sends the sections with a new tag), and makes the
+ * catalog of the transaction old. It returns true if `set` has fields.
+ */
+function save(ctx: Ctx, op: Op, target: SaveTarget): boolean {
+  const changed = Object.keys(target.set).length > 0;
+  if (isSection(target)) {
+    const { row, set, clocks } = target;
+    ctx.tx
+      .update(storeSections)
+      .set(
+        changed
+          ? { ...set, clocks, ...changedBy(ctx, op, row.updatedAt) }
+          : { clocks },
+      )
+      .where(eq(storeSections.key, row.key))
+      .run();
+    if (changed) sectionsChanged(ctx);
+    return changed;
+  }
+  const { table, row, set, clocks } = target;
   markTombstone(ctx, set);
   ctx.tx
-    .update(lists)
+    .update(table)
     .set(
       changed
         ? { ...set, clocks, ...stamp(ctx, op, row.updatedAt) }
         : { clocks },
     )
-    .where(eq(lists.id, row.id))
+    .where(eq(table.id, row.id))
     .run();
   return changed;
 }
 
-function saveItem(
-  ctx: Ctx,
-  op: Op,
-  row: ItemRow,
-  set: ItemSet,
-  clocks: ItemClocks,
-) {
-  const changed = Object.keys(set).length > 0;
-  // Each change of `checked` goes through here (#150).
-  if (set.checked !== undefined) {
-    set.uncheckedAt = set.checked ? null : opTime(op);
-  }
-  markTombstone(ctx, set);
-  ctx.tx
-    .update(items)
-    .set(
-      changed
-        ? { ...set, clocks, ...stamp(ctx, op, row.updatedAt) }
-        : { clocks },
-    )
-    .where(eq(items.id, row.id))
-    .run();
-  return changed;
+/** The row of a save, with its table, its new fields, and its new clocks. */
+type SaveTarget =
+  | { table: typeof lists; row: ListRow; set: ListSet; clocks: ListClocks }
+  | { table: typeof items; row: ItemRow; set: ItemSet; clocks: ItemClocks }
+  | {
+      table: typeof storeSections;
+      row: SectionRow;
+      set: SectionSet;
+      clocks: SectionClocks;
+    };
+
+function isSection(
+  target: SaveTarget,
+): target is Extract<SaveTarget, { row: SectionRow }> {
+  return target.table === storeSections;
 }
 
 // Lists
@@ -710,17 +747,14 @@ function changeList(
       markAlive(clocks, row.deletedAt, set, op.hlc);
       break;
     case "deleteList":
-      if (newer(op.hlc, clocks.deleted)) {
-        clocks.deleted = op.hlc;
-        if (!row.deletedAt) set.deletedAt = opTime(op);
-      }
+      markDeleted(clocks, row.deletedAt, set, op);
       break;
     case "restoreList":
       markAlive(clocks, row.deletedAt, set, op.hlc);
       break;
   }
 
-  const changed = saveList(ctx, op, row, set, clocks);
+  const changed = save(ctx, op, { table: lists, row, set, clocks });
   if (!changed) return { result: applied(op, false) };
 
   const snapshot: ActivitySnapshot = { listName: set.name ?? row.name };
@@ -763,7 +797,7 @@ function setListPrivate(ctx: Ctx, op: OpOf<"setListPrivate">): Outcome {
     clocks.private = op.hlc;
     if (row.private !== op.args.private) set.private = op.args.private;
   }
-  const changed = saveList(ctx, op, row, set, clocks);
+  const changed = save(ctx, op, { table: lists, row, set, clocks });
   if (!changed) return { result: applied(op, false) };
 
   if (op.args.private) {
@@ -781,13 +815,7 @@ function setListPrivate(ctx: Ctx, op: OpOf<"setListPrivate">): Outcome {
       .from(items)
       .where(and(eq(items.listId, row.id), isNull(items.deletedAt)))
       .all();
-    for (const item of rows) {
-      ctx.tx
-        .update(items)
-        .set({ seq: nextSeq(ctx) })
-        .where(eq(items.id, item.id))
-        .run();
-    }
+    ctx.lastSeq = bumpItems(ctx.tx, rows) ?? ctx.lastSeq;
   }
   ctx.tx
     .update(activity)
@@ -834,13 +862,7 @@ function addItem(ctx: Ctx, op: OpOf<"addItem">): Outcome {
     // it is checked: the person wants to buy it again.
     const set: ItemSet = {};
     const clocks: ItemClocks = { ...match.clocks };
-    if (newer(op.hlc, clocks.checked)) {
-      clocks.checked = op.hlc;
-      if (match.checked) {
-        set.checked = false;
-        set.checkedAt = null;
-      }
-    }
+    writeChecked(match, set, clocks, op, false);
     markAlive(clocks, match.deletedAt, set, op.hlc);
     const unchecked = set.checked === false;
     // A section in the add is a selection of the person (null is Auto, the
@@ -849,7 +871,7 @@ function addItem(ctx: Ctx, op: OpOf<"addItem">): Outcome {
       clocks.section = op.hlc;
       pickSection(ctx, match, set, section!);
     }
-    const changed = saveItem(ctx, op, match, set, clocks);
+    const changed = save(ctx, op, { table: items, row: match, set, clocks });
     // The add only unchecked the item. Collapse counts it as an uncheck
     // (#133). A section-only change sends no push.
     return {
@@ -946,6 +968,9 @@ function autoSection(ctx: Ctx, row: ItemRow, set: ItemSet) {
   if (found === null) ctx.unsorted.add(row.id);
 }
 
+/** The fields of updateItem that have a value and their own clock. */
+const EDIT_FIELDS = ["name", "quantity", "notes", "url"] as const;
+
 /** True if the change of an item is only its section. */
 function onlySection(set: ItemSet): boolean {
   const keys = Object.keys(set);
@@ -966,10 +991,26 @@ function uncheckOnChange(
   clocks: ItemClocks,
   op: Op,
 ) {
-  if (!row.checked || !newer(op.hlc, clocks.checked)) return;
+  if (row.checked) writeChecked(row, set, clocks, op, false);
+}
+
+/**
+ * Write `checked` at the op HLC, if the HLC is newer than the check clock.
+ * Each change of `checked` goes through here (#150).
+ */
+function writeChecked(
+  row: ItemRow,
+  set: ItemSet,
+  clocks: ItemClocks,
+  op: Op,
+  checked: boolean,
+) {
+  if (!newer(op.hlc, clocks.checked)) return;
   clocks.checked = op.hlc;
-  set.checked = false;
-  set.checkedAt = null;
+  if (row.checked === checked) return;
+  set.checked = checked;
+  set.checkedAt = checked ? opTime(op) : null;
+  set.uncheckedAt = checked ? null : opTime(op);
 }
 
 /**
@@ -1017,26 +1058,15 @@ function changeItem(
   const clocks: ItemClocks = { ...row.clocks };
   switch (op.type) {
     case "updateItem": {
-      const { name, quantity, notes, url, section } = op.args.fields;
-      if (name !== undefined && newer(op.hlc, clocks.name)) {
-        clocks.name = op.hlc;
-        if (row.name !== name) {
-          set.name = name;
-          set.nameKey = nameKey(name);
-        }
+      const { fields } = op.args;
+      for (const field of EDIT_FIELDS) {
+        const value = fields[field];
+        if (value === undefined || !newer(op.hlc, clocks[field])) continue;
+        clocks[field] = op.hlc;
+        if (row[field] !== value) Object.assign(set, { [field]: value });
       }
-      if (quantity !== undefined && newer(op.hlc, clocks.quantity)) {
-        clocks.quantity = op.hlc;
-        if (row.quantity !== quantity) set.quantity = quantity;
-      }
-      if (notes !== undefined && newer(op.hlc, clocks.notes)) {
-        clocks.notes = op.hlc;
-        if (row.notes !== notes) set.notes = notes;
-      }
-      if (url !== undefined && newer(op.hlc, clocks.url)) {
-        clocks.url = op.hlc;
-        if (row.url !== url) set.url = url;
-      }
+      if (set.name !== undefined) set.nameKey = nameKey(set.name);
+      const { section } = fields;
       // A change of the section only does not uncheck the item.
       const edited = Object.keys(set).length > 0;
       if (section !== undefined && newer(op.hlc, clocks.section)) {
@@ -1062,13 +1092,7 @@ function changeItem(
     case "check":
     case "uncheck": {
       const checked = op.type === "check";
-      if (newer(op.hlc, clocks.checked)) {
-        clocks.checked = op.hlc;
-        if (row.checked !== checked) {
-          set.checked = checked;
-          set.checkedAt = checked ? opTime(op) : null;
-        }
-      }
+      writeChecked(row, set, clocks, op, checked);
       // An item in the cart is in stock (#131).
       if (checked) restock(row, set, clocks, op);
       markAlive(clocks, row.deletedAt, set, op.hlc);
@@ -1082,13 +1106,7 @@ function changeItem(
       // The person did not get it: it is not in the cart. Always write the
       // check clock, as a check writes the stock clock. Thus the result is
       // the same in each order of arrival.
-      if (newer(op.hlc, clocks.checked)) {
-        clocks.checked = op.hlc;
-        if (row.checked) {
-          set.checked = false;
-          set.checkedAt = null;
-        }
-      }
+      writeChecked(row, set, clocks, op, false);
       markAlive(clocks, row.deletedAt, set, op.hlc);
       break;
     case "markInStock":
@@ -1096,10 +1114,7 @@ function changeItem(
       markAlive(clocks, row.deletedAt, set, op.hlc);
       break;
     case "deleteItem":
-      if (newer(op.hlc, clocks.deleted)) {
-        clocks.deleted = op.hlc;
-        if (!row.deletedAt) set.deletedAt = opTime(op);
-      }
+      markDeleted(clocks, row.deletedAt, set, op);
       break;
     case "restoreItem":
       markAlive(clocks, row.deletedAt, set, op.hlc);
@@ -1124,7 +1139,7 @@ function changeItem(
   if (revived && row.sectionAuto && set.sectionAuto !== false) {
     autoSection(ctx, row, set);
   }
-  const changed = saveItem(ctx, op, row, set, clocks);
+  const changed = save(ctx, op, { table: items, row, set, clocks });
   if (!changed) return { result: applied(op, false) };
   // A section-only change: no activity row, thus no push (store sections).
   if (op.type === "updateItem" && onlySection(set)) {
@@ -1162,9 +1177,7 @@ function changeItem(
     snapshot.inStock = true;
   }
   if (op.type === "updateItem") {
-    const fields = (["name", "quantity", "notes", "url"] as const).filter(
-      (field) => set[field] !== undefined,
-    );
+    const fields = EDIT_FIELDS.filter((field) => set[field] !== undefined);
     if (fields.length > 0) snapshot.fields = fields;
     // The values before and after, for collapse: an edit back to the first
     // value is no change (#133).
@@ -1239,13 +1252,11 @@ function changeAllItems(
       set.deletedAt = opTime(op);
     } else {
       const checked = op.type === "checkAll";
-      clocks.checked = op.hlc;
-      set.checked = checked;
-      set.checkedAt = checked ? opTime(op) : null;
+      writeChecked(row, set, clocks, op, checked);
       if (checked) restock(row, set, clocks, op);
       markAlive(clocks, row.deletedAt, set, op.hlc);
     }
-    if (!saveItem(ctx, op, row, set, clocks)) continue;
+    if (!save(ctx, op, { table: items, row, set, clocks })) continue;
     const snapshot: ActivitySnapshot = {
       listName: list.name,
       itemName: row.name,
@@ -1310,39 +1321,6 @@ function writeSectionFields(
   }
 }
 
-/**
- * Save the clocks, and the fields in `set` if there are any. A change gets a
- * seq (for the poke: the pull sends the sections with a new tag), and makes
- * the catalog of the transaction old.
- */
-function saveSection(
-  ctx: Ctx,
-  op: Op,
-  row: SectionRow,
-  set: SectionSet,
-  clocks: SectionClocks,
-): boolean {
-  const changed = Object.keys(set).length > 0;
-  const time = opTime(op);
-  ctx.tx
-    .update(storeSections)
-    .set(
-      changed
-        ? {
-            ...set,
-            clocks,
-            updatedBy: ctx.actor.id,
-            updatedVia: ctx.via,
-            updatedAt: time > row.updatedAt ? time : row.updatedAt,
-          }
-        : { clocks },
-    )
-    .where(eq(storeSections.key, row.key))
-    .run();
-  if (changed) sectionsChanged(ctx);
-  return changed;
-}
-
 function sectionsChanged(ctx: Ctx) {
   nextSeq(ctx);
   ctx.catalog = null;
@@ -1393,20 +1371,13 @@ function addSection(ctx: Ctx, op: OpOf<"addSection">): Outcome {
   const set: SectionSet = {};
   const clocks: SectionClocks = { ...row.clocks };
   writeSectionFields(op, row, set, clocks, { label, hints });
-  markSectionAlive(row, set, clocks, op.hlc);
-  return { result: applied(op, saveSection(ctx, op, row, set, clocks)) };
-}
-
-/** Write deleted = false at `hlc`, if it is newer than the delete clock. */
-function markSectionAlive(
-  row: SectionRow,
-  set: SectionSet,
-  clocks: SectionClocks,
-  hlc: string,
-) {
-  if (!newer(hlc, clocks.deleted)) return;
-  clocks.deleted = hlc;
-  if (row.deletedAt) set.deletedAt = null;
+  markAlive(clocks, row.deletedAt, set, op.hlc);
+  return {
+    result: applied(
+      op,
+      save(ctx, op, { table: storeSections, row, set, clocks }),
+    ),
+  };
 }
 
 function changeSection(
@@ -1438,23 +1409,20 @@ function changeSection(
       }
       writeSectionFields(op, row, set, clocks, op.args.fields);
       // An edit is newer than a delete: the section comes back, as an item.
-      markSectionAlive(row, set, clocks, op.hlc);
+      markAlive(clocks, row.deletedAt, set, op.hlc);
       break;
     }
     case "deleteSection":
-      if (newer(op.hlc, clocks.deleted)) {
-        clocks.deleted = op.hlc;
-        if (!row.deletedAt) set.deletedAt = opTime(op);
-      }
+      markDeleted(clocks, row.deletedAt, set, op);
       break;
     case "restoreSection":
       if (row.deletedAt && sectionWithLabel(ctx, row.label, row.key)) {
         return reject(op, "section_exists");
       }
-      markSectionAlive(row, set, clocks, op.hlc);
+      markAlive(clocks, row.deletedAt, set, op.hlc);
       break;
   }
-  const changed = saveSection(ctx, op, row, set, clocks);
+  const changed = save(ctx, op, { table: storeSections, row, set, clocks });
   if (!changed) return { result: applied(op, false) };
   if (op.type === "deleteSection") {
     return { result: applied(op, true, resetSectionItems(ctx, row.key)) };
@@ -1483,14 +1451,12 @@ function resetSectionItems(ctx: Ctx, key: string): number {
     .innerJoin(lists, eq(lists.id, items.listId))
     .where(and(eq(items.section, key), isNull(items.deletedAt)))
     .all();
-  for (const row of rows) {
-    ctx.tx
-      .update(items)
-      .set({ section: null, sectionAuto: true, seq: nextSeq(ctx) })
-      .where(eq(items.id, row.id))
-      .run();
-    ctx.unsorted.add(row.id);
-  }
+  const seq = bumpItems(ctx.tx, rows, () => ({
+    section: null,
+    sectionAuto: true,
+  }));
+  ctx.lastSeq = seq ?? ctx.lastSeq;
+  for (const row of rows) ctx.unsorted.add(row.id);
   forgetSection(ctx.tx, key);
   return rows.filter(
     (row) => row.listDeleted === null && canSee(ctx.actor.id, row),
