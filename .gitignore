@@ -25,6 +25,7 @@ data/
 coverage/
 test-results/
 playwright-report/
+playwright-results.json
 playwright/.cache/
 
 # service worker build output

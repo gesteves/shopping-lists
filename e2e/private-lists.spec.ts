@@ -1,7 +1,6 @@
 // Private lists (#154): only the creator sees the list and its items.
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
-import { E2E_SECOND_EMAIL } from "../playwright.config";
+import { expect, test, type Page, E2E_SECOND_EMAIL } from "./fixtures";
 import { copy } from "../src/copy";
 import {
   createList,

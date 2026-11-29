@@ -7,6 +7,7 @@ import {
   desc,
   eq,
   gt,
+  gte,
   isNotNull,
   isNull,
   like,
@@ -16,7 +17,9 @@ import {
 } from "drizzle-orm";
 import { getDb, type Reader } from "@/db/client";
 import { items, lists, serverSeq, users } from "@/db/schema";
+import { DAY_MS } from "@/shared/expiry";
 import type { ItemRecord, ListRecord, UserRecord } from "@/shared/sync";
+import { PURGE_AFTER_DAYS } from "./purge";
 
 type ListRow = typeof lists.$inferSelect;
 type ItemRow = typeof items.$inferSelect;
@@ -259,13 +262,27 @@ export function readDeletedItems(listId: string, db: Reader = getDb()) {
 
 /**
  * The deleted lists that the user can see and that the purge did not
- * remove yet (#162): the last delete first.
+ * remove yet (#162): the last delete first. Not a list deleted more than
+ * PURGE_AFTER_DAYS ago (#179): the purge can make its items tombstones at
+ * each time after that, thus a restore can give an empty list.
  */
-export function readDeletedLists(userId: string, db: Reader = getDb()) {
+export function readDeletedLists(
+  userId: string,
+  db: Reader = getDb(),
+  now = Date.now(),
+) {
+  const cutoff = new Date(now - PURGE_AFTER_DAYS * DAY_MS);
   return db
     .select()
     .from(lists)
-    .where(and(isNotNull(lists.deletedAt), visibleTo(userId)))
+    .where(
+      and(
+        isNotNull(lists.deletedAt),
+        // The purge keeps a list with no tombstone time.
+        or(isNull(lists.tombstonedAt), gte(lists.tombstonedAt, cutoff)),
+        visibleTo(userId),
+      ),
+    )
     .orderBy(
       sql`${lists.tombstonedAt} desc nulls last`,
       desc(lists.deletedAt),

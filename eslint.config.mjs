@@ -46,6 +46,24 @@ const eslintConfig = defineConfig([
     ignores: ["src/server/log.ts", "**/*.test.ts"],
     rules: { "no-console": "error" },
   },
+  {
+    // Each spec gets `test` from e2e/fixtures.ts: it starts the server of
+    // the worker and sets `baseURL` (#174).
+    files: ["e2e/**/*.spec.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@playwright/test",
+              message: "Import test and expect from ./fixtures.",
+            },
+          ],
+        },
+      ],
+    },
+  },
   globalIgnores([
     ".next/**",
     "out/**",

@@ -277,6 +277,9 @@ export class SyncEngine {
     try {
       await withLock(async () => {
         try {
+          // The last run saved changes, but the page stopped before the
+          // view rebuild (#175).
+          if (await getMeta(this.#db, "viewStale")) run.dirty = true;
           await this.#push(run);
           await this.#pull(run);
           // The pull has the changes of the acked ops now.
@@ -347,7 +350,12 @@ export class SyncEngine {
     entries: OutboxEntry[],
     reason: RejectedDetail["reason"],
   ) {
-    await this.#db.outbox.bulkDelete(entries.map((e) => e.seq!));
+    await this.#db.transaction("rw", [this.#db.outbox, this.#db.meta], () =>
+      Promise.all([
+        setMeta(this.#db, "viewStale", true),
+        this.#db.outbox.bulkDelete(entries.map((e) => e.seq!)),
+      ]),
+    );
     run.dirty = true;
     for (const e of entries) this.#reject(e.op, reason);
   }
@@ -459,6 +467,7 @@ export class SyncEngine {
       const last = entries.at(-1)!.seq!;
       await db.transaction("rw", [db.outbox, db.meta], async () => {
         await saveClockOffset(db, body.now);
+        await setMeta(db, "viewStale", true);
         await db.outbox.bulkDelete(done);
         await db.outbox.bulkUpdate(
           acked.map((seq) => ({ key: seq, changes: { acked: true } })),

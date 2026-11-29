@@ -4,7 +4,7 @@
 // sections, with unique labels. The e2e server has no
 // ANTHROPIC_API_KEY, thus no classifier: an Auto item stays in "Other".
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 import { copy } from "../src/copy";
 import {
   createList,

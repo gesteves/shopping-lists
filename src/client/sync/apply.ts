@@ -353,6 +353,14 @@ export function applyLocal(
       if (!old) break;
       const { label, hints } = op.args.fields;
       if (label !== undefined && liveWithLabel(label, old.key)) break;
+      // The edit brings the section back: the server refuses it if a live
+      // section has its label (#179).
+      if (
+        old.deletedAt !== null &&
+        liveWithLabel(label ?? old.label, old.key)
+      ) {
+        break;
+      }
       putSection({
         ...old,
         ...(label !== undefined && { label }),

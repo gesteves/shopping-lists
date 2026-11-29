@@ -2,7 +2,7 @@
 // tests: src/shared/badge.test.ts). These tests check that the app clears
 // the badge. A fake Badging API counts the calls, thus the browser does
 // not change the result.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 import { copy } from "../src/copy";
 import { signIn, userMenu } from "./helpers";
 

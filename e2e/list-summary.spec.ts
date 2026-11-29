@@ -3,7 +3,7 @@
 // The e2e server has no ANTHROPIC_API_KEY, thus it makes no summaries: the
 // test adds them to the pull responses, as the summary worker would.
 import { randomUUID } from "node:crypto";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./fixtures";
 import { copy } from "../src/copy";
 import { summaryKeyOf, type SummaryItem } from "../src/shared/summary";
 import type { ListRecord, PullResponse } from "../src/shared/sync";

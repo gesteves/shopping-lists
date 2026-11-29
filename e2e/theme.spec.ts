@@ -1,6 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
-import { E2E_ALLOWED_EMAIL } from "../playwright.config";
+import { expect, test, type Page, E2E_ALLOWED_EMAIL } from "./fixtures";
 import { copy } from "../src/copy";
 
 const META = /<meta name="color-scheme" content="light dark"\s*\/?>/;

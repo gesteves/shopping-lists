@@ -344,7 +344,15 @@ function resolveDeletedList(
     'A deleted list stays for 30 days, then it is gone. Call get_history with actions ["list_deleted"] to see the deleted lists.';
   if (UUID.test(ref)) {
     const list = readListById(ref.toLowerCase(), ctx.userId, ctx.db);
-    if (list) return { list, live: list.deletedAt === null };
+    const live = list?.deletedAt === null;
+    // A deleted list only while readDeletedLists gives it (#179).
+    if (
+      list &&
+      (live ||
+        readDeletedLists(ctx.userId, ctx.db).some((l) => l.id === list.id))
+    ) {
+      return { list, live };
+    }
     throw new ToolError(
       `No list has the list_id ${ref.toLowerCase()}. ${gone}`,
     );
@@ -1960,7 +1968,9 @@ export const TOOLS = [
         sectionOut.extend({
           items: z
             .int()
-            .describe("The items that the app sorts again, on all lists"),
+            .describe(
+              "The items that the app sorts again, on the lists that the user can see",
+            ),
         }),
       ),
       not_found: z.array(z.string()),

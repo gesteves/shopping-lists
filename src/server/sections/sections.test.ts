@@ -1,11 +1,13 @@
-import { eq } from "drizzle-orm";
+import { eq, isNull } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "@/db/client";
 import { activity, items, nameSections, storeSections } from "@/db/schema";
 import { HlcClock, serialize } from "@/shared/hlc";
 import { opSchema, type Op, type OpType } from "@/shared/ops";
 import { prompts } from "@/prompts";
-import { SAM, createTestDb } from "@/test/db";
+import { labelKey } from "@/shared/sections";
+import { sectionKey } from "@/shared/section-key";
+import { ALEX, SAM, createTestDb } from "@/test/db";
 import { claudeMessage, fakeClaude } from "@/test/fake-claude";
 import { bus } from "../bus";
 import { applyOps, setAutoSections } from "../ops";
@@ -374,6 +376,47 @@ describe("setAutoSections", () => {
     );
   });
 
+  it("gives no new seq to a deleted item, and a restore takes the section of now (#179)", () => {
+    seedList();
+    apply(
+      op("addItem", { itemId: ITEM, listId: LIST, name: "Milk" }),
+      op("deleteItem", { itemId: ITEM }),
+      op("addItem", { itemId: ITEM_2, listId: LIST, name: "Milk" }),
+    );
+    const before = item(ITEM).seq;
+    expect(
+      setAutoSections([{ key: "milk", section: "dairy-eggs" }], { db }),
+    ).toBe(1);
+    expect(item(ITEM)).toMatchObject({ seq: before, section: null });
+    expect(item(ITEM_2).section).toBe("dairy-eggs");
+
+    unsorted = [];
+    apply(op("restoreItem", { itemId: ITEM }));
+    expect(item(ITEM)).toMatchObject({
+      section: "dairy-eggs",
+      sectionAuto: true,
+      deletedAt: null,
+    });
+    expect(unsorted).toEqual([]);
+  });
+
+  it("keeps the section of Claude for the name when a person selected one during the request (#179)", () => {
+    seedList();
+    apply(
+      op("addItem", { itemId: ITEM, listId: LIST, name: "Milk", notes: "2%" }),
+    );
+    // The request to Claude starts. Then the person selects a section.
+    apply(op("updateItem", { itemId: ITEM, fields: { section: "frozen" } }));
+    setAutoSections(
+      [{ key: sectionKey("Milk", "2%"), section: "dairy-eggs" }],
+      { db },
+    );
+    expect(item()).toMatchObject({ section: "frozen", sectionAuto: false });
+    // Auto gives the section of Claude, not the old selection.
+    apply(op("updateItem", { itemId: ITEM, fields: { section: null } }));
+    expect(item()).toMatchObject({ section: "dairy-eggs", sectionAuto: true });
+  });
+
   it("ignores a section that is not valid", () => {
     seedList();
     apply(op("addItem", { itemId: ITEM, listId: LIST, name: "Milk" }));
@@ -709,6 +752,128 @@ describe("the section ops", () => {
     expect(
       apply(op("restoreSection", { key: "snacks" })).results[0],
     ).toMatchObject({ reason: "section_exists" });
+  });
+
+  it("counts only the items that the actor can see in a delete (#179)", () => {
+    seedList();
+    const GIFTS = "33333333-3333-4333-8333-333333333333";
+    applyOps(
+      ALEX,
+      "app",
+      [
+        op("createList", { listId: GIFTS, name: "Gifts", private: true }),
+        op("addItem", {
+          itemId: ITEM_2,
+          listId: GIFTS,
+          name: "Chips",
+          section: "snacks",
+        }),
+      ],
+      { db, clock, now: () => NOW },
+    );
+    seedList(LIST_2, "Old");
+    apply(
+      op("addItem", {
+        itemId: ITEM,
+        listId: LIST,
+        name: "Pretzels",
+        section: "snacks",
+      }),
+      op("addItem", {
+        itemId: ITEM_3,
+        listId: LIST_2,
+        name: "Popcorn",
+        section: "snacks",
+      }),
+      op("deleteList", { listId: LIST_2 }),
+    );
+    const [result] = apply(op("deleteSection", { key: "snacks" })).results;
+    // Not the item on the private list of Alex, and not the item on a
+    // deleted list: the same count as list_sections.
+    expect(result).toMatchObject({ status: "applied", count: 1 });
+    for (const id of [ITEM, ITEM_2, ITEM_3]) {
+      expect(item(id)).toMatchObject({ section: null, sectionAuto: true });
+    }
+  });
+
+  it("brings a section back with an edit only if no live section has its label (#179)", () => {
+    apply(op("deleteSection", { key: "snacks" }));
+    apply(op("addSection", { key: "snack-foods", label: "Snack Foods" }));
+    const [result] = apply(
+      op("updateSection", { key: "snacks", fields: { hints: ["Chips"] } }),
+    ).results;
+    expect(result).toMatchObject({ reason: "section_exists" });
+    expect(section("snacks")?.deletedAt).not.toBeNull();
+    // An edit with a new label brings it back.
+    const [renamed] = apply(
+      op("updateSection", {
+        key: "snacks",
+        fields: { label: "Chips", hints: ["Chips"] },
+      }),
+    ).results;
+    expect(renamed).toMatchObject({ status: "applied", changed: true });
+    expect(section("snacks")).toMatchObject({
+      label: "Chips",
+      deletedAt: null,
+    });
+  });
+
+  it("never makes two live sections with the same label (#179)", () => {
+    // A fixed random sequence of section ops, with HLCs out of order (an
+    // op from an offline device comes late).
+    let seed = 179;
+    const random = () => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return seed / 2_147_483_648;
+    };
+    const pick = <T>(values: readonly T[]) =>
+      values[Math.floor(random() * values.length)];
+    const keys = ["zz-a", "zz-b", "zz-c"];
+    const labels = ["Zed One", "zed one", "Zed Two"];
+    for (let i = 0; i < 600; i++) {
+      const key = pick(keys);
+      const type = pick([
+        "addSection",
+        "updateSection",
+        "updateSection",
+        "deleteSection",
+        "restoreSection",
+      ] as const);
+      const args =
+        type === "addSection"
+          ? { key, label: pick(labels), hints: [] }
+          : type === "updateSection"
+            ? {
+                key,
+                fields:
+                  random() < 0.5
+                    ? { hints: [pick(labels)] }
+                    : { label: pick(labels) },
+              }
+            : { key };
+      opCount++;
+      const hlc = serialize({
+        wall: NOW - 100_000 + i * 100 - Math.floor(random() * 1500),
+        counter: i,
+        node: PHONE,
+      });
+      apply(
+        opSchema.parse({
+          opId: crypto.randomUUID(),
+          clientId: PHONE,
+          hlc,
+          type,
+          args,
+        }),
+      );
+      const live = db
+        .select()
+        .from(storeSections)
+        .where(isNull(storeSections.deletedAt))
+        .all()
+        .map((row) => labelKey(row.label));
+      expect(new Set(live).size, `op ${i}`).toBe(live.length);
+    }
   });
 
   it("treats a pick of a deleted section as Auto", () => {
