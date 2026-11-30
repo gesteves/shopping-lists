@@ -190,9 +190,8 @@ describe("Notifier", () => {
         return renderFallback(events, name);
       },
     }).tick();
-    // Claude gets the display name, and the fixed text has it. The second
-    // text is the inbox entry for Sam, the actor (#214).
-    expect(names).toEqual(["Sammy", "You"]);
+    // Claude gets the display name, and the fixed text has it.
+    expect(names).toEqual(["Sammy"]);
     expect(sent[0].payload.body).toBe(
       "Sammy added “Eggs” to the “Pierre’s General Store” list.",
     );
@@ -578,7 +577,6 @@ describe("Notifier", () => {
         expect.objectContaining({
           actorId: SAM.id,
           via: "app",
-          self: false,
           title: "Pierre’s General Store",
           body: sent[0].payload.body,
           url: `/lists/${LIST}`,
@@ -633,7 +631,7 @@ describe("Notifier", () => {
       ]);
     });
 
-    it("gives the actor an entry as “You” for a change through MCP, with no push (#216)", async () => {
+    it("gives no entry to the actor, also for a change through MCP (#216)", async () => {
       seedLists();
       act(
         SAM,
@@ -655,19 +653,11 @@ describe("Notifier", () => {
       ]);
       expect(inbox(ALEX.id)).toEqual([
         expect.objectContaining({
-          self: false,
           via: "mcp",
           body: "Sam added “Milk” to the “Pierre’s General Store” list.",
         }),
       ]);
-      expect(inbox(SAM.id)).toEqual([
-        expect.objectContaining({
-          self: true,
-          via: "mcp",
-          actorId: SAM.id,
-          body: "You added “Milk” to the “Pierre’s General Store” list.",
-        }),
-      ]);
+      expect(inbox(SAM.id)).toEqual([]);
     });
 
     it("writes no entry for a private list", async () => {

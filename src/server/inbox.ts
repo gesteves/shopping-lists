@@ -62,7 +62,6 @@ export function readInbox(
   const entries: InboxEntry[] = rows.slice(0, limit).map((row) => ({
     id: row.id,
     actorId: row.actorId,
-    self: row.self,
     title: row.title,
     body: row.body,
     url: row.url,

@@ -90,7 +90,6 @@ export type FieldKey =
   | "model"
   | "stop"
   | "fallback"
-  | "self"
   | "muted"
   | "grant"
   | "provider"

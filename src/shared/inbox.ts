@@ -5,8 +5,6 @@ import { z } from "zod";
 export interface InboxEntry {
   id: number;
   actorId: string;
-  /** A change of the reader through Claude. */
-  self: boolean;
   /** The list name, or the app name for more than one list. */
   title: string;
   body: string;

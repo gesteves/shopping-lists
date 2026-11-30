@@ -141,8 +141,8 @@ export class Notifier {
       // it is not here. This check is for the types (#152).
       if (row.actorId === null || row.via === "system") continue;
       if (row.type === "expireItem") continue;
-      // One group for each person and channel: only a change through MCP
-      // goes to the inbox of the actor too (#214).
+      // One group for each person and channel: each inbox entry keeps its
+      // `via`.
       const key = `${row.actorId}:${row.via}`;
       const group = groups.get(key) ?? [];
       group.push({
@@ -229,18 +229,11 @@ export class Notifier {
       .from(users)
       .all()
       .filter((user) => isAllowedEmail(user.email, allowlist));
+    // The actor gets nothing: also not for a change through MCP (#216).
     const recipients = allowed.filter((user) => user.id !== actorId);
-    // A change through MCP also goes to the inbox of the actor, with no
-    // push (#214).
-    const readers = [
-      ...recipients.map((user) => ({ id: user.id, self: false })),
-      ...(group[0].via === "mcp" && allowed.some((u) => u.id === actorId)
-        ? [{ id: actorId, self: true }]
-        : []),
-    ];
 
     let sent = 0;
-    for (const reader of readers) {
+    for (const reader of recipients) {
       try {
         if (await this.#deliver(group, reader, actorName, burst)) sent++;
       } catch (error) {
@@ -265,7 +258,7 @@ export class Notifier {
    */
   async #deliver(
     group: ActivityEvent[],
-    reader: { id: string; self: boolean },
+    reader: { id: string },
     actorName: string,
     burst: Fields,
   ): Promise<boolean> {
@@ -280,9 +273,7 @@ export class Notifier {
       });
       return false;
     }
-    // The reader sees their own change as "You …" (#216).
-    const text = (evs: ActivityEvent[]) =>
-      this.#summarize(evs, reader.self ? copy.people.you : actorName);
+    const text = (evs: ActivityEvent[]) => this.#summarize(evs, actorName);
 
     const muted = new Set(
       db
@@ -302,7 +293,6 @@ export class Notifier {
         userId: reader.id,
         actorId: group[0].actorId,
         via: group[0].via,
-        self: reader.self,
         title: entry.title,
         body: entry.body,
         url: entry.url,
@@ -312,13 +302,8 @@ export class Notifier {
       })
       .run();
     bus.emit("inbox", { userId: reader.id });
-    log.info("notify", "inbox", {
-      user: reader.id,
-      self: reader.self,
-      muted: allMuted,
-    });
+    log.info("notify", "inbox", { user: reader.id, muted: allMuted });
 
-    if (reader.self) return false;
     if (!this.#canPush(reader.id)) {
       log.debug("notify", "skipped", {
         ...burst,

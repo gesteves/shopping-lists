@@ -32,8 +32,8 @@ function addEntries(
   try {
     const insert = db.prepare(
       `INSERT INTO inbox_entries
-         (user_id, actor_id, via, self, title, body, url, list_ids, muted)
-       VALUES (?, ?, 'app', 0, ?, ?, ?, '[]', ?)`,
+         (user_id, actor_id, via, title, body, url, list_ids, muted)
+       VALUES (?, ?, 'app', ?, ?, ?, '[]', ?)`,
     );
     for (const e of entries) {
       insert.run(emily, haley, e.title, e.body, e.url ?? "/", e.muted ? 1 : 0);

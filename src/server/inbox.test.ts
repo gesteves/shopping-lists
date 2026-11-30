@@ -20,7 +20,6 @@ function add(userId: string, options: { muted?: boolean } = {}): number {
       userId,
       actorId: userId === ALEX.id ? SAM.id : ALEX.id,
       via: "app",
-      self: false,
       title: "Groceries",
       body: "Someone added milk.",
       url: "/",
@@ -42,7 +41,6 @@ describe("readInbox", () => {
     expect(inbox.entries[0]).toEqual({
       id: b,
       actorId: SAM.id,
-      self: false,
       title: "Groceries",
       body: "Someone added milk.",
       url: "/",
