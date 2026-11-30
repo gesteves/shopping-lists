@@ -386,7 +386,6 @@ describe("purgeTombstones", () => {
       userId: ALEX.id,
       actorId: SAM.id,
       via: "app" as const,
-      self: false,
       title: "Groceries",
       body: "Sam added milk.",
       url: "/",

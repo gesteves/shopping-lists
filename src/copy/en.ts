@@ -72,8 +72,6 @@ export const en = {
     /** A person that this device does not know. */
     someone: "Someone",
     withAi,
-    /** The actor of an inbox entry for a change of the reader through MCP. */
-    you: "You",
   },
 
   time: {

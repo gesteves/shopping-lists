@@ -52,10 +52,9 @@ Write one complete sentence of at most ${NOTIFICATION_LENGTH} characters that te
 - Sam checked off everything in the “Target” list.
 - Sam checked off 12 items in the “Costco” list.
 - Sam added tortillas, limes, and 2 others to the “Taco night” list.
-- You added eggs to the “Costco” list.
 
 Rules:
-- Start with the actor exactly as given (for example "Sam", or "You": the reader made the changes).
+- Start with the actor exactly as given (for example "Sam").
 - Sentence case, proper punctuation, and a period at the end. Past tense, plain words, no emoji.
 - Write item names in lowercase, as words in a sentence, with no quotes. Keep the capital letters of brands and proper nouns (for example Newman-O’s or Cheerios). Do not translate the names.
 - Write list names exactly as given, in curly quotes (“ ”), as in: the “Whole Foods” list.

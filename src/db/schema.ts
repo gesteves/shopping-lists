@@ -751,8 +751,6 @@ export const inboxEntries = sqliteTable(
       .notNull()
       .references(userRef, { onDelete: "cascade" }),
     via: text("via", { enum: VIA }).notNull(),
-    /** True for a change of the reader through Claude. It sends no push. */
-    self: integer("self", { mode: "boolean" }).notNull(),
     title: text("title").notNull(),
     body: text("body").notNull(),
     url: text("url").notNull(),
