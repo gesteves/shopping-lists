@@ -8,6 +8,7 @@ import { clearAppBadge } from "./badge";
 import type { SubscriptionInfo } from "@/shared/push";
 import { getClientDb } from "./db";
 import { reportError } from "./report";
+import { clearAsked } from "./ask";
 import { clearGroupBySection } from "./sections";
 import { getSyncEngine, stopSync } from "./sync";
 import { clearForSignOut, pendingCount } from "./sync/local";
@@ -152,7 +153,8 @@ export async function syncBeforeSignOut(): Promise<number> {
  *
  * After the server sign-out: stop sync and wait for its run in flight,
  * then delete the push subscription, the app icon badge (#161), the cached
- * pages, the local data, and the "Group by section" setting. The device
+ * pages, the local data, the "Group by section" setting, and the times of
+ * the requests to add items (#224). The device
  * keeps its client ID, its clock, and "Keep screen on".
  */
 export async function signOutAndClear(): Promise<boolean> {
@@ -165,5 +167,6 @@ export async function signOutAndClear(): Promise<boolean> {
   await step("caches", clearPageCaches);
   await step("data", () => clearForSignOut(getClientDb()));
   clearGroupBySection();
+  clearAsked();
   return true;
 }

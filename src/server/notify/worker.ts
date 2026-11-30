@@ -3,7 +3,9 @@
 // for a quiet time, then sends one push to each other person. Each reader
 // also gets an inbox entry (#214), also with no device and for a muted list.
 // A change through MCP also goes to the actor (#222): "Claude added eggs to
-// the “Costco” list for you." See "Notifications" in docs/PLAN.md.
+// the “Costco” list for you." A request to add items (#224) goes out at
+// once, apart from the bursts, with a template and no list mutes. See
+// "Notifications" in docs/PLAN.md.
 import "server-only";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { copy } from "@/copy";
@@ -79,6 +81,23 @@ export function payloadFor(events: ActivityEvent[], body: string): PushPayload {
   };
 }
 
+/**
+ * The title, the URL, and the tag of a request to add items (#224). Its tag
+ * is not the tag of the list: a later burst does not replace it.
+ */
+export function askPayload(events: ActivityEvent[], body: string): PushPayload {
+  if (events.length === 1) {
+    const { listId, snapshot } = events[0];
+    return {
+      title: snapshot.listName,
+      body,
+      url: `/lists/${listId}`,
+      tag: `ask:${listId}`,
+    };
+  }
+  return { title: copy.push.title, body, url: "/", tag: "ask" };
+}
+
 /** The push for the events that are left after collapse, or null. */
 export async function buildPayload(
   events: ActivityEvent[],
@@ -150,15 +169,21 @@ export class Notifier {
       .all()
       .sort((a, b) => a.id - b.id);
     const groups = new Map<string, ActivityEvent[]>();
+    const asks = new Map<string, ActivityEvent[]>();
     for (const row of rows) {
       // A change of the server itself has notified_at set at insert, thus
       // it is not here. This check is for the types (#152).
       if (row.actorId === null || row.via === "system") continue;
       if (row.type === "expireItem") continue;
       // One group for each person, channel, and MCP client: each inbox
-      // entry keeps its `via` and its agent (#222).
-      const key = `${row.actorId}:${row.via}:${row.agent ?? ""}`;
-      const group = groups.get(key) ?? [];
+      // entry keeps its `via` and its agent (#222). A request to add items
+      // (#224) is one group for each op: the dialog groups its lists.
+      const ask = row.type === "askToAdd";
+      const key = ask
+        ? (row.opId ?? `row:${row.id}`)
+        : `${row.actorId}:${row.via}:${row.agent ?? ""}`;
+      const map = ask ? asks : groups;
+      const group = map.get(key) ?? [];
       group.push({
         id: row.id,
         actorId: row.actorId,
@@ -171,16 +196,80 @@ export class Notifier {
         at: row.at.getTime(),
         ownerOnly: row.ownerOnly,
       });
-      groups.set(key, group);
+      map.set(key, group);
     }
     const now = this.#now();
-    return [...groups.values()].filter(
-      (g) =>
-        now - g.at(-1)!.at >= this.#quietMs || now - g[0].at >= this.#maxWaitMs,
-    );
+    // A request has no quiet time.
+    return [
+      ...asks.values(),
+      ...[...groups.values()].filter(
+        (g) =>
+          now - g.at(-1)!.at >= this.#quietMs ||
+          now - g[0].at >= this.#maxWaitMs,
+      ),
+    ];
+  }
+
+  /**
+   * Mark the rows as sent. A crash after this loses one push; it never
+   * sends the same push two times.
+   */
+  #markNotified(ids: number[]): void {
+    const at = new Date(this.#now());
+    this.#db.transaction((tx) => {
+      for (let i = 0; i < ids.length; i += ID_CHUNK) {
+        tx.update(activity)
+          .set({ notifiedAt: at })
+          .where(
+            and(
+              inArray(activity.id, ids.slice(i, i + ID_CHUNK)),
+              isNull(activity.notifiedAt),
+            ),
+          )
+          .run();
+      }
+    });
+  }
+
+  /** The users in ALLOWED_EMAILS. A user who is not in it gets nothing. */
+  #allowedUsers(): { id: string }[] {
+    const allowlist = this.#allowlist();
+    return this.#db
+      .select({ id: users.id, email: users.email })
+      .from(users)
+      .all()
+      .filter((user) => isAllowedEmail(user.email, allowlist))
+      .map(({ id }) => ({ id }));
+  }
+
+  /** Write the inbox entry of a reader, and tell their open pages. */
+  #saveEntry(
+    userId: string,
+    event: ActivityEvent,
+    entry: PushPayload,
+    listIds: string[],
+    muted: boolean,
+  ): void {
+    this.#db
+      .insert(inboxEntries)
+      .values({
+        userId,
+        actorId: event.actorId,
+        via: event.via,
+        agent: event.agent,
+        title: entry.title,
+        body: entry.body,
+        url: entry.url,
+        listIds,
+        muted,
+        createdAt: new Date(this.#now()),
+      })
+      .run();
+    bus.emit("inbox", { userId });
   }
 
   async #flush(group: ActivityEvent[]): Promise<void> {
+    if (group[0].type === "askToAdd") return this.#flushAsk(group);
     const rows = group;
     const db = this.#db;
     const actorId = group[0].actorId;
@@ -198,22 +287,8 @@ export class Notifier {
           : ("max" as const),
     };
 
-    // Mark the rows first. A crash after this loses one push; it never
-    // sends the same push two times.
-    const at = new Date(this.#now());
-    db.transaction((tx) => {
-      for (let i = 0; i < ids.length; i += ID_CHUNK) {
-        tx.update(activity)
-          .set({ notifiedAt: at })
-          .where(
-            and(
-              inArray(activity.id, ids.slice(i, i + ID_CHUNK)),
-              isNull(activity.notifiedAt),
-            ),
-          )
-          .run();
-      }
-    });
+    // Mark the rows first.
+    this.#markNotified(ids);
 
     // A private list sends nothing to the other person (#154). The rows
     // of an app change on a private list have notified_at set at insert.
@@ -249,13 +324,7 @@ export class Notifier {
     // The display name, else the Google name (#212).
     const actorName = readDisplayName(actorId, db) ?? copy.people.someone;
     const agentName = copy.agents[group[0].agent ?? "ai"];
-    // A user who is no longer in ALLOWED_EMAILS gets nothing.
-    const allowlist = this.#allowlist();
-    const allowed = db
-      .select({ id: users.id, email: users.email })
-      .from(users)
-      .all()
-      .filter((user) => isAllowedEmail(user.email, allowlist));
+    const allowed = this.#allowedUsers();
     const readers: Reader[] = [
       ...(shared.length > 0
         ? allowed
@@ -307,6 +376,98 @@ export class Notifier {
   }
 
   /**
+   * A request to add items (#224): the rows of one op. Each other person
+   * gets one entry and one push for all the lists, also for a muted list:
+   * it is a question to them, not a change. A request through MCP also
+   * goes to the actor, as a burst does (#222); the other people get no
+   * "using Claude". The text is a template, with no Claude call.
+   */
+  async #flushAsk(group: ActivityEvent[]): Promise<void> {
+    const db = this.#db;
+    const first = group[0];
+    const actorId = first.actorId;
+    this.#markNotified(group.map((e) => e.id));
+    const fields = {
+      actor: actorId,
+      via: first.via,
+      agent: first.agent ?? undefined,
+    };
+
+    // Only the lists that are still shared and live.
+    const live = new Set(
+      db
+        .select({ id: lists.id })
+        .from(lists)
+        .where(
+          and(
+            inArray(lists.id, [...new Set(group.map((e) => e.listId))]),
+            eq(lists.private, false),
+            isNull(lists.deletedAt),
+          ),
+        )
+        .all()
+        .map((l) => l.id),
+    );
+    const events = group.filter((e) => live.has(e.listId));
+    const allowed = this.#allowedUsers();
+    const others = allowed.filter((user) => user.id !== actorId);
+    if (events.length === 0 || others.length === 0) {
+      log.debug("notify", "skipped", {
+        ...fields,
+        reason: events.length === 0 ? "private" : "no_reader",
+      });
+      return;
+    }
+
+    const listIds = events.map((e) => e.listId);
+    const names = events.map((e) => e.snapshot.listName);
+    const actorName = readDisplayName(actorId, db) ?? copy.people.someone;
+    const agentName = copy.agents[first.agent ?? "ai"];
+    const mcp = first.via === "mcp";
+    // No "using Claude" here: the end does not fit a request (owner's
+    // choice). The inbox row keeps the agent.
+    const toReader = copy.push.ask.toReader(actorName, names);
+    const readers = others.map((user) => ({ id: user.id, body: toReader }));
+    if (mcp && allowed.some((user) => user.id === actorId)) {
+      const otherNames = others.map(
+        (user) => readDisplayName(user.id, db) ?? copy.people.someone,
+      );
+      readers.push({
+        id: actorId,
+        body: withSuffix(
+          copy.push.ask.toActor(agentName, otherNames, names),
+          copy.push.suffix.forYou,
+        ),
+      });
+    }
+
+    let sent = 0;
+    for (const reader of readers) {
+      try {
+        const payload = askPayload(events, reader.body);
+        this.#saveEntry(reader.id, first, payload, listIds, false);
+        // No mute filter: the person gets the question.
+        if (!this.#canPush(reader.id)) continue;
+        await this.#send(reader.id, payload);
+        sent++;
+      } catch (error) {
+        log.error(
+          "notify",
+          "send failed",
+          { ...fields, user: reader.id },
+          error,
+        );
+      }
+    }
+    log.info("notify", "ask", {
+      ...fields,
+      lists: events.length,
+      recipients: readers.length,
+      sent,
+    });
+  }
+
+  /**
    * The inbox entry and the push of one reader. It gives true if a push
    * went out.
    */
@@ -339,21 +500,7 @@ export class Notifier {
 
     // The inbox gets each change, also on a muted list and with no device.
     const entry = payloadFor(events, await text(events));
-    db.insert(inboxEntries)
-      .values({
-        userId: reader.id,
-        actorId: group[0].actorId,
-        via: group[0].via,
-        agent: group[0].agent,
-        title: entry.title,
-        body: entry.body,
-        url: entry.url,
-        listIds,
-        muted: allMuted,
-        createdAt: new Date(this.#now()),
-      })
-      .run();
-    bus.emit("inbox", { userId: reader.id });
+    this.#saveEntry(reader.id, group[0], entry, listIds, allMuted);
     log.info("notify", "inbox", {
       user: reader.id,
       self: reader.self,

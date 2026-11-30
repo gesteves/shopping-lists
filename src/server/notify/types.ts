@@ -52,6 +52,9 @@ export const SNAPSHOT_KEYS: Record<OpType, readonly SnapshotKey[]> = {
   markInStock: ["listName", "itemName"],
   // Only a share sends a push: a private list sends none (#154).
   setListPrivate: ["listName"],
+  // A request to add items (#224). The notifier sends it apart from the
+  // bursts, with a template.
+  askToAdd: ["listName"],
 };
 
 /** The snapshot with only the keys of the type, and no undefined values. */

@@ -17,7 +17,15 @@ import {
   sql,
 } from "drizzle-orm";
 import { getDb, type Reader } from "@/db/client";
-import { admins, items, lists, profiles, serverSeq, users } from "@/db/schema";
+import {
+  activity,
+  admins,
+  items,
+  lists,
+  profiles,
+  serverSeq,
+  users,
+} from "@/db/schema";
 import { DAY_MS } from "@/shared/expiry";
 import type { ItemRecord, ListRecord, UserRecord } from "@/shared/sync";
 import { displayName } from "./profiles";
@@ -439,4 +447,17 @@ export function readSectionItemCounts(
     .groupBy(items.section)
     .all();
   return new Map(rows.map((r) => [r.section!, Number(r.n)]));
+}
+
+/**
+ * The lists that one request to add items asked about (#224): the lists
+ * with an activity row of the op. The op skips the lists in the cooldown.
+ */
+export function readAskedLists(opId: string, db: Reader = getDb()): string[] {
+  return db
+    .select({ listId: activity.listId })
+    .from(activity)
+    .where(and(eq(activity.opId, opId), eq(activity.type, "askToAdd")))
+    .all()
+    .map((r) => r.listId);
 }

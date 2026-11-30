@@ -42,6 +42,7 @@ export const HISTORY_ACTIONS = [
   "list_restored",
   "list_made_private",
   "list_shared",
+  "asked_to_add",
 ] as const;
 export type HistoryAction = (typeof HISTORY_ACTIONS)[number];
 
@@ -70,6 +71,7 @@ const ACTION: Record<
   renameList: "list_renamed",
   deleteList: "list_deleted",
   restoreList: "list_restored",
+  askToAdd: "asked_to_add",
 };
 
 /** The action of a row. */

@@ -20,7 +20,7 @@
 //     deleteSection, restoreSection) are for all lists. They write no
 //     activity row. A delete sets each item of the section back to Auto.
 import "server-only";
-import { and, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { getDb, type Db, type Tx } from "@/db/client";
 import {
   activity,
@@ -46,6 +46,7 @@ import {
 import { cleanHints, labelKey } from "@/shared/sections";
 import { HlcError, parse, type HlcClock } from "@/shared/hlc";
 import { nameKey } from "@/shared/names";
+import { ASK_COOLDOWN_MS } from "@/shared/ops";
 import type {
   ItemClocks,
   ListClocks,
@@ -62,6 +63,13 @@ import { bus } from "./bus";
 import { getServerClock } from "./clock";
 
 export type { OpResult, RejectReason, StoredResult };
+
+/**
+ * A request to add items that gets to the server this long after its op
+ * time waited in an outbox (#224). It goes to the history, with no push: the
+ * shopping trip is over.
+ */
+export const ASK_LATE_MS = 10 * 60_000;
 
 export interface Actor {
   /** The users.id of the person. An MCP write uses the token owner. */
@@ -462,6 +470,9 @@ function applyOne(ctx: Ctx, clock: HlcClock, op: Op): OpResult {
   // One insert for each row: one insert of many rows can pass the SQLite
   // limit of variables.
   const { owners } = ctx;
+  const lateAsk =
+    op.type === "askToAdd" &&
+    ctx.now.getTime() - opTime(op).getTime() > ASK_LATE_MS;
   for (const row of [outcome.activity ?? []].flat()) {
     if (!owners.has(row.listId)) {
       owners.set(row.listId, privateOwner(ctx.tx, row.listId));
@@ -486,9 +497,11 @@ function applyOne(ctx: Ctx, clock: HlcClock, op: Op): OpResult {
         privateTo,
         // A change on a private list sends no push (#154), also after a
         // later share. A change through MCP goes to its owner only (#222):
-        // the notifier sends it to the actor and to nobody else.
+        // the notifier sends it to the actor and to nobody else. A late
+        // request to add items sends no push (#224).
         ownerOnly: privateTo !== null && ctx.via === "mcp",
-        notifiedAt: privateTo && ctx.via !== "mcp" ? ctx.now : null,
+        notifiedAt:
+          (privateTo && ctx.via !== "mcp") || lateAsk ? ctx.now : null,
       })
       .run();
   }
@@ -518,6 +531,8 @@ function dispatch(ctx: Ctx, op: Op): Outcome {
       return changeList(ctx, op);
     case "setListPrivate":
       return setListPrivate(ctx, op);
+    case "askToAdd":
+      return askToAdd(ctx, op);
     case "addItem":
       return addItem(ctx, op);
     case "updateItem":
@@ -847,6 +862,40 @@ function setListPrivate(ctx: Ctx, op: OpOf<"setListPrivate">): Outcome {
       listId: row.id,
       snapshot: { listName: row.name, private: op.args.private },
     },
+  };
+}
+
+/**
+ * Ask the other people to add items to the lists (#224). It writes one
+ * activity row for each list, and changes no list data: no seq and no
+ * poke. It skips a list that the actor cannot see, a deleted list, a
+ * private list, and a list in the cooldown. A list can change between the
+ * dialog and the op, thus a skip does not reject the op.
+ */
+function askToAdd(ctx: Ctx, op: OpOf<"askToAdd">): Outcome {
+  const since = new Date(ctx.now.getTime() - ASK_COOLDOWN_MS);
+  const rows: ActivityRow[] = [];
+  for (const listId of op.args.listIds) {
+    const list = getVisibleList(ctx, listId);
+    if (!list || list.deletedAt || list.private) continue;
+    const recent = ctx.tx
+      .select({ id: activity.id })
+      .from(activity)
+      .where(
+        and(
+          eq(activity.listId, listId),
+          eq(activity.type, "askToAdd"),
+          eq(activity.actorId, ctx.actor.id),
+          gt(activity.at, since),
+        ),
+      )
+      .get();
+    if (recent) continue;
+    rows.push({ listId, snapshot: { listName: list.name } });
+  }
+  return {
+    result: applied(op, rows.length > 0, rows.length),
+    activity: rows,
   };
 }
 

@@ -30,6 +30,18 @@ export function article(name: string): "a" | "an" {
 
 const andList = new Intl.ListFormat("en", { type: "conjunction" });
 
+/** The other users of a request to add items (#224), or "everyone". */
+const whoAsked = (others: string[], start = false) =>
+  others.length === 0 || others.length > 3
+    ? start
+      ? "Everyone"
+      : "everyone"
+    : andList.format(others);
+
+/** "“Costco” list", or "“Costco” and “Target” lists". */
+const listNames = (lists: string[]) =>
+  `${andList.format(lists.map(q))} ${plural(lists.length, { one: "list", other: "lists" })}`;
+
 const items = (n: number) =>
   plural(n, { one: `${n} item`, other: `${n} items` });
 
@@ -259,6 +271,30 @@ export const en = {
     shareConfirm: "Share list",
     madePrivate: (name: string) => `The ${q(name)} list is private now.`,
     shared: (name: string) => `Shared the ${q(name)} list.`,
+  },
+
+  /**
+   * A request to add items (#224): the menu item of a list and its dialog.
+   * `others` are the names of the other users.
+   */
+  ask: {
+    /** The menu item names nobody: there can be many people. */
+    menu: "Ask to add items…",
+    title: (others: string[]) => `Ask ${whoAsked(others)} to add items`,
+    lists: "Lists",
+    placeholder: "Select lists",
+    /** A list that this device asked about in the cooldown. */
+    askedRecently: "Asked recently",
+    /** The confirm button, with the number of selected lists. */
+    send: (n: number) =>
+      n === 0
+        ? "Ask"
+        : `Ask about ${plural(n, { one: `${n} list`, other: `${n} lists` })}`,
+    /** The toast after a send. `lists` are the names of the lists. */
+    sent: (others: string[], lists: string[]) =>
+      `Asked ${whoAsked(others)} to add items to ${
+        lists.length === 1 ? `the ${q(lists[0])} list` : `${lists.length} lists`
+      }.`,
   },
 
   list: {
@@ -762,6 +798,20 @@ export const en = {
       // Only a share sends a push: a private list sends none (#154).
       setListPrivate: (e: PushEvent) =>
         `${e.who} shared the ${q(e.list)} list.`,
+      askToAdd: (e: PushEvent) =>
+        `${e.who} would like you to add items to the ${q(e.list)} list.`,
+    },
+    /**
+     * A request to add items (#224), for one or more lists. The other
+     * person: "Sam would like you to add items to the “Costco” and “Target”
+     * lists." The actor of a request through MCP, before the suffix
+     * "for you": "Claude asked Alex to add items to the “Costco” list".
+     */
+    ask: {
+      toReader: (who: string, lists: string[]) =>
+        `${who} would like you to add items to the ${listNames(lists)}.`,
+      toActor: (agent: string, others: string[], lists: string[]) =>
+        `${agent} asked ${andList.format(others)} to add items to the ${listNames(lists)}.`,
     },
     /**
      * More than one event, when Claude gives no summary: "Sam made 3
