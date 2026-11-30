@@ -261,7 +261,7 @@ describe("askToAdd notifications", () => {
     expect(inbox(ALEX.id)[0].muted).toBe(false);
   });
 
-  it("names the MCP client for the other person and for the actor", async () => {
+  it("names the MCP client only for the actor", async () => {
     seedLists();
     ask([COSTCO], SAM, { via: "mcp", agent: "claude" });
     await notifier().tick();
@@ -269,7 +269,7 @@ describe("askToAdd notifications", () => {
       {
         userId: ALEX.id,
         payload: expect.objectContaining({
-          body: "Sam would like you to add items to the “Costco” list using Claude.",
+          body: "Sam would like you to add items to the “Costco” list.",
         }),
       },
       {

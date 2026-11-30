@@ -379,8 +379,8 @@ export class Notifier {
    * A request to add items (#224): the rows of one op. Each other person
    * gets one entry and one push for all the lists, also for a muted list:
    * it is a question to them, not a change. A request through MCP also
-   * goes to the actor, as a burst does (#222). The text is a template, with
-   * no Claude call.
+   * goes to the actor, as a burst does (#222); the other people get no
+   * "using Claude". The text is a template, with no Claude call.
    */
   async #flushAsk(group: ActivityEvent[]): Promise<void> {
     const db = this.#db;
@@ -424,10 +424,9 @@ export class Notifier {
     const actorName = readDisplayName(actorId, db) ?? copy.people.someone;
     const agentName = copy.agents[first.agent ?? "ai"];
     const mcp = first.via === "mcp";
-    const toReader = withSuffix(
-      copy.push.ask.toReader(actorName, names),
-      mcp ? copy.push.suffix.using(agentName) : null,
-    );
+    // No "using Claude" here: the end does not fit a request (owner's
+    // choice). The inbox row keeps the agent.
+    const toReader = copy.push.ask.toReader(actorName, names);
     const readers = others.map((user) => ({ id: user.id, body: toReader }));
     if (mcp && allowed.some((user) => user.id === actorId)) {
       const otherNames = others.map(
