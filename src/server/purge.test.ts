@@ -4,8 +4,8 @@ import type { Db } from "@/db/client";
 import { items, lists } from "@/db/schema";
 import { HlcClock, serialize } from "@/shared/hlc";
 import { opSchema, type Op } from "@/shared/ops";
-import { SAM, createTestDb } from "@/test/db";
-import { activity, mcpOutputs, processedOps } from "@/db/schema";
+import { ALEX, SAM, createTestDb } from "@/test/db";
+import { activity, inboxEntries, mcpOutputs, processedOps } from "@/db/schema";
 import { bus } from "./bus";
 import { applyOps, expireCheckedItems, setAutoSections } from "./ops";
 import { readDeletedLists } from "./queries";
@@ -27,6 +27,7 @@ const RESULT: PurgeResult = {
   items: 2,
   processedOps: 3,
   mcpOutputs: 0,
+  inbox: 0,
   tombstoned: 0,
   purgedSeq: 5,
 };
@@ -374,9 +375,36 @@ describe("purgeTombstones", () => {
       items: 0,
       processedOps: 0,
       mcpOutputs: 0,
+      inbox: 0,
       tombstoned: 0,
       purgedSeq: 0,
     });
+  });
+
+  it("deletes the inbox entries after 30 days (#214)", () => {
+    const entry = (createdAt: number) => ({
+      userId: ALEX.id,
+      actorId: SAM.id,
+      via: "app" as const,
+      self: false,
+      title: "Groceries",
+      body: "Sam added milk.",
+      url: "/",
+      listIds: [],
+      muted: false,
+      createdAt: new Date(createdAt),
+    });
+    db.insert(inboxEntries)
+      .values([entry(NOW - 31 * DAY), entry(NOW - 29 * DAY)])
+      .run();
+    expect(purge().inbox).toBe(1);
+    expect(
+      db
+        .select()
+        .from(inboxEntries)
+        .all()
+        .map((e) => e.createdAt.getTime()),
+    ).toEqual([NOW - 29 * DAY]);
   });
 
   it("keeps the stored MCP outputs for 180 days (#178)", () => {

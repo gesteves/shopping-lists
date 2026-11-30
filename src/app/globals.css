@@ -173,6 +173,21 @@ wa-number-input::part(input) {
   }
 }
 
+/* The bell (#214): a tap target of 44 px. The popover has no padding of
+   its own: each row goes to the edge, and the list scrolls. It is never
+   wider than the screen. */
+.inbox-trigger::part(button) {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+.inbox-popover {
+  --max-width: min(24rem, calc(100vw - 1rem));
+}
+.inbox-popover::part(body) {
+  padding: 0;
+  width: var(--max-width);
+}
+
 /* The skeleton of a list summary on the way (#143) does not pulse when
    the user asks for less motion. */
 @media (prefers-reduced-motion: reduce) {

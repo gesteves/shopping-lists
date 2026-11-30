@@ -34,6 +34,31 @@ export function relativeTime(at: number, now: number = Date.now()): string {
   }).format(at);
 }
 
+/**
+ * The time of an inbox entry (#214): "Today at 5:20 PM", "Yesterday at
+ * 9:23 AM", "Nov 27 at 4:07 PM", or with the year for another year. The
+ * days are local calendar days. A time after `now` (a slow device clock)
+ * is today.
+ */
+export function inboxTime(at: number, now: number = Date.now()): string {
+  const time = new Intl.DateTimeFormat(locale, {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(at);
+  const days = daysLeft(now, at);
+  if (days <= 0) return copy.time.todayAt(time);
+  if (days === 1) return copy.time.yesterdayAt(time);
+  const date = new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    year:
+      new Date(at).getFullYear() === new Date(now).getFullYear()
+        ? undefined
+        : "numeric",
+  }).format(at);
+  return copy.time.dateAt(date, time);
+}
+
 function personName(users: Map<string, UserRecord>, id: string): string {
   return users.get(id)?.name ?? copy.people.someone;
 }

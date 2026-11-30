@@ -39,6 +39,7 @@ const ROUTES: {
     body: { clientId: randomUUID(), listId: null, editingItemId: null },
   },
   { method: "POST", path: "/api/push/test", body: {} },
+  { method: "POST", path: "/api/inbox/read", body: { lastId: 1 } },
   {
     method: "POST",
     path: "/api/sync/push",

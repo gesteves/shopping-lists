@@ -2,12 +2,13 @@ import Link from "next/link";
 import { copy } from "@/copy";
 import { requireUser } from "@/lib/session";
 import { SyncStarter } from "../sync-starter";
+import { InboxMenu } from "./inbox-menu";
 import { SyncStatus } from "./sync-status";
 import { UserMenu } from "./user-menu";
 
 /**
- * The top bar: the app name, sync status, and the avatar with the menu of
- * the user (Settings, Sign out).
+ * The top bar: the app name, sync status, the bell with the notifications
+ * (#214), and the avatar with the menu of the user (Settings, Sign out).
  */
 export async function AppHeader() {
   const user = await requireUser();
@@ -16,6 +17,7 @@ export async function AppHeader() {
       <SyncStarter userId={user.id} />
       <HeaderFrame>
         <SyncStatus />
+        <InboxMenu />
         <UserMenu name={user.name} email={user.email} image={user.image} />
       </HeaderFrame>
     </>

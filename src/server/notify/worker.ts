@@ -1,15 +1,17 @@
 // The notifier (#16): an interval in the server process. It groups the
 // activity rows that were not sent by person and `via`, waits for a quiet
-// time, then sends one push to each other person. See "Notifications" in
-// docs/PLAN.md.
+// time, then sends one push to each other person. Each reader also gets an
+// inbox entry (#214), also with no device and for a muted list. See
+// "Notifications" in docs/PLAN.md.
 import "server-only";
-import { and, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { copy } from "@/copy";
 import { getDb, type Db } from "@/db/client";
-import { activity, listMutes, lists, users } from "@/db/schema";
+import { activity, inboxEntries, listMutes, lists, users } from "@/db/schema";
 import { isAllowedEmail } from "@/lib/allowlist";
 import type { PushPayload } from "@/shared/push";
-import { log } from "../log";
+import { bus } from "../bus";
+import { log, type Fields } from "../log";
 import { readDisplayName } from "../profiles";
 import { canPushTo, sendToUser } from "../push";
 import { collapse } from "./collapse";
@@ -47,19 +49,10 @@ export const TICK_MS = 10_000;
 export const QUIET_MS = 60_000;
 export const MAX_WAIT_MS = 3 * 60_000;
 
-/** The push for the events that are left after collapse, or null. */
-export async function buildPayload(
-  events: ActivityEvent[],
-  actorName: string,
-  summarize: NonNullable<NotifierOptions["summarize"]>,
-): Promise<PushPayload | null> {
-  if (events.length === 0) return null;
+/** The title, the URL, and the tag for the events and their text. */
+export function payloadFor(events: ActivityEvent[], body: string): PushPayload {
   const listIds = [...new Set(events.map((e) => e.listId))];
   const oneList = listIds.length === 1;
-  // Claude writes each body, also for one event (#89): it writes item names
-  // in lowercase, as in a sentence. Without Claude, the fallback is a
-  // template.
-  const body = await summarize(events, actorName);
   const deleted = events.some(
     (e) => e.type === "deleteList" && e.listId === listIds[0],
   );
@@ -70,6 +63,19 @@ export async function buildPayload(
     // One notification for each list: a new burst replaces the last one.
     tag: oneList ? listIds[0] : "activity",
   };
+}
+
+/** The push for the events that are left after collapse, or null. */
+export async function buildPayload(
+  events: ActivityEvent[],
+  actorName: string,
+  summarize: NonNullable<NotifierOptions["summarize"]>,
+): Promise<PushPayload | null> {
+  if (events.length === 0) return null;
+  // Claude writes each body, also for one event (#89): it writes item names
+  // in lowercase, as in a sentence. Without Claude, the fallback is a
+  // template.
+  return payloadFor(events, await summarize(events, actorName));
 }
 
 /**
@@ -215,61 +221,33 @@ export class Notifier {
     }
 
     // The display name, else the Google name (#212).
-    const actorName = readDisplayName(actorId, db);
+    const actorName = readDisplayName(actorId, db) ?? copy.people.someone;
     // A user who is no longer in ALLOWED_EMAILS gets nothing.
     const allowlist = this.#allowlist();
-    const recipients = db
+    const allowed = db
       .select({ id: users.id, email: users.email })
       .from(users)
-      .where(ne(users.id, actorId))
       .all()
       .filter((user) => isAllowedEmail(user.email, allowlist));
+    const recipients = allowed.filter((user) => user.id !== actorId);
+    // A change through Claude also goes to the inbox of the actor, with no
+    // push (#214).
+    const readers = [
+      ...recipients.map((user) => ({ id: user.id, self: false })),
+      ...(group[0].via === "mcp" && allowed.some((u) => u.id === actorId)
+        ? [{ id: actorId, self: true }]
+        : []),
+    ];
 
     let sent = 0;
-    for (const recipient of recipients) {
-      // No push can go out: make no text, thus no Claude call.
-      if (!this.#canPush(recipient.id)) {
-        log.debug("notify", "skipped", {
-          ...burst,
-          user: recipient.id,
-          reason: "no_device",
-        });
-        continue;
-      }
-      const muted = new Set(
-        db
-          .select({ listId: listMutes.listId })
-          .from(listMutes)
-          .where(eq(listMutes.userId, recipient.id))
-          .all()
-          .map((m) => m.listId),
-      );
-      const unmuted = group.filter((e) => !muted.has(e.listId));
-      const events = collapse(unmuted);
-      if (events.length === 0) {
-        // All the lists are muted, or the changes cancel out (#180).
-        log.debug("notify", "skipped", {
-          ...burst,
-          user: recipient.id,
-          reason: unmuted.length === 0 ? "muted" : "cancelled",
-        });
-        continue;
-      }
+    for (const reader of readers) {
       try {
-        const payload = await buildPayload(
-          events,
-          actorName ?? copy.people.someone,
-          this.#summarize,
-        );
-        if (payload) {
-          await this.#send(recipient.id, payload);
-          sent++;
-        }
+        if (await this.#deliver(group, reader, actorName, burst)) sent++;
       } catch (error) {
         log.error(
           "notify",
           "send failed",
-          { ...burst, user: recipient.id },
+          { ...burst, user: reader.id },
           error,
         );
       }
@@ -279,6 +257,99 @@ export class Notifier {
       recipients: recipients.length,
       sent,
     });
+  }
+
+  /**
+   * The inbox entry and the push of one reader. It gives true if a push
+   * went out.
+   */
+  async #deliver(
+    group: ActivityEvent[],
+    reader: { id: string; self: boolean },
+    actorName: string,
+    burst: Fields,
+  ): Promise<boolean> {
+    const db = this.#db;
+    const events = collapse(group);
+    if (events.length === 0) {
+      // The changes cancel out (#180).
+      log.debug("notify", "skipped", {
+        ...burst,
+        user: reader.id,
+        reason: "cancelled",
+      });
+      return false;
+    }
+    // The reader sees their own change as a change of Claude: "Claude added
+    // eggs …", not "Sam (via Claude) added eggs …".
+    const text = (evs: ActivityEvent[]) =>
+      reader.self
+        ? this.#summarize(
+            evs.map((e) => ({ ...e, via: "app" as const })),
+            copy.people.claude,
+          )
+        : this.#summarize(evs, actorName);
+
+    const muted = new Set(
+      db
+        .select({ listId: listMutes.listId })
+        .from(listMutes)
+        .where(eq(listMutes.userId, reader.id))
+        .all()
+        .map((m) => m.listId),
+    );
+    const listIds = [...new Set(events.map((e) => e.listId))];
+    const allMuted = listIds.every((id) => muted.has(id));
+
+    // The inbox gets each change, also on a muted list and with no device.
+    const entry = payloadFor(events, await text(events));
+    db.insert(inboxEntries)
+      .values({
+        userId: reader.id,
+        actorId: group[0].actorId,
+        via: group[0].via,
+        self: reader.self,
+        title: entry.title,
+        body: entry.body,
+        url: entry.url,
+        listIds,
+        muted: allMuted,
+        createdAt: new Date(this.#now()),
+      })
+      .run();
+    bus.emit("inbox", { userId: reader.id });
+    log.info("notify", "inbox", {
+      user: reader.id,
+      self: reader.self,
+      muted: allMuted,
+    });
+
+    if (reader.self) return false;
+    if (!this.#canPush(reader.id)) {
+      log.debug("notify", "skipped", {
+        ...burst,
+        user: reader.id,
+        reason: "no_device",
+      });
+      return false;
+    }
+    const unmuted = group.filter((e) => !muted.has(e.listId));
+    let payload = entry;
+    if (unmuted.length !== group.length) {
+      // Some lists are muted: the push tells only the other changes.
+      const pushEvents = collapse(unmuted);
+      if (pushEvents.length === 0) {
+        log.debug("notify", "skipped", {
+          ...burst,
+          user: reader.id,
+          reason: unmuted.length === 0 ? "muted" : "cancelled",
+        });
+        return false;
+      }
+      payload = payloadFor(pushEvents, await text(pushEvents));
+    }
+    await this.#send(reader.id, payload);
+    return true;
   }
 }
 

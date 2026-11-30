@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ItemRecord, UserRecord } from "@/shared/sync";
-import { initials, itemHistory, relativeTime } from "./format";
+import { inboxTime, initials, itemHistory, relativeTime } from "./format";
 
 describe("initials", () => {
   it("gives the first grapheme in capitals", () => {
@@ -30,6 +30,27 @@ afterAll(() => {
 
 const NOW = Date.UTC(2026, 10, 26, 18, 0, 0);
 const MIN = 60_000;
+
+describe("inboxTime (#214)", () => {
+  const local = (y: number, m: number, d: number, h: number, min = 0) =>
+    new Date(y, m, d, h, min).getTime();
+
+  it("counts local calendar days", () => {
+    // Tuesday 2026-12-08 at 08:00.
+    const now = local(2026, 11, 8, 8);
+    expect(inboxTime(local(2026, 11, 8, 0, 5), now)).toBe("Today at 12:05 AM");
+    // A slow device clock: the entry is "later" than now.
+    expect(inboxTime(now + 60_000, now)).toBe("Today at 8:01 AM");
+    // Monday 23:59 is 8 hours ago, but on the day before.
+    expect(inboxTime(local(2026, 11, 7, 23, 59), now)).toBe(
+      "Yesterday at 11:59 PM",
+    );
+    expect(inboxTime(local(2026, 11, 6, 16, 7), now)).toBe("Dec 6 at 4:07 PM");
+    expect(inboxTime(local(2025, 11, 31, 9, 23), now)).toBe(
+      "Dec 31, 2025 at 9:23 AM",
+    );
+  });
+});
 
 describe("relativeTime", () => {
   it("gives short relative times", () => {

@@ -19,7 +19,13 @@ import {
   sql,
 } from "drizzle-orm";
 import { getDb, type Db } from "@/db/client";
-import { items, lists, mcpOutputs, processedOps } from "@/db/schema";
+import {
+  inboxEntries,
+  items,
+  lists,
+  mcpOutputs,
+  processedOps,
+} from "@/db/schema";
 import type { HlcClock } from "@/shared/hlc";
 import { DAY_MS } from "@/shared/expiry";
 import { bus } from "./bus";
@@ -49,6 +55,8 @@ export interface PurgeResult {
   processedOps: number;
   /** The stored outputs of MCP calls (#178). */
   mcpOutputs: number;
+  /** The inbox entries older than the purge time (#214). */
+  inbox: number;
   /** The live items of old deleted lists that became tombstones. */
   tombstoned: number;
   /** The new value of server_seq.purged_seq. */
@@ -58,8 +66,9 @@ export interface PurgeResult {
 /**
  * Delete the rows of lists and items that the server marked as deleted more
  * than `olderThanDays` ago (`tombstoned_at`, server time). Also delete
- * processed_ops rows and stored MCP outputs older than `keepOpsDays`. The activity rows stay: they
- * are the history (#152). startPurger() runs it on a schedule.
+ * processed_ops rows and stored MCP outputs older than `keepOpsDays`, and
+ * inbox entries older than `olderThanDays` (#214). The activity rows stay:
+ * they are the history (#152). startPurger() runs it on a schedule.
  *
  * `deleted_at` is the op time (the client clock), thus a delete that came
  * late would go at once. The server time keeps it for the full time (#101).
@@ -164,6 +173,11 @@ export function purgeTombstones(
       .delete(mcpOutputs)
       .where(lt(mcpOutputs.createdAt, opsCutoff))
       .run().changes;
+    // The read marker stays: the IDs only go up.
+    const inboxCount = tx
+      .delete(inboxEntries)
+      .where(lt(inboxEntries.createdAt, cutoff))
+      .run().changes;
 
     const row = tx.get<{ purged_seq: number }>(
       sql`INSERT INTO server_seq (id, value, purged_seq) VALUES (1, 0, ${maxSeq})
@@ -178,6 +192,7 @@ export function purgeTombstones(
         items: itemCount,
         processedOps: opCount,
         mcpOutputs: outputCount,
+        inbox: inboxCount,
         tombstoned: live.length,
         purgedSeq: row.purged_seq,
       },
@@ -199,6 +214,7 @@ export function runPurge(
       items: result.items,
       ops: result.processedOps,
       outputs: result.mcpOutputs,
+      inbox: result.inbox,
       tombstoned: result.tombstoned,
       seq: result.purgedSeq,
       ms: elapsed(started),

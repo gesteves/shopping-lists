@@ -734,6 +734,53 @@ export const listMutes = sqliteTable(
 );
 
 /**
+ * The inbox of the bell in the header (#214). The notifier writes one row
+ * for each reader of a burst, with the text of the push. The rows have
+ * list and item names: never log them. The purge deletes the rows after
+ * 30 days.
+ */
+export const inboxEntries = sqliteTable(
+  "inbox_entries",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** The reader. */
+    userId: text("user_id")
+      .notNull()
+      .references(userRef, { onDelete: "cascade" }),
+    actorId: text("actor_id")
+      .notNull()
+      .references(userRef, { onDelete: "cascade" }),
+    via: text("via", { enum: VIA }).notNull(),
+    /** True for a change of the reader through Claude. It sends no push. */
+    self: integer("self", { mode: "boolean" }).notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    url: text("url").notNull(),
+    listIds: text("list_ids", { mode: "json" }).$type<string[]>().notNull(),
+    /**
+     * True if the reader muted each list of the entry at the write. A muted
+     * entry does not count as unread.
+     */
+    muted: integer("muted", { mode: "boolean" }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(now),
+  },
+  (t) => [
+    index("inbox_entries_user_id_id_idx").on(t.userId, t.id),
+    index("inbox_entries_created_at_idx").on(t.createdAt),
+  ],
+);
+
+/** The last inbox entry that the user read, on any device (#214). */
+export const inboxReads = sqliteTable("inbox_reads", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(userRef, { onDelete: "cascade" }),
+  lastReadId: integer("last_read_id").notNull(),
+});
+
+/**
  * One row (id 1) with the last seq. There is no seed row. To get the next
  * seq, in the write transaction:
  *   INSERT INTO server_seq (id, value) VALUES (1, 1)

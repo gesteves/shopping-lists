@@ -9,6 +9,7 @@
 // After each sync, rebuildView() makes the view again from the two layers.
 // Thus a rejected op goes away, and a merged row is dropped.
 import { Dexie, type EntityTable } from "dexie";
+import type { InboxResponse } from "@/shared/inbox";
 import { nameKey } from "@/shared/names";
 import type { Op } from "@/shared/ops";
 import type { SectionRecord } from "@/shared/sections";
@@ -86,6 +87,8 @@ export interface MetaValues {
    * on a navigation. Then the next run builds the view.
    */
   viewStale: true;
+  /** The last answer of GET /api/inbox (#214), for the bell offline. */
+  inbox: InboxResponse;
 }
 
 export interface MetaEntry<K extends keyof MetaValues = keyof MetaValues> {

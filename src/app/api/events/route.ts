@@ -18,6 +18,7 @@ export async function GET(request: Request) {
   log.debug("events", "open", { user: userId });
   return new Response(
     createEventStream(request.signal, {
+      userId,
       // The private lists of other users stay out (#154).
       presence: (snapshot) => presenceFor(snapshot, readHiddenListIds(userId)),
       // One line for each connection, at its end. Debug only: a page load,

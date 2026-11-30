@@ -19,6 +19,8 @@ export interface RealtimeOptions {
   /** Called with each presence snapshot, and with null when the stream
    * closes (presence is hidden while offline). */
   onPresence?: (snapshot: PresenceSnapshot | null) => void;
+  /** Called when the inbox of the user changes (#214). */
+  onInbox?: () => void;
   /** Called one time when REPORT_AFTER connections in a row fail (#147). */
   onFailures?: (failures: number) => void;
   url?: string;
@@ -58,6 +60,7 @@ export function startRealtime(options: RealtimeOptions): () => void {
       options.onOpen?.();
     });
     current.addEventListener("poke", () => options.onPoke());
+    current.addEventListener("inbox", () => options.onInbox?.());
     current.addEventListener("presence", (event) => {
       try {
         options.onPresence?.(JSON.parse((event as MessageEvent).data));

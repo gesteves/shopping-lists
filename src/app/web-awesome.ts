@@ -18,6 +18,7 @@ import "@web.awesome.me/webawesome-pro/dist/components/icon/icon.js";
 import "@web.awesome.me/webawesome-pro/dist/components/input/input.js";
 import "@web.awesome.me/webawesome-pro/dist/components/number-input/number-input.js";
 import "@web.awesome.me/webawesome-pro/dist/components/option/option.js";
+import "@web.awesome.me/webawesome-pro/dist/components/popover/popover.js";
 import "@web.awesome.me/webawesome-pro/dist/components/random-content/random-content.js";
 import "@web.awesome.me/webawesome-pro/dist/components/select/select.js";
 import "@web.awesome.me/webawesome-pro/dist/components/skeleton/skeleton.js";

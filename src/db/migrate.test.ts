@@ -122,6 +122,8 @@ describe("runMigrations", () => {
       "accounts",
       "activity",
       "admins",
+      "inbox_entries",
+      "inbox_reads",
       "items",
       "jwks",
       "list_mutes",

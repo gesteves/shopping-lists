@@ -1,12 +1,13 @@
 import { eq, isNull } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "@/db/client";
-import { activity } from "@/db/schema";
+import { activity, inboxEntries } from "@/db/schema";
 import { HlcClock, serialize } from "@/shared/hlc";
 import { opSchema, type OpInput } from "@/shared/ops";
 import type { PushPayload } from "@/shared/push";
 import { ALEX, SAM, createTestDb } from "@/test/db";
 import { captureLogs } from "@/test/logs";
+import { bus } from "../bus";
 import { applyOps, expireCheckedItems } from "../ops";
 import { saveSubscription, setListMuted } from "../push";
 import { setDisplayName } from "../profiles";
@@ -94,6 +95,16 @@ function seedLists() {
     .run();
 }
 
+/** The inbox entries of a user, the oldest first. */
+function inbox(userId: string) {
+  return db
+    .select()
+    .from(inboxEntries)
+    .where(eq(inboxEntries.userId, userId))
+    .orderBy(inboxEntries.id)
+    .all();
+}
+
 describe("Notifier", () => {
   it("waits until the person is quiet for 60 s, then sends one push", async () => {
     seedLists();
@@ -179,8 +190,9 @@ describe("Notifier", () => {
         return renderFallback(events, name);
       },
     }).tick();
-    // Claude gets the display name, and the fixed text has it.
-    expect(names).toEqual(["Sammy (via Claude)"]);
+    // Claude gets the display name, and the fixed text has it. The second
+    // text is the inbox entry for Sam, the actor (#214).
+    expect(names).toEqual(["Sammy (via Claude)", "Claude"]);
     expect(sent[0].payload.body).toBe(
       "Sammy (via Claude) added “Eggs” to the “Pierre’s General Store” list.",
     );
@@ -525,22 +537,26 @@ describe("Notifier", () => {
       return summarize;
     }
 
-    it("makes no Claude call when the recipient has no enabled device", async () => {
+    it("writes the inbox entry but sends no push with no enabled device", async () => {
       stubVapid();
       const summarize = await run();
-      expect(summarize).not.toHaveBeenCalled();
+      // One text for the inbox (#214), no push.
+      expect(summarize).toHaveBeenCalledTimes(1);
       expect(sent).toEqual([]);
+      expect(inbox(ALEX.id).map((e) => e.body)).toEqual(["Sam added milk."]);
       // The rows are marked: they do not wait for a device.
       expect(
         db.select().from(activity).where(isNull(activity.notifiedAt)).all(),
       ).toEqual([]);
     });
 
-    it("makes no Claude call when there are no VAPID keys", async () => {
+    it("writes the inbox entry but sends no push with no VAPID keys", async () => {
       for (const key of Object.keys(VAPID_ENV)) vi.stubEnv(key, "");
       subscribeAlex();
       const summarize = await run();
-      expect(summarize).not.toHaveBeenCalled();
+      expect(summarize).toHaveBeenCalledTimes(1);
+      expect(sent).toEqual([]);
+      expect(inbox(ALEX.id)).toHaveLength(1);
     });
 
     it("calls Claude when the recipient has an enabled device", async () => {
@@ -549,6 +565,159 @@ describe("Notifier", () => {
       const summarize = await run();
       expect(summarize).toHaveBeenCalledTimes(1);
       expect(sent).toHaveLength(1);
+    });
+  });
+
+  describe("inbox (#214)", () => {
+    it("writes one entry for the other person, with the text of the push", async () => {
+      seedLists();
+      addItem("Milk");
+      now += QUIET_MS;
+      await notifier().tick();
+      expect(inbox(ALEX.id)).toEqual([
+        expect.objectContaining({
+          actorId: SAM.id,
+          via: "app",
+          self: false,
+          title: "Pierre’s General Store",
+          body: sent[0].payload.body,
+          url: `/lists/${LIST}`,
+          listIds: [LIST],
+          muted: false,
+          createdAt: new Date(now),
+        }),
+      ]);
+      // An app change of Sam is not in the inbox of Sam.
+      expect(inbox(SAM.id)).toEqual([]);
+    });
+
+    it("writes a muted entry for a muted list, and sends no push", async () => {
+      seedLists();
+      setListMuted(ALEX.id, LIST, true, db);
+      addItem("Milk");
+      now += QUIET_MS;
+      await notifier().tick();
+      expect(sent).toEqual([]);
+      expect(inbox(ALEX.id)).toEqual([
+        expect.objectContaining({ listIds: [LIST], muted: true }),
+      ]);
+    });
+
+    it("tells all the changes in the entry, and only the others in the push", async () => {
+      seedLists();
+      setListMuted(ALEX.id, LIST, true, db);
+      addItem("Milk");
+      addItem("Eggs", LIST_2);
+      now += QUIET_MS;
+      const summarize = vi.fn(
+        async (events: ActivityEvent[]) => `${events.length} changes`,
+      );
+      await notifier({ summarize }).tick();
+      expect(summarize).toHaveBeenCalledTimes(2);
+      expect(inbox(ALEX.id)).toEqual([
+        expect.objectContaining({
+          body: "2 changes",
+          listIds: [LIST, LIST_2],
+          muted: false,
+          url: "/",
+        }),
+      ]);
+      expect(sent).toEqual([
+        {
+          userId: ALEX.id,
+          payload: expect.objectContaining({
+            body: "1 changes",
+            url: `/lists/${LIST_2}`,
+          }),
+        },
+      ]);
+    });
+
+    it("gives the actor an entry from Claude for a change through MCP, with no push", async () => {
+      seedLists();
+      act(
+        SAM,
+        {
+          type: "addItem",
+          args: { itemId: crypto.randomUUID(), listId: LIST, name: "Milk" },
+        } as never,
+        "mcp",
+      );
+      now += QUIET_MS;
+      await notifier().tick();
+      expect(sent.map((s) => s.userId)).toEqual([ALEX.id]);
+      expect(inbox(ALEX.id)).toEqual([
+        expect.objectContaining({
+          self: false,
+          via: "mcp",
+          body: "Sam (via Claude) added “Milk” to the “Pierre’s General Store” list.",
+        }),
+      ]);
+      expect(inbox(SAM.id)).toEqual([
+        expect.objectContaining({
+          self: true,
+          via: "mcp",
+          actorId: SAM.id,
+          body: "Claude added “Milk” to the “Pierre’s General Store” list.",
+        }),
+      ]);
+    });
+
+    it("writes no entry for a private list", async () => {
+      act(SAM, {
+        type: "createList",
+        args: { listId: LIST, name: "Gifts", private: true },
+      } as never);
+      act(
+        SAM,
+        {
+          type: "addItem",
+          args: { itemId: crypto.randomUUID(), listId: LIST, name: "Book" },
+        } as never,
+        "mcp",
+      );
+      now += QUIET_MS;
+      await notifier().tick();
+      expect(inbox(ALEX.id)).toEqual([]);
+      expect(inbox(SAM.id)).toEqual([]);
+    });
+
+    it("writes no entry when the changes cancel out", async () => {
+      seedLists();
+      const itemId = crypto.randomUUID();
+      act(SAM, {
+        type: "addItem",
+        args: { itemId, listId: LIST, name: "Milk" },
+      } as never);
+      act(SAM, { type: "deleteItem", args: { itemId } } as never);
+      now += QUIET_MS;
+      const summarize = vi.fn(async () => "x");
+      await notifier({ summarize }).tick();
+      expect(summarize).not.toHaveBeenCalled();
+      expect(inbox(ALEX.id)).toEqual([]);
+    });
+
+    it("emits inbox on the bus for each entry", async () => {
+      seedLists();
+      addItem("Milk");
+      now += QUIET_MS;
+      const seen: string[] = [];
+      const listener = ({ userId }: { userId: string }) => seen.push(userId);
+      bus.on("inbox", listener);
+      try {
+        await notifier().tick();
+      } finally {
+        bus.off("inbox", listener);
+      }
+      expect(seen).toEqual([ALEX.id]);
+    });
+
+    it("writes no entry for a user who is no longer allowed", async () => {
+      seedLists();
+      addItem("Milk");
+      now += QUIET_MS;
+      await notifier({ allowlist: SAM.email }).tick();
+      expect(inbox(ALEX.id)).toEqual([]);
     });
   });
 

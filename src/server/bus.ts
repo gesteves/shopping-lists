@@ -14,6 +14,8 @@ export interface BusEvents {
   unsorted: [{ itemIds: string[] }];
   /** The store sections changed. The classifier sorts the items again. */
   sections: [Record<string, never>];
+  /** The inbox of the user changed: a new entry, or a read (#214). */
+  inbox: [{ userId: string }];
 }
 
 /** One bus for the process (processSingleton). */

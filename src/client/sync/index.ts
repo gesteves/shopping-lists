@@ -1,6 +1,7 @@
 // The sync engine of this browser, and the functions that the UI calls.
 import type { Op } from "@/shared/ops";
 import { getClientDb, getMeta } from "../db";
+import { refreshInbox, startInbox } from "../inbox";
 import { presenceStore, startPresence } from "../presence";
 import { startRealtime } from "../realtime";
 import { installErrorReports, reportError } from "../report";
@@ -152,10 +153,16 @@ export function startSync(userId: string): () => void {
     if (stopped) return;
     const engine = getSyncEngine();
     stops.push(engine.start());
+    stops.push(startInbox());
     stops.push(
       startRealtime({
         onPoke: poke,
-        onOpen: poke,
+        // Changes can come while the stream is closed.
+        onOpen: () => {
+          poke();
+          void refreshInbox();
+        },
+        onInbox: () => void refreshInbox(),
         // Keep only the other people.
         onPresence: (snapshot) =>
           presenceStore.set(
