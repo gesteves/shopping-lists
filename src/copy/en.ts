@@ -626,7 +626,8 @@ export const en = {
     testNoDevices: "No device has notifications on.",
     testFailed: "The test notification didn’t send.",
     lists: "List notifications",
-    listsHint: "Turn off a list to mute it on all your devices.",
+    listsHint:
+      "Turn off a list to mute its push notifications on all your devices.",
     listSwitch: (list: string) => `Notifications about ${list}`,
     /** The display name (#212). */
     profile: "Profile",
