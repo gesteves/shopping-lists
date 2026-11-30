@@ -30,7 +30,12 @@ function emptyChanged(): Changed {
 }
 
 /** The fields that a write sets, not a change of the row. */
-const STAMP_FIELDS = new Set(["updatedAt", "updatedBy", "updatedVia"]);
+const STAMP_FIELDS = new Set([
+  "updatedAt",
+  "updatedBy",
+  "updatedVia",
+  "updatedAgent",
+]);
 
 /** True if the two rows differ in a field that is not a stamp field. */
 function differs(a: object, b: object): boolean {
@@ -75,7 +80,8 @@ export function applyLocal(
   const putItem = (row: ItemRecord) => {
     const old = state.items.get(row.id);
     if (old && !differs(old, row)) return;
-    state.items.set(row.id, stamp(row));
+    // A change in the app has no MCP client (#222).
+    state.items.set(row.id, { ...stamp(row), updatedAgent: null });
     changed.items.add(row.id);
   };
   const liveList = (id: string) => {

@@ -35,8 +35,11 @@ import {
   sectionHints,
   sectionLabel,
   url as urlField,
+  AGENT,
   VIA,
+  type Agent,
   type OpInput,
+  type Via,
 } from "@/shared/ops";
 import {
   SECTION_HINT_MAX,
@@ -95,6 +98,18 @@ export interface ToolContext {
   userId: string;
   /** The OAuth client, for the log only. */
   clientId?: string;
+  /** The agent of the OAuth client, or null if not known (#222). */
+  clientAgent?: Agent | null;
+  /**
+   * The agent of this call (#222). The MCP ops record it. The default is
+   * "ai".
+   */
+  agent?: Agent;
+  /**
+   * "app" for a tap of the person in the list view (#222: the view twins).
+   * The default is "mcp".
+   */
+  via?: Via;
   clock?: HlcClock;
   now?: () => number;
 }
@@ -216,13 +231,26 @@ const versionOut = z
     "Changes when the list, its items, or the store sections change. Only the list view uses it",
   );
 const addedOut = z.object({ by: z.string(), at: z.iso.datetime() });
+/** The MCP client of a change through MCP (#222). */
+const agentOut = z
+  .enum(AGENT)
+  .optional()
+  .describe(
+    "Only for mcp: the AI assistant: claude, chatgpt, or ai (another assistant, or one that is not known)",
+  );
 const changedOut = addedOut.extend({
   via: z
     .enum(VIA)
     .describe(
       "How the change was made: app (in the app) or mcp (through an AI assistant over MCP, as this one)",
     ),
+  agent: agentOut,
 });
+
+/** The `agent` of an output: only for a change through MCP (#222). */
+function agentField(via: string, agent: Agent | null) {
+  return via === "mcp" ? { agent: agent ?? ("ai" as const) } : {};
+}
 
 // --- helpers -------------------------------------------------------------------
 
@@ -546,6 +574,7 @@ const historyEntryOut = z.object({
     .describe(
       "How the change was made: app (in the app), mcp (through an AI assistant over MCP, as this one), or system (an automatic change)",
     ),
+  agent: agentOut,
   action: z.enum(HISTORY_ACTIONS),
   list_id: z.string(),
   list_name: z.string().describe("The name of the list at the time"),
@@ -595,6 +624,7 @@ function toHistoryEntry(
     at: iso(row.opAt.getTime()),
     by: row.actorId === null ? null : (names.get(row.actorId) ?? "Someone"),
     via: row.via,
+    ...agentField(row.via, row.agent),
     action,
     list_id: row.listId,
     list_name: s.listName,
@@ -636,7 +666,8 @@ export const NOT_CHANGED =
   "A newer change from a device came first. Nothing was changed. Read the list (get_list) or the sections (list_sections) again, and try again in a few minutes.";
 
 /**
- * Applies the ops for the caller with via "mcp". One result per op: the
+ * Applies the ops for the caller with via "mcp" (or `ctx.via`), and the
+ * agent of the call. One result per op: the
  * first result for a duplicate. `mustChange` (all ops, or these op types):
  * the tool tells that the op changed something, thus `changed: false` is an
  * error. A rejected op is an error too. runTool() then rolls back all the
@@ -657,10 +688,11 @@ function apply(
       hlc: clock.now(),
     }),
   );
-  const { results } = applyOps({ id: ctx.userId }, "mcp", ops, {
+  const { results } = applyOps({ id: ctx.userId }, ctx.via ?? "mcp", ops, {
     db: ctx.db,
     clock,
     now: ctx.now,
+    agent: ctx.agent ?? "ai",
   });
   const stored = results.map((r) =>
     r.status === "duplicate" ? r.original : r,
@@ -884,7 +916,7 @@ function write(destructive: boolean, idempotent: boolean): Annotations {
 }
 
 /** The tools, in the order of tools/list. */
-export const TOOLS = [
+const MODEL_TOOLS = [
   defineTool({
     name: "list_lists",
     title: "List the shopping lists",
@@ -968,6 +1000,7 @@ export const TOOLS = [
           last_changed: {
             by: who(item.updatedBy),
             via: item.updatedVia,
+            ...agentField(item.updatedVia, item.updatedAgent ?? null),
             at: iso(item.updatedAt),
           },
         })),
@@ -2128,4 +2161,42 @@ export const TOOLS = [
       return { sections: out };
     },
   }),
+];
+
+/**
+ * The write tools that the list view calls (#204): a tap, an edit, an add,
+ * and the undo of a delete.
+ */
+const VIEW_WRITES = [
+  "restore_list",
+  "add_items",
+  "update_item",
+  "check_items",
+  "uncheck_items",
+  "restore_items",
+] as const;
+
+/**
+ * The twin of a write tool for the list view (#222): the same schemas and
+ * code, but the change is a change of the person, as in the app (`via`
+ * "app"). It has no "using Claude" and no entry "for you": the person made
+ * it. It is app-only, thus the host does not show it to the model.
+ */
+function viewTwin(tool: ToolDef): ToolDef {
+  return {
+    ...tool,
+    // A twin does not open the view: the view called it.
+    view: undefined,
+    name: `view_${tool.name}`,
+    description: `For the list view only: the same as ${tool.name}, for a change that the person made in the view.`,
+    appOnly: true,
+    run: (ctx, args) => tool.run({ ...ctx, via: "app" }, args),
+  };
+}
+
+export const TOOLS = [
+  ...MODEL_TOOLS,
+  ...VIEW_WRITES.map((name) =>
+    viewTwin((MODEL_TOOLS as readonly ToolDef[]).find((t) => t.name === name)!),
+  ),
 ];

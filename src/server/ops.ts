@@ -53,6 +53,7 @@ import type {
   OpOf,
   ListOpType,
   SectionClocks,
+  Agent,
   Via,
 } from "@/shared/ops";
 import type { OpResult, RejectReason, StoredResult } from "@/shared/sync";
@@ -78,6 +79,8 @@ export interface ApplyOptions {
   clock?: HlcClock;
   /** Server time in ms, for `activity.at`. Tests give a fixed value. */
   now?: () => number;
+  /** The MCP client kind of an "mcp" call (#222). The default is "ai". */
+  agent?: Agent;
 }
 
 type ListRow = typeof lists.$inferSelect;
@@ -89,6 +92,8 @@ interface Ctx {
   tx: Tx;
   actor: Actor;
   via: Via;
+  /** The MCP client kind (#222): null for "app". */
+  agent: Agent | null;
   now: Date;
   lastSeq: number | null;
   /** Items with no section after the op: the classifier sorts them. */
@@ -149,6 +154,7 @@ export function applyOps(
       tx,
       actor,
       via,
+      agent: via === "mcp" ? (options.agent ?? "ai") : null,
       now: new Date(now()),
       lastSeq: null,
       unsorted: new Set(),
@@ -467,6 +473,7 @@ function applyOne(ctx: Ctx, clock: HlcClock, op: Op): OpResult {
         opId: op.opId,
         actorId: ctx.actor.id,
         via: ctx.via,
+        agent: ctx.agent,
         // Only list and item ops make activity rows.
         type: row.type ?? (op.type as ListOpType),
         listId: row.listId,
@@ -478,8 +485,10 @@ function applyOne(ctx: Ctx, clock: HlcClock, op: Op): OpResult {
         opAt: opTime(op),
         privateTo,
         // A change on a private list sends no push (#154), also after a
-        // later share.
-        notifiedAt: privateTo ? ctx.now : null,
+        // later share. A change through MCP goes to its owner only (#222):
+        // the notifier sends it to the actor and to nobody else.
+        ownerOnly: privateTo !== null && ctx.via === "mcp",
+        notifiedAt: privateTo && ctx.via !== "mcp" ? ctx.now : null,
       })
       .run();
   }
@@ -587,6 +596,7 @@ function changedBy(ctx: Ctx, op: Op, previous: Date) {
   return {
     updatedBy: ctx.actor.id,
     updatedVia: ctx.via,
+    updatedAgent: ctx.agent,
     updatedAt: time > previous ? time : previous,
   };
 }
@@ -1365,6 +1375,7 @@ function addSection(ctx: Ctx, op: OpOf<"addSection">): Outcome {
         updatedBy: ctx.actor.id,
         updatedAt: time,
         updatedVia: ctx.via,
+        updatedAgent: ctx.agent,
         clocks: { label: op.hlc, hints: op.hlc, deleted: op.hlc },
       })
       .run();

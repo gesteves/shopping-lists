@@ -21,11 +21,13 @@ describe("no Claude in the unit tests", () => {
       id: 1,
       actorId: "u",
       via: "app" as const,
+      agent: null,
       type: "addItem" as const,
       listId: "l",
       itemId: "i",
       snapshot: { listName: "Oasis", itemName: "Milk" },
       at: 0,
+      ownerOnly: false,
     };
     expect(await summarize([event], "Sam")).toBe(
       "Sam added “Milk” to the “Oasis” list.",

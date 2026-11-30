@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "@/db/client";
 import { activity, inboxEntries } from "@/db/schema";
 import { HlcClock, serialize } from "@/shared/hlc";
-import { opSchema, type OpInput } from "@/shared/ops";
+import { opSchema, type Agent, type OpInput } from "@/shared/ops";
 import type { PushPayload } from "@/shared/push";
 import { ALEX, SAM, createTestDb } from "@/test/db";
 import { captureLogs } from "@/test/logs";
@@ -58,6 +58,7 @@ function act(
   actor: { id: string },
   request: Omit<OpInput, "opId" | "clientId" | "hlc">,
   via: "app" | "mcp" = "app",
+  agent?: Agent,
 ) {
   counter++;
   const op = opSchema.parse({
@@ -70,7 +71,21 @@ function act(
     db,
     clock: new HlcClock("server", undefined, () => now),
     now: () => now,
+    agent,
   });
+}
+
+/** Add an item through MCP, with the MCP client `agent` (#222). */
+function addByMcp(name: string, agent: Agent = "claude", listId = LIST) {
+  act(
+    SAM,
+    {
+      type: "addItem",
+      args: { itemId: crypto.randomUUID(), listId, name },
+    } as never,
+    "mcp",
+    agent,
+  );
 }
 
 function addItem(name: string, listId = LIST) {
@@ -154,21 +169,27 @@ describe("Notifier", () => {
     expect(now - start).toBeGreaterThanOrEqual(MAX_WAIT_MS);
   });
 
-  it("uses the exact template for one change through MCP, with only the name", async () => {
+  it("names the MCP client for the other person and for the actor (#222)", async () => {
     seedLists();
-    act(
-      SAM,
-      {
-        type: "addItem",
-        args: { itemId: crypto.randomUUID(), listId: LIST, name: "Eggs" },
-      } as never,
-      "mcp",
-    );
+    addByMcp("Eggs");
     now += QUIET_MS;
     await notifier().tick();
-    expect(sent[0].payload.body).toBe(
-      "Sam added “Eggs” to the “Pierre’s General Store” list.",
-    );
+    expect(sent).toEqual([
+      {
+        userId: ALEX.id,
+        payload: expect.objectContaining({
+          body: "Sam added “Eggs” to the “Pierre’s General Store” list using Claude.",
+        }),
+      },
+      {
+        userId: SAM.id,
+        payload: expect.objectContaining({
+          body: "Claude added “Eggs” to the “Pierre’s General Store” list for you.",
+          url: `/lists/${LIST}`,
+          tag: LIST,
+        }),
+      },
+    ]);
   });
 
   it("uses the display name of the person (#212)", async () => {
@@ -190,10 +211,11 @@ describe("Notifier", () => {
         return renderFallback(events, name);
       },
     }).tick();
-    // Claude gets the display name, and the fixed text has it.
-    expect(names).toEqual(["Sammy"]);
+    // Claude gets the display name, and the fixed text has it. The entry
+    // of the actor has the MCP client: "AI" if it is not known (#222).
+    expect(names).toEqual(["Sammy", "AI"]);
     expect(sent[0].payload.body).toBe(
-      "Sammy added “Eggs” to the “Pierre’s General Store” list.",
+      "Sammy added “Eggs” to the “Pierre’s General Store” list using AI.",
     );
   });
 
@@ -631,52 +653,136 @@ describe("Notifier", () => {
       ]);
     });
 
-    it("gives no entry to the actor, also for a change through MCP (#216)", async () => {
+    it("gives the actor an entry for a change through MCP (#222)", async () => {
       seedLists();
-      act(
-        SAM,
-        {
-          type: "addItem",
-          args: { itemId: crypto.randomUUID(), listId: LIST, name: "Milk" },
-        } as never,
-        "mcp",
-      );
+      addByMcp("Milk", "chatgpt");
       now += QUIET_MS;
       await notifier().tick();
-      expect(sent).toEqual([
+      expect(inbox(ALEX.id)).toEqual([
+        expect.objectContaining({
+          actorId: SAM.id,
+          via: "mcp",
+          agent: "chatgpt",
+          body: "Sam added “Milk” to the “Pierre’s General Store” list using ChatGPT.",
+        }),
+      ]);
+      expect(inbox(SAM.id)).toEqual([
+        expect.objectContaining({
+          actorId: SAM.id,
+          via: "mcp",
+          agent: "chatgpt",
+          body: "ChatGPT added “Milk” to the “Pierre’s General Store” list for you.",
+          url: `/lists/${LIST}`,
+          muted: false,
+        }),
+      ]);
+    });
+
+    it("gives the actor one entry and one push for a burst (#222)", async () => {
+      seedLists();
+      addByMcp("Milk");
+      now += 20_000;
+      addByMcp("Eggs");
+      now += 20_000;
+      addByMcp("Flour", "claude", LIST_2);
+      now += QUIET_MS;
+      const summarize = vi.fn(
+        async (events: ActivityEvent[], name: string) =>
+          `${name} made ${events.length} changes.`,
+      );
+      await notifier({ summarize }).tick();
+      // One text for each reader.
+      expect(summarize).toHaveBeenCalledTimes(2);
+      expect(sent.filter((s) => s.userId === SAM.id)).toEqual([
         {
-          userId: ALEX.id,
+          userId: SAM.id,
           payload: expect.objectContaining({
-            body: "Sam added “Milk” to the “Pierre’s General Store” list.",
+            body: "Claude made 3 changes for you.",
+            url: "/",
           }),
         },
       ]);
-      expect(inbox(ALEX.id)).toEqual([
+      expect(inbox(SAM.id)).toEqual([
         expect.objectContaining({
-          via: "mcp",
-          body: "Sam added “Milk” to the “Pierre’s General Store” list.",
+          body: "Claude made 3 changes for you.",
+          listIds: [LIST, LIST_2],
         }),
       ]);
-      expect(inbox(SAM.id)).toEqual([]);
     });
 
-    it("writes no entry for a private list", async () => {
+    it("makes one burst for each MCP client (#222)", async () => {
+      seedLists();
+      addByMcp("Milk", "claude");
+      addByMcp("Eggs", "chatgpt");
+      now += QUIET_MS;
+      await notifier().tick();
+      expect(inbox(SAM.id).map((e) => [e.agent, e.body])).toEqual([
+        [
+          "claude",
+          "Claude added “Milk” to the “Pierre’s General Store” list for you.",
+        ],
+        [
+          "chatgpt",
+          "ChatGPT added “Eggs” to the “Pierre’s General Store” list for you.",
+        ],
+      ]);
+      expect(inbox(ALEX.id)).toHaveLength(2);
+    });
+
+    it("mutes the push of the actor too, but writes the entry (#222)", async () => {
+      seedLists();
+      setListMuted(SAM.id, LIST, true, db);
+      addByMcp("Milk");
+      now += QUIET_MS;
+      await notifier().tick();
+      expect(sent.map((s) => s.userId)).toEqual([ALEX.id]);
+      expect(inbox(SAM.id)).toEqual([expect.objectContaining({ muted: true })]);
+    });
+
+    it("gives no entry to an actor who is not allowed any more", async () => {
+      seedLists();
+      addByMcp("Milk");
+      now += QUIET_MS;
+      await notifier({ allowlist: ALEX.email }).tick();
+      expect(inbox(SAM.id)).toEqual([]);
+      expect(inbox(ALEX.id)).toHaveLength(1);
+    });
+
+    it("writes no entry for an app change on a private list", async () => {
       act(SAM, {
         type: "createList",
         args: { listId: LIST, name: "Gifts", private: true },
       } as never);
-      act(
-        SAM,
-        {
-          type: "addItem",
-          args: { itemId: crypto.randomUUID(), listId: LIST, name: "Book" },
-        } as never,
-        "mcp",
-      );
+      addItem("Book");
       now += QUIET_MS;
       await notifier().tick();
       expect(inbox(ALEX.id)).toEqual([]);
       expect(inbox(SAM.id)).toEqual([]);
+    });
+
+    it("sends an MCP change on a private list to its owner only (#222)", async () => {
+      act(SAM, {
+        type: "createList",
+        args: { listId: LIST, name: "Gifts", private: true },
+      } as never);
+      addByMcp("Book");
+      // A share in the same burst does not send the change to Alex.
+      act(SAM, {
+        type: "setListPrivate",
+        args: { listId: LIST, private: false },
+      } as never);
+      now += QUIET_MS;
+      await notifier().tick();
+      expect(inbox(SAM.id)).toEqual([
+        expect.objectContaining({
+          body: "Claude added “Book” to the “Gifts” list for you.",
+        }),
+      ]);
+      // Alex gets only the share, from the app burst.
+      expect(inbox(ALEX.id).map((e) => e.via)).toEqual(["app"]);
+      expect(sent.map((s) => s.userId).sort()).toEqual(
+        [ALEX.id, SAM.id].sort(),
+      );
     });
 
     it("writes no entry when the changes cancel out", async () => {

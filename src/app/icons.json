@@ -28,6 +28,7 @@
     "plug",
     "plus",
     "sliders",
+    "sparkles",
     "square",
     "square-check",
     "swap",
@@ -37,5 +38,5 @@
     "xmark"
   ],
   "solid": ["bell-on"],
-  "brands": ["google"]
+  "brands": ["claude", "google", "openai"]
 }

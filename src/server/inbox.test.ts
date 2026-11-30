@@ -41,6 +41,8 @@ describe("readInbox", () => {
     expect(inbox.entries[0]).toEqual({
       id: b,
       actorId: SAM.id,
+      agent: null,
+      self: false,
       title: "Groceries",
       body: "Someone added milk.",
       url: "/",
@@ -50,6 +52,27 @@ describe("readInbox", () => {
     });
     expect(inbox.unread).toBe(2);
     expect(inbox.hasMore).toBe(false);
+  });
+
+  it("marks an entry of the reader through MCP as self (#222)", () => {
+    db.insert(inboxEntries)
+      .values({
+        userId: ALEX.id,
+        actorId: ALEX.id,
+        via: "mcp",
+        agent: "claude",
+        title: "Groceries",
+        body: "Claude added milk for you.",
+        url: "/",
+        listIds: ["l1"],
+        muted: false,
+        createdAt: new Date(1_764_000_000_000),
+      })
+      .run();
+    expect(readInbox(ALEX.id, {}, db).entries[0]).toMatchObject({
+      agent: "claude",
+      self: true,
+    });
   });
 
   it("gives pages with before and limit", () => {

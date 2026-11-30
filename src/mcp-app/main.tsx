@@ -1,7 +1,8 @@
 // The list view in Claude (MCP Apps, #204). The host shows this page in a
 // frame when Claude calls get_list or list_lists. The view calls only the
 // tools of the server (app.callServerTool), thus each write goes through
-// applyOps with via "mcp". See "MCP Apps" in docs/PLAN.md.
+// applyOps. A write calls an app-only twin, with via "app" (#222): the
+// person made it. See "MCP Apps" in docs/PLAN.md.
 import type { App, McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import { useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react";
 import { StrictMode, useCallback, useEffect, useRef, useState } from "react";

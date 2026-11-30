@@ -127,22 +127,38 @@ describe("itemHistory", () => {
     ]);
   });
 
-  it("says with AI for an add through MCP, in one line", () => {
+  it("names the MCP client of an add, in one line (#222)", () => {
+    expect(
+      itemHistory(
+        { ...item, updatedVia: "mcp", updatedAgent: "claude" },
+        users,
+        NOW,
+      ),
+    ).toEqual(["Added by Sam using Claude · 5 min. ago"]);
+  });
+
+  it("says AI for an MCP change with no known client", () => {
     expect(itemHistory({ ...item, updatedVia: "mcp" }, users, NOW)).toEqual([
-      "Added by Sam with AI · 5 min. ago",
+      "Added by Sam using AI · 5 min. ago",
     ]);
   });
 
-  it("says with AI for a later change through MCP", () => {
+  it("names the MCP client of a later change", () => {
     expect(
       itemHistory(
-        { ...item, updatedBy: "a", updatedAt: NOW - 1000, updatedVia: "mcp" },
+        {
+          ...item,
+          updatedBy: "a",
+          updatedAt: NOW - 1000,
+          updatedVia: "mcp",
+          updatedAgent: "chatgpt",
+        },
         users,
         NOW,
       ),
     ).toEqual([
       "Added by Sam · 5 min. ago",
-      "Updated by Alex with AI · just now",
+      "Updated by Alex using ChatGPT · just now",
     ]);
   });
 

@@ -304,6 +304,13 @@ describe("tools/list", () => {
       "update_sections",
       "delete_sections",
       "restore_sections",
+      // The twins of the list view (#222).
+      "view_restore_list",
+      "view_add_items",
+      "view_update_item",
+      "view_check_items",
+      "view_uncheck_items",
+      "view_restore_items",
     ]);
     expect(second.body.result.tools).toEqual(first.body.result.tools);
   });
@@ -478,7 +485,8 @@ describe("tools", () => {
       notes: "Large",
       checked: false,
       added: { by: "Emily" },
-      last_changed: { by: "Emily", via: "mcp" },
+      // The client is named "Claude" (#222).
+      last_changed: { by: "Emily", via: "mcp", agent: "claude" },
     });
   });
 
@@ -501,7 +509,7 @@ describe("tools", () => {
       .where(eq(activity.type, "addItem"))
       .all()
       .find((a) => a.snapshot.itemName === "Bread");
-    expect(row).toMatchObject({ actorId: userId, via: "mcp" });
+    expect(row).toMatchObject({ actorId: userId, via: "mcp", agent: "claude" });
   });
 
   it("does not add a name twice, and unchecks a checked item", async () => {
@@ -1169,6 +1177,7 @@ describe("get_history (#152)", () => {
     expect(next_cursor).toBeNull();
     expect(entries[0]).toMatchObject({
       via: "mcp",
+      agent: "claude",
       list_name: OTHER,
       from_list_name: LIST,
       also_unchecked: true,
@@ -1354,6 +1363,12 @@ describe("MCP Apps view (#204)", () => {
       "add_items",
       "delete_items",
       "clear_checked",
+      "view_restore_list",
+      "view_add_items",
+      "view_update_item",
+      "view_check_items",
+      "view_uncheck_items",
+      "view_restore_items",
     ]);
     // add_items and create_list show the list too (#206).
     // The deletes show an undo card (#207).
@@ -1372,10 +1387,46 @@ describe("MCP Apps view (#204)", () => {
         "ui/resourceUri": VIEW_URI,
       });
     }
-    // Only the view calls list_version: the host hides it from Claude.
-    expect(tools.find((t) => t.name === "list_version")!._meta).toEqual({
-      ui: { resourceUri: VIEW_URI, visibility: ["app"] },
+    // Only the view calls list_version and the twins of the writes (#222):
+    // the host hides them from Claude.
+    for (const name of withMeta.filter(
+      (n) => n === "list_version" || n.startsWith("view_"),
+    )) {
+      expect(tools.find((t) => t.name === name)!._meta, name).toEqual({
+        ui: { resourceUri: VIEW_URI, visibility: ["app"] },
+      });
+    }
+  });
+
+  it("records a write of the view as a change of the person (#222)", async () => {
+    const client = await connect("modern");
+    await callTool(client, "create_list", { name: "View taps #222" });
+    await callTool(client, "add_items", {
+      list: "View taps #222",
+      items: [{ name: "Milk" }, { name: "Eggs" }],
     });
+    const result = await callTool(client, "view_check_items", {
+      list: "View taps #222",
+      items: ["Milk"],
+      idempotency_key: "view-tap-222",
+    });
+    expect(result.isError).toBeFalsy();
+    const rows = h.db
+      .select({
+        name: items.name,
+        via: items.updatedVia,
+        agent: items.updatedAgent,
+      })
+      .from(items)
+      .innerJoin(lists, eq(lists.id, items.listId))
+      .where(eq(lists.name, "View taps #222"))
+      .all();
+    expect(rows.sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      // A change of Claude: the client is named "Claude".
+      { name: "Eggs", via: "mcp", agent: "claude" },
+      // A tap in the view: as in the app.
+      { name: "Milk", via: "app", agent: null },
+    ]);
   });
 
   it("sends no type arrays in the tool schemas (#204)", async () => {
@@ -1554,12 +1605,26 @@ describe("notifications", () => {
     });
     await notifier.tick();
     const sam = h.db.select().from(users).where(eq(users.email, SECOND)).get()!;
+    const emily = h.db
+      .select()
+      .from(users)
+      .where(eq(users.email, ALLOWED))
+      .get()!;
+    // The client is named "Claude": the other person sees "using Claude",
+    // and Emily gets one push "for you" (#222).
     expect(sent).toEqual([
       {
         userId: sam.id,
         payload: expect.objectContaining({
           title: "Willy’s Fish Shop",
-          body: expect.stringMatching(/^Emily (?!.*with AI)/),
+          body: expect.stringMatching(/^Emily .* using Claude\.$/),
+        }),
+      },
+      {
+        userId: emily.id,
+        payload: expect.objectContaining({
+          title: "Willy’s Fish Shop",
+          body: expect.stringMatching(/^Claude .* for you\.$/),
         }),
       },
     ]);
@@ -2167,9 +2232,15 @@ describe("check_all, copy, restore, and move_items (#162)", () => {
         userId: haleyRow.id,
         payload: expect.objectContaining({
           title: "Push #162",
-          body: expect.stringMatching(/^Emily (?!.*with AI)/),
+          body: expect.stringMatching(/^Emily .* using Claude\.$/),
         }),
       },
+      // The push of the actor (#222).
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          body: expect.stringMatching(/^Claude .* for you\.$/),
+        }),
+      }),
     ]);
   });
 });
@@ -2528,6 +2599,51 @@ describe("idempotent retries (#178)", () => {
         await ok("delete_sections", { sections: ["Retry Restore Aisle"] });
       },
       args: { sections: ["Retry Restore Aisle"] },
+    },
+    // The twins of the list view (#222).
+    view_restore_list: {
+      setup: async () => {
+        await make("View restore list");
+        await ok("delete_list", { list: L("View restore list") });
+      },
+      args: { list: L("View restore list") },
+    },
+    view_add_items: {
+      setup: () => make("View add"),
+      args: { list: L("View add"), items: [{ name: "Milk" }] },
+    },
+    view_update_item: {
+      setup: async () => {
+        await make("View update");
+        await add("View update", "Milk");
+      },
+      args: { list: L("View update"), item: "Milk", quantity: 2 },
+    },
+    view_check_items: {
+      setup: async () => {
+        await make("View check");
+        await add("View check", "Milk");
+      },
+      args: { list: L("View check"), items: ["Milk"] },
+    },
+    view_uncheck_items: {
+      setup: async () => {
+        await make("View uncheck");
+        await add("View uncheck", "Milk");
+        await ok("check_items", { list: L("View uncheck"), items: ["Milk"] });
+      },
+      args: { list: L("View uncheck"), items: ["Milk"] },
+    },
+    view_restore_items: {
+      setup: async () => {
+        await make("View restore items");
+        await add("View restore items", "Milk");
+        await ok("delete_items", {
+          list: L("View restore items"),
+          items: ["Milk"],
+        });
+      },
+      args: { list: L("View restore items"), items: ["Milk"] },
     },
   };
 
