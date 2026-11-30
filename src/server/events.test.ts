@@ -44,6 +44,25 @@ describe("createEventStream", () => {
     );
   });
 
+  it("sends the inbox events of its reader only (#214)", async () => {
+    controller = new AbortController();
+    const before = bus.listenerCount("inbox");
+    const reader = createEventStream(controller.signal, {
+      userId: "u1",
+    }).getReader();
+    await read(reader);
+    await read(reader);
+    bus.emit("inbox", { userId: "u2" });
+    bus.emit("poke", { seq: 1 });
+    // No event for u2: the poke comes first.
+    expect(await read(reader)).toBe('event: poke\ndata: {"seq":1}\n\n');
+    bus.emit("inbox", { userId: "u1" });
+    expect(await read(reader)).toBe("event: inbox\ndata: {}\n\n");
+    controller.abort();
+    await read(reader);
+    expect(bus.listenerCount("inbox")).toBe(before);
+  });
+
   it("closes and removes its listener when the request ends", async () => {
     controller = new AbortController();
     const before = bus.listenerCount("poke");

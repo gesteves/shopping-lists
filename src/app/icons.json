@@ -5,6 +5,8 @@
     "arrow-rotate-right",
     "arrow-up-right-from-square",
     "bell",
+    "bell-on",
+    "bell-slash",
     "cart-circle-check",
     "cart-circle-xmark",
     "cart-shopping",
@@ -34,5 +36,5 @@
     "triangle-exclamation",
     "xmark"
   ],
-  "brands": ["google"]
+  "brands": ["claude", "google"]
 }

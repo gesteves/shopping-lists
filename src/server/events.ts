@@ -1,6 +1,7 @@
 // The SSE stream of GET /api/events (#11). It sends a `poke` event for each
-// bus poke, a `presence` event at the start and for each change (#12), and a
-// comment every PING_MS. The comments keep the connection
+// bus poke, a `presence` event at the start and for each change (#12), an
+// `inbox` event when the inbox of the reader changes (#214), and a comment
+// every PING_MS. The comments keep the connection
 // open: Cloudflare closes a connection that sends nothing for 100 s.
 import "server-only";
 import type { PresenceSnapshot } from "@/shared/presence";
@@ -51,6 +52,8 @@ export function createEventStream(
     pingMs?: number;
     maxAgeMs?: number;
     presence?: (snapshot: PresenceSnapshot) => PresenceSnapshot;
+    /** The reader. It gets the `inbox` events of this user only (#214). */
+    userId?: string;
     /** Called one time, after the stream closes. */
     onClose?: (reason: CloseReason) => void;
   } = {},
@@ -72,6 +75,10 @@ export function createEventStream(
         send(sseMessage("poke", payload));
       const onPresence = (...[payload]: BusEvents["presence"]) =>
         send(sseMessage("presence", view(payload)));
+      // The data has no ID: the client reads the inbox again.
+      const onInbox = (...[payload]: BusEvents["inbox"]) => {
+        if (payload.userId === options.userId) send(sseMessage("inbox", {}));
+      };
       const timer = setInterval(
         () => send(": ping\n\n"),
         options.pingMs ?? PING_MS,
@@ -93,6 +100,7 @@ export function createEventStream(
         clearTimeout(maxAge);
         bus.off("poke", onPoke);
         bus.off("presence", onPresence);
+        bus.off("inbox", onInbox);
         signal.removeEventListener("abort", onAbort);
         options.onClose?.(reason);
       };
@@ -108,6 +116,7 @@ export function createEventStream(
 
       bus.on("poke", onPoke);
       bus.on("presence", onPresence);
+      bus.on("inbox", onInbox);
       signal.addEventListener("abort", onAbort);
       // The first bytes open the stream at once. Safari waits for 1 KB
       // before it shows streamed content, but EventSource reads each event.

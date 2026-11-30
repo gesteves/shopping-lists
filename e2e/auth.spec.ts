@@ -41,6 +41,10 @@ test(
       401,
     );
     expect((await request.get("/api/push/mutes")).status()).toBe(401);
+    expect((await request.get("/api/inbox")).status()).toBe(401);
+    expect(
+      (await request.post("/api/inbox/read", { data: { lastId: 1 } })).status(),
+    ).toBe(401);
   },
 );
 

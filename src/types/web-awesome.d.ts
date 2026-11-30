@@ -24,6 +24,7 @@ declare module "react" {
       "wa-drawer": Hydrated<"wa-drawer">;
       "wa-dropdown": Hydrated<"wa-dropdown">;
       "wa-dropdown-item": Hydrated<"wa-dropdown-item">;
+      "wa-popover": Hydrated<"wa-popover">;
       "wa-icon": Hydrated<"wa-icon">;
       "wa-input": Hydrated<"wa-input">;
       "wa-number-input": Hydrated<"wa-number-input">;

@@ -71,10 +71,16 @@ export const en = {
     /** A person that this device does not know. */
     someone: "Someone",
     viaClaude,
+    /** The actor of an inbox entry for a change of the reader through Claude. */
+    claude: "Claude",
   },
 
   time: {
     justNow: "just now",
+    /** The time of an inbox entry (#214). */
+    todayAt: (time: string) => `Today at ${time}`,
+    yesterdayAt: (time: string) => `Yesterday at ${time}`,
+    dateAt: (date: string, time: string) => `${date} at ${time}`,
   },
 
   signIn: {
@@ -91,6 +97,21 @@ export const en = {
     heading: "You’re offline",
     body: "This page isn’t saved on this device yet. Your lists are, and changes you make sync when you’re back online.",
     goToLists: "Go to your lists",
+  },
+
+  /** The bell in the header and its panel (#214). */
+  inbox: {
+    title: "Notifications",
+    /** The bell button. */
+    open: (unread: number) =>
+      unread === 0 ? "Notifications" : `Notifications, ${unread} unread`,
+    empty: "No notifications yet",
+    settings: "Notification settings",
+    showOlder: "Show older",
+    /** Screen readers only, on an entry that is new. */
+    unread: "Unread",
+    /** The icon on an entry for a muted list. */
+    muted: "Muted list",
   },
 
   header: {
