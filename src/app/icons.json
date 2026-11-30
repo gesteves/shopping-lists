@@ -5,7 +5,6 @@
     "arrow-rotate-right",
     "arrow-up-right-from-square",
     "bell",
-    "bell-on",
     "bell-slash",
     "cart-circle-check",
     "cart-circle-xmark",
@@ -37,6 +36,6 @@
     "triangle-exclamation",
     "xmark"
   ],
-  "solid": ["bell-on"],
+  "solid": ["bell-ring"],
   "brands": ["claude", "google", "openai"]
 }

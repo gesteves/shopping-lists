@@ -65,7 +65,7 @@ export function InboxMenu() {
       >
         <wa-icon
           suppressHydrationWarning
-          name={inbox.unread > 0 ? "bell-on" : "bell"}
+          name={inbox.unread > 0 ? "bell-ring" : "bell"}
           variant={inbox.unread > 0 ? "solid" : "regular"}
           label={copy.inbox.open(inbox.unread)}
           className={inbox.unread > 0 ? "text-danger" : "text-ink-muted"}

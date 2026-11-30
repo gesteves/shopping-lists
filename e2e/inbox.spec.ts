@@ -74,7 +74,7 @@ function bell(page: Page) {
   return page.locator("#inbox-trigger");
 }
 
-/** The bell icon: a solid `bell-on` when there are unread entries (#220). */
+/** The bell icon: a solid `bell-ring` when there are unread entries (#220). */
 function bellIcon(page: Page) {
   return page.locator("#inbox-trigger wa-icon");
 }
@@ -97,10 +97,10 @@ test("the bell shows the unread entries, and an open reads them on all devices",
 
   await gotoReady(page, "/");
   // The muted entry does not count.
-  await expect(bellIcon(page)).toHaveAttribute("name", "bell-on");
+  await expect(bellIcon(page)).toHaveAttribute("name", "bell-ring");
   await expect(bellIcon(page)).toHaveAttribute("variant", "solid");
   // The build writes the solid icon (#220).
-  expect((await page.request.get("/icons/solid/bell-on.svg")).status()).toBe(
+  expect((await page.request.get("/icons/solid/bell-ring.svg")).status()).toBe(
     200,
   );
   await expect(
@@ -109,7 +109,7 @@ test("the bell shows the unread entries, and an open reads them on all devices",
 
   const other = await context.newPage();
   await gotoReady(other, "/");
-  await expect(bellIcon(other)).toHaveAttribute("name", "bell-on");
+  await expect(bellIcon(other)).toHaveAttribute("name", "bell-ring");
 
   await bell(page).click();
   await expect(
