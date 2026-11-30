@@ -4,6 +4,8 @@ import { copy } from "@/copy";
 // The web app manifest. Make the icons again from assets/icon.svg if it
 // changes: rsvg-convert -w <size> -h <size> assets/icon.svg -o <file>. The
 // artwork stays in the maskable safe zone, thus one source makes both kinds.
+// src/app/favicon.ico has the 16, 32, and 48 px PNGs of the same source:
+// magick 16.png 32.png 48.png src/app/favicon.ico.
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
