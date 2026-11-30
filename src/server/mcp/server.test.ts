@@ -288,6 +288,7 @@ describe("tools/list", () => {
       "set_list_private",
       "delete_list",
       "restore_list",
+      "ask_to_add",
       "add_items",
       "update_item",
       "check_items",
@@ -1697,6 +1698,56 @@ describe("private lists (#154)", () => {
     expect(errorText(both)).toMatch(/More than one list/);
   });
 
+  it("asks the other person to add items, with a status for each list (#224)", async () => {
+    const id = async (name: string, priv = false) =>
+      (await callTool(emily, "create_list", { name, private: priv }))
+        .structuredContent.list_id as string;
+    const costco = await id("Costco #224");
+    const target = await id("Target #224");
+    const gifts = await id("Gifts #224", true);
+
+    const first = await callTool(emily, "ask_to_add", {
+      lists: ["Costco #224", target, gifts],
+    });
+    expect(first.isError, errorText(first)).toBeFalsy();
+    expect(first.structuredContent).toEqual({
+      lists: [
+        { list_id: costco, name: "Costco #224", status: "asked" },
+        { list_id: target, name: "Target #224", status: "asked" },
+        { list_id: gifts, name: "Gifts #224", status: "private" },
+      ],
+    });
+
+    // The cooldown: a new call sends nothing for the same lists.
+    const again = await callTool(emily, "ask_to_add", { lists: [costco] });
+    expect(again.structuredContent).toEqual({
+      lists: [
+        { list_id: costco, name: "Costco #224", status: "already_asked" },
+      ],
+    });
+
+    // Only a private list: no op, and no error.
+    const priv = await callTool(emily, "ask_to_add", { lists: [gifts] });
+    expect(priv.structuredContent).toEqual({
+      lists: [{ list_id: gifts, name: "Gifts #224", status: "private" }],
+    });
+
+    // An unknown list is an error, and nothing is sent.
+    const unknown = await callTool(emily, "ask_to_add", {
+      lists: ["Nope #224"],
+    });
+    expect(unknown.isError).toBe(true);
+
+    const history = await callTool(haley, "get_history", {
+      actions: ["asked_to_add"],
+    });
+    expect(
+      (history.structuredContent.entries as { list_id: string }[]).map(
+        (e) => e.list_id,
+      ),
+    ).toEqual(expect.arrayContaining([costco, target]));
+  });
+
   it("makes a list private and shared again, for its creator only", async () => {
     const made = await callTool(emily, "create_list", { name: "Party #154" });
     const listId = made.structuredContent.list_id as string;
@@ -2486,6 +2537,10 @@ describe("idempotent retries (#178)", () => {
         await ok("delete_list", { list: L("Restore list") });
       },
       args: { list: L("Restore list") },
+    },
+    ask_to_add: {
+      setup: () => make("Ask"),
+      args: { lists: [L("Ask")] },
     },
     add_items: {
       setup: () => make("Add"),

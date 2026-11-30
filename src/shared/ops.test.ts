@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { serialize } from "./hlc";
 import {
+  ASK_LISTS_MAX,
   ITEM_NAME_MAX,
   LIST_NAME_MAX,
   NOTES_MAX,
@@ -49,6 +50,7 @@ const VALID: Record<OpType, unknown> = {
   markOutOfStock: { itemId: ITEM },
   markInStock: { itemId: ITEM },
   setListPrivate: { listId: LIST, private: true },
+  askToAdd: { listIds: [LIST, LIST_2] },
   addSection: { key: "baby", label: "Baby", hints: ["Diapers"] },
   updateSection: { key: "baby", fields: { hints: [] } },
   deleteSection: { key: "baby" },
@@ -105,6 +107,19 @@ const INVALID: Record<OpType, unknown[]> = {
   markOutOfStock: [{}, { itemId: ITEM, outOfStock: true }],
   markInStock: [{ listId: LIST }],
   setListPrivate: [{ listId: LIST }, { listId: LIST, private: "yes" }],
+  askToAdd: [
+    {},
+    { listIds: [] },
+    { listIds: [LIST, LIST] },
+    { listIds: ["x"] },
+    { listId: LIST },
+    {
+      listIds: Array.from(
+        { length: ASK_LISTS_MAX + 1 },
+        (_, i) => `7e57c0de-0000-4000-8000-${String(i).padStart(12, "0")}`,
+      ),
+    },
+  ],
   addSection: [
     { key: "baby" },
     { key: "Baby", label: "Baby" },
@@ -122,7 +137,7 @@ describe("op schemas", () => {
   it("cover every op type", () => {
     expect(Object.keys(VALID).sort()).toEqual([...OP_TYPES].sort());
     expect(Object.keys(opSchemas).sort()).toEqual([...OP_TYPES].sort());
-    expect(OP_TYPES).toHaveLength(21);
+    expect(OP_TYPES).toHaveLength(22);
   });
 
   for (const type of OP_TYPES) {

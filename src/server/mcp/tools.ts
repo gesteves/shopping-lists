@@ -24,6 +24,7 @@ import { DAY_MS, expiresAt } from "@/shared/expiry";
 import type { HlcClock } from "@/shared/hlc";
 import { nameKey } from "@/shared/names";
 import {
+  ASK_COOLDOWN_MS,
   ITEM_NAME_MAX,
   LIST_NAME_MAX,
   SECTION_NONE,
@@ -76,6 +77,7 @@ import {
   type Catalog,
 } from "../sections/catalog";
 import {
+  readAskedLists,
   readDeletedItems,
   readDeletedLists,
   readListById,
@@ -1316,6 +1318,62 @@ const MODEL_TOOLS = [
         true,
       );
       return { ...out(), result: "restored" as const };
+    },
+  }),
+
+  defineTool({
+    name: "ask_to_add",
+    title: "Ask to add items",
+    description: `Ask the other person to add what they need to one or more shared lists, for example before the user goes shopping. They get one notification for all the lists: "Sam would like you to add items to the “Costco” list." Private lists cannot be asked about. Each list can be asked about one time in ${ASK_COOLDOWN_MS / 60_000} minutes: a list asked about in that time is "already_asked", and sends nothing again.`,
+    scope: "lists:write",
+    annotations: write(false, false),
+    input: z.object({
+      lists: z
+        .array(listRef)
+        .min(1)
+        .max(20)
+        .describe("The lists to ask about, in one notification"),
+      idempotency_key: idempotencyKey,
+    }),
+    output: z.object({
+      lists: z.array(
+        listOut.extend({
+          status: z
+            .enum(["asked", "already_asked", "private"])
+            .describe(
+              "asked: the other person gets the notification. already_asked: the user asked about this list in the last minutes, thus no new notification. private: a private list, not asked about",
+            ),
+        }),
+      ),
+    }),
+    run: (ctx, input) => {
+      const found = new Map<string, ListRecord>();
+      for (const ref of input.lists) {
+        const list = resolveList(ctx, ref);
+        found.set(list.id, list);
+      }
+      const all = [...found.values()];
+      const shared = all.filter((l) => !l.private);
+      let asked = new Set<string>();
+      if (shared.length > 0) {
+        // Without a key, each call of the maker gives a new ID: keep one.
+        const opId = idMaker(ctx, "ask_to_add", input)("op");
+        apply(ctx, () => opId, [
+          { type: "askToAdd", args: { listIds: shared.map((l) => l.id) } },
+        ]);
+        asked = new Set(readAskedLists(opId, ctx.db));
+      }
+      return {
+        lists: all.map((l) => ({
+          list_id: l.id,
+          name: l.name,
+          status: l.private
+            ? ("private" as const)
+            : asked.has(l.id)
+              ? ("asked" as const)
+              : ("already_asked" as const),
+        })),
+      };
     },
   }),
 

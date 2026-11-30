@@ -19,6 +19,13 @@ export const LIST_NAME_MAX = 100;
 export const ITEM_NAME_MAX = 200;
 export const NOTES_MAX = 2000;
 export const QUANTITY_MAX = 999;
+/** The most lists in one request to add items (#224). */
+export const ASK_LISTS_MAX = 100;
+/**
+ * The cooldown of a request to add items, for each person and list (#224).
+ * A new request for the list in this time sends nothing.
+ */
+export const ASK_COOLDOWN_MS = 10 * 60_000;
 
 /** How a change got to the server. "mcp" is a change of an AI client (#216). */
 export const VIA = ["app", "mcp"] as const;
@@ -169,6 +176,17 @@ const ARGS = {
   markInStock: itemArgs,
   // Only the creator of the list can send it (#154).
   setListPrivate: z.strictObject({ listId: id, private: z.boolean() }),
+  // Ask the other people to add items to these lists (#224). It changes no
+  // list data: it writes one activity row for each list.
+  askToAdd: z.strictObject({
+    listIds: z
+      .array(id)
+      .min(1)
+      .max(ASK_LISTS_MAX)
+      .refine((ids) => new Set(ids).size === ids.length, {
+        message: "Give each list one time",
+      }),
+  }),
   // The store sections. They are for all lists and both people. The
   // client makes the key (newSectionKey in src/shared/sections.ts).
   addSection: z.strictObject({
@@ -234,6 +252,7 @@ export const opSchemas = {
   markOutOfStock: opSchemaFor("markOutOfStock"),
   markInStock: opSchemaFor("markInStock"),
   setListPrivate: opSchemaFor("setListPrivate"),
+  askToAdd: opSchemaFor("askToAdd"),
   addSection: opSchemaFor("addSection"),
   updateSection: opSchemaFor("updateSection"),
   deleteSection: opSchemaFor("deleteSection"),

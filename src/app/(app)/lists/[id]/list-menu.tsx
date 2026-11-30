@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useMyUserId, useOtherUserNames } from "@/client/hooks";
+import { useOnline } from "@/client/online";
 import type { ListView } from "@/client/queries";
 import { showToast } from "@/client/toasts";
 import { showUndo, write } from "@/client/write";
@@ -13,11 +14,13 @@ import {
   RenameForm,
 } from "../../_components/list-actions";
 import { ConfirmDialog, useMenu } from "../../_components/wa";
+import { AskDialog } from "./ask-dialog";
 
 /**
  * The list name, and a menu: rename, check all, uncheck all, delete the
- * checked items, make private or share (#154, the creator only), and
- * delete the list. Each bulk change has an undo (#67).
+ * checked items, ask the other people to add items (#224, a shared list
+ * only), make private or share (#154, the creator only), and delete the
+ * list. Each bulk change has an undo (#67).
  */
 export function ListHeader({ view }: { view: ListView }) {
   const { list, items } = view;
@@ -26,8 +29,10 @@ export function ListHeader({ view }: { view: ListView }) {
   const [clearing, setClearing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [privacy, setPrivacy] = useState(false);
+  const [asking, setAsking] = useState(false);
   const me = useMyUserId();
   const others = useOtherUserNames() ?? [];
+  const online = useOnline();
   // A row from an older server has no `private`.
   const isPrivate = list.private === true;
   const isOwner = me !== undefined && list.createdBy === me;
@@ -79,6 +84,7 @@ export function ListHeader({ view }: { view: ListView }) {
     if (value === "check-all") void checkAll();
     if (value === "uncheck-all") void uncheckAll();
     if (value === "delete-checked") setClearing(true);
+    if (value === "ask") setAsking(true);
     if (value === "privacy") setPrivacy(true);
     if (value === "delete") setDeleting(true);
   });
@@ -151,6 +157,23 @@ export function ListHeader({ view }: { view: ListView }) {
             ></wa-icon>
             {copy.list.deleteChecked}
           </wa-dropdown-item>
+          {!isPrivate && others.length > 0 && (
+            <>
+              <wa-divider suppressHydrationWarning></wa-divider>
+              <wa-dropdown-item
+                suppressHydrationWarning
+                value="ask"
+                disabled={!online}
+              >
+                <wa-icon
+                  suppressHydrationWarning
+                  slot="icon"
+                  name="message-question"
+                ></wa-icon>
+                {copy.ask.menu(others)}
+              </wa-dropdown-item>
+            </>
+          )}
           {isOwner && (
             <>
               <wa-divider suppressHydrationWarning></wa-divider>
@@ -190,6 +213,13 @@ export function ListHeader({ view }: { view: ListView }) {
       >
         {copy.list.deleteCheckedBody}
       </ConfirmDialog>
+      {!isPrivate && (
+        <AskDialog
+          open={asking}
+          listId={list.id}
+          onClose={() => setAsking(false)}
+        />
+      )}
       {isOwner && (
         <PrivacyDialog
           open={privacy}

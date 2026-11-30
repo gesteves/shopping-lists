@@ -37,6 +37,9 @@ vi.mock("./sync/local", async (importOriginal) => {
 vi.mock("./sections", () => ({
   clearGroupBySection: () => steps.push("delete group setting"),
 }));
+vi.mock("./ask", () => ({
+  clearAsked: () => steps.push("delete ask times"),
+}));
 vi.mock("./badge", () => ({ clearAppBadge: async () => {} }));
 vi.mock("./report", () => ({ reportError: () => {} }));
 
@@ -126,6 +129,7 @@ describe("signOutAndClear", () => {
       "unsubscribe",
       "delete data",
       "delete group setting",
+      "delete ask times",
     ]);
     expect(await db.outbox.count()).toBe(0);
     expect(await db.lists.count()).toBe(0);

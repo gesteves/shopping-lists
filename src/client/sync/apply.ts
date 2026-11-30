@@ -399,6 +399,9 @@ export function applyLocal(
       putSection({ ...old, deletedAt: null });
       break;
     }
+    case "askToAdd":
+      // A request to add items (#224) changes no list data.
+      break;
   }
   return changed;
 }
