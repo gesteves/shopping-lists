@@ -84,14 +84,25 @@ describe("renderEvent", () => {
       expect(renderEvent(event, "Sam")).toBe(text);
   });
 
-  it("adds (via Claude) for an MCP change", () => {
+  it("gives only the name for an MCP change (#216)", () => {
     expect(
       renderEvent(
         ev("addItem", { itemName: "Eggs" }, {}, { via: "mcp" }),
         "Sam",
       ),
-    ).toBe(
-      "Sam (via Claude) added “Eggs” to the “Pierre’s General Store” list.",
+    ).toBe("Sam added “Eggs” to the “Pierre’s General Store” list.");
+  });
+
+  it("adds with AI to the fallback when asked", () => {
+    const eggs = ev("addItem", { itemName: "Eggs" }, {}, { via: "mcp" });
+    expect(renderFallback([eggs], "You", true)).toBe(
+      "You added “Eggs” to the “Pierre’s General Store” list with AI.",
+    );
+    expect(renderFallback([eggs, eggs], "Sam", true)).toBe(
+      "Sam made 2 changes to the “Pierre’s General Store” list with AI.",
+    );
+    expect(renderFallback([eggs], "Sam")).toBe(
+      "Sam added “Eggs” to the “Pierre’s General Store” list.",
     );
   });
 });

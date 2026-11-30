@@ -20,7 +20,7 @@ export const ITEM_NAME_MAX = 200;
 export const NOTES_MAX = 2000;
 export const QUANTITY_MAX = 999;
 
-/** How a change got to the server. "mcp" shows as "(via Claude)". */
+/** How a change got to the server. "mcp" shows as "with AI", not in a push (#216). */
 export const VIA = ["app", "mcp"] as const;
 export type Via = (typeof VIA)[number];
 

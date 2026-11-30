@@ -129,7 +129,7 @@ async function Consent({
           </li>
         ))}
       </ul>
-      <p className="mt-6 text-ink-muted">{copy.consent.via(user.name)}</p>
+      <p className="mt-6 text-ink-muted">{copy.consent.attribution}</p>
       <ConsentButtons />
     </>
   );

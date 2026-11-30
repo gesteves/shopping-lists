@@ -586,7 +586,7 @@ export interface ActivitySnapshot {
 export type ItemField = "name" | "quantity" | "notes" | "url";
 
 /**
- * The `via` of an activity row: the app, Claude (MCP), or the server
+ * The `via` of an activity row: the app, MCP (an AI assistant), or the server
  * itself (#152), for example the expiry of a checked item.
  */
 export const ACTIVITY_VIA = [...VIA, "system"] as const;

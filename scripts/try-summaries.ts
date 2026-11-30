@@ -1,7 +1,8 @@
-// Prints the Claude push text for seven sample bursts (#17, #89) and the
-// summary for two sample lists, for a manual check. Needs
-// ANTHROPIC_API_KEY. Each run makes nine small API calls.
+// Prints the Claude notification text for eight sample bursts (#17, #89)
+// and the summary for two sample lists, for a manual check. Needs
+// ANTHROPIC_API_KEY. Each run makes ten small API calls.
 //   ANTHROPIC_API_KEY=… npm run try:summaries
+import { copy } from "../src/copy";
 import { createSummarizer } from "../src/server/notify/summarize";
 import {
   createListSummarizer,
@@ -29,7 +30,20 @@ function ev(
 }
 
 const wf = "Whole Foods";
-const bursts: { name: string; events: ActivityEvent[] }[] = [
+const dinner = [
+  ev("createList", { listName: "Taco night" }, "mcp"),
+  ...["Tortillas", "Avocados", "Limes", "Cilantro"].map((item) =>
+    ev("addItem", { listName: "Taco night", itemName: item }, "mcp"),
+  ),
+];
+
+/** `withAi`: the inbox text of a change through MCP (#216). */
+const bursts: {
+  name: string;
+  events: ActivityEvent[];
+  actor?: string;
+  withAi?: boolean;
+}[] = [
   {
     name: "One add",
     events: [ev("addItem", { listName: wf, itemName: "Eggs" })],
@@ -71,13 +85,15 @@ const bursts: { name: string; events: ActivityEvent[] }[] = [
     ],
   },
   {
-    name: "Claude plans dinner",
-    events: [
-      ev("createList", { listName: "Taco night" }, "mcp"),
-      ...["Tortillas", "Avocados", "Limes", "Cilantro"].map((item) =>
-        ev("addItem", { listName: "Taco night", itemName: item }, "mcp"),
-      ),
-    ],
+    name: "Dinner with AI, inbox of the other person",
+    events: dinner,
+    withAi: true,
+  },
+  {
+    name: "Dinner with AI, inbox of the actor",
+    events: dinner,
+    actor: copy.people.you,
+    withAi: true,
   },
 ];
 
@@ -109,7 +125,12 @@ const lists: { name: string; items: SummaryItem[] }[] = [
 async function main() {
   const summarize = createSummarizer();
   for (const burst of bursts) {
-    console.log(`${burst.name}:\n  ${await summarize(burst.events, "Sam")}`);
+    const text = await summarize(
+      burst.events,
+      burst.actor ?? "Sam",
+      burst.withAi,
+    );
+    console.log(`${burst.name}:\n  ${text}`);
   }
   const summarizeList = createListSummarizer();
   if (!summarizeList) return;

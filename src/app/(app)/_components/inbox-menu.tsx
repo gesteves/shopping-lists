@@ -161,30 +161,14 @@ function InboxRow({
         onClick={onOpen}
         className={`flex min-h-11 gap-3 px-4 py-3 hover:bg-surface focus-visible:bg-surface ${unread ? "bg-accent-soft/50" : ""}`}
       >
-        {entry.self ? (
-          <wa-avatar
-            suppressHydrationWarning
-            aria-hidden="true"
-            className="shrink-0"
-            style={{ "--size": "2.25rem" }}
-          >
-            <wa-icon
-              suppressHydrationWarning
-              slot="icon"
-              family="brands"
-              name="claude"
-            ></wa-icon>
-          </wa-avatar>
-        ) : (
-          <wa-avatar
-            suppressHydrationWarning
-            image={actor?.image ?? undefined}
-            initials={initials(name)}
-            aria-hidden="true"
-            className="shrink-0"
-            style={{ "--size": "2.25rem" }}
-          ></wa-avatar>
-        )}
+        <wa-avatar
+          suppressHydrationWarning
+          image={actor?.image ?? undefined}
+          initials={initials(name)}
+          aria-hidden="true"
+          className="shrink-0"
+          style={{ "--size": "2.25rem" }}
+        ></wa-avatar>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-baseline gap-2">
             <span className="min-w-0 flex-1 truncate font-semibold">

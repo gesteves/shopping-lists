@@ -127,7 +127,13 @@ describe("itemHistory", () => {
     ]);
   });
 
-  it("names the person and Claude for a later change", () => {
+  it("says with AI for an add through MCP, in one line", () => {
+    expect(itemHistory({ ...item, updatedVia: "mcp" }, users, NOW)).toEqual([
+      "Added by Sam with AI · 5 min. ago",
+    ]);
+  });
+
+  it("says with AI for a later change through MCP", () => {
     expect(
       itemHistory(
         { ...item, updatedBy: "a", updatedAt: NOW - 1000, updatedVia: "mcp" },
@@ -136,8 +142,18 @@ describe("itemHistory", () => {
       ),
     ).toEqual([
       "Added by Sam · 5 min. ago",
-      "Updated by Alex (via Claude) · just now",
+      "Updated by Alex with AI · just now",
     ]);
+  });
+
+  it("gives only the name for a later change in the app", () => {
+    expect(
+      itemHistory(
+        { ...item, updatedBy: "a", updatedAt: NOW - 1000 },
+        users,
+        NOW,
+      ),
+    ).toEqual(["Added by Sam · 5 min. ago", "Updated by Alex · just now"]);
   });
 
   it("says Someone for a user that is not known", () => {

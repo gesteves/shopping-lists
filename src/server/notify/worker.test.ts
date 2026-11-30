@@ -154,7 +154,7 @@ describe("Notifier", () => {
     expect(now - start).toBeGreaterThanOrEqual(MAX_WAIT_MS);
   });
 
-  it("uses the exact template for one change, with via Claude", async () => {
+  it("uses the exact template for one change, with no “with AI” in the push", async () => {
     seedLists();
     act(
       SAM,
@@ -167,7 +167,7 @@ describe("Notifier", () => {
     now += QUIET_MS;
     await notifier().tick();
     expect(sent[0].payload.body).toBe(
-      "Sam (via Claude) added “Eggs” to the “Pierre’s General Store” list.",
+      "Sam added “Eggs” to the “Pierre’s General Store” list.",
     );
   });
 
@@ -183,18 +183,21 @@ describe("Notifier", () => {
       "mcp",
     );
     now += QUIET_MS;
-    const names: string[] = [];
+    const calls: { actor: string; withAi?: boolean }[] = [];
     await notifier({
-      summarize: async (events, name) => {
-        names.push(summaryInput(events, name).actor);
-        return renderFallback(events, name);
+      summarize: async (events, name, withAi) => {
+        calls.push(summaryInput(events, name, withAi));
+        return renderFallback(events, name, withAi);
       },
     }).tick();
     // Claude gets the display name, and the fixed text has it. The second
     // text is the inbox entry for Sam, the actor (#214).
-    expect(names).toEqual(["Sammy (via Claude)", "Claude"]);
+    expect(calls).toMatchObject([
+      { actor: "Sammy", withAi: true },
+      { actor: "You", withAi: true },
+    ]);
     expect(sent[0].payload.body).toBe(
-      "Sammy (via Claude) added “Eggs” to the “Pierre’s General Store” list.",
+      "Sammy added “Eggs” to the “Pierre’s General Store” list.",
     );
   });
 
@@ -633,7 +636,7 @@ describe("Notifier", () => {
       ]);
     });
 
-    it("gives the actor an entry from Claude for a change through MCP, with no push", async () => {
+    it("says with AI in the entries of a change through MCP, and not in the push (#216)", async () => {
       seedLists();
       act(
         SAM,
@@ -645,12 +648,19 @@ describe("Notifier", () => {
       );
       now += QUIET_MS;
       await notifier().tick();
-      expect(sent.map((s) => s.userId)).toEqual([ALEX.id]);
+      expect(sent).toEqual([
+        {
+          userId: ALEX.id,
+          payload: expect.objectContaining({
+            body: "Sam added “Milk” to the “Pierre’s General Store” list.",
+          }),
+        },
+      ]);
       expect(inbox(ALEX.id)).toEqual([
         expect.objectContaining({
           self: false,
           via: "mcp",
-          body: "Sam (via Claude) added “Milk” to the “Pierre’s General Store” list.",
+          body: "Sam added “Milk” to the “Pierre’s General Store” list with AI.",
         }),
       ]);
       expect(inbox(SAM.id)).toEqual([
@@ -658,8 +668,38 @@ describe("Notifier", () => {
           self: true,
           via: "mcp",
           actorId: SAM.id,
-          body: "Claude added “Milk” to the “Pierre’s General Store” list.",
+          body: "You added “Milk” to the “Pierre’s General Store” list with AI.",
         }),
+      ]);
+    });
+
+    it("sends no “with AI” in the push when some lists are muted", async () => {
+      seedLists();
+      setListMuted(ALEX.id, LIST, true, db);
+      for (const [listId, name] of [
+        [LIST, "Milk"],
+        [LIST_2, "Eggs"],
+      ])
+        act(
+          SAM,
+          {
+            type: "addItem",
+            args: { itemId: crypto.randomUUID(), listId, name },
+          } as never,
+          "mcp",
+        );
+      now += QUIET_MS;
+      await notifier().tick();
+      expect(sent).toEqual([
+        {
+          userId: ALEX.id,
+          payload: expect.objectContaining({
+            body: expect.not.stringContaining("with AI"),
+          }),
+        },
+      ]);
+      expect(inbox(ALEX.id)).toEqual([
+        expect.objectContaining({ body: expect.stringMatching(/ with AI\.$/) }),
       ]);
     });
 
