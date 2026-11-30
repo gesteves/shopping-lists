@@ -93,9 +93,7 @@ test("asks Haley to add items to two shared lists", async ({
     .getByRole("heading", { name: copy.ask.title(HALEY), exact: true })
     .click();
   await expect(ask.getByRole("listbox")).toBeHidden();
-  await ask
-    .getByRole("button", { name: copy.ask.send(2), exact: true })
-    .click();
+  await ask.getByRole("button", { name: copy.ask.send, exact: true }).click();
   await expect(ask).toBeHidden();
   await expect(
     page.getByText(copy.ask.sent(HALEY, [costcoName, targetName]), {
@@ -124,7 +122,7 @@ test("asks Haley to add items to two shared lists", async ({
   const again = await openAsk(page);
   await expect.poll(() => selectedLists(again)).toEqual([]);
   await expect(
-    again.getByRole("button", { name: copy.ask.send(0), exact: true }),
+    again.getByRole("button", { name: copy.ask.send, exact: true }),
   ).toBeDisabled();
   await openSelect(again);
   for (const name of [costcoName, targetName]) {

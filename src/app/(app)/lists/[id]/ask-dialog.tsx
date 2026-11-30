@@ -11,9 +11,9 @@ import { useWaEvents } from "../../_components/wa";
 
 /**
  * Ask the other people to add items (#224): a select of the shared lists,
- * with the current list selected at each open, and an Ask button with the
- * count. The select shows one tag and "+n": more tags wrap to new rows on
- * a phone, the dialog then grows and moves, and the menu covers the title. One send
+ * with the current list selected at each open, and a Send button. The
+ * select shows one tag and "+n": more tags wrap to new rows on a phone,
+ * the dialog then grows and moves, and the menu covers the title. One send
  * gives them one notification for all the lists. A list that this device
  * asked about in the cooldown is disabled; the server applies the cooldown
  * for all devices. Cancel, Escape, and a tap outside close it.
@@ -138,7 +138,7 @@ export function AskDialog({
           slot="start"
           name="paper-plane"
         ></wa-icon>
-        {copy.ask.send(targets.length)}
+        {copy.ask.send}
       </wa-button>
     </wa-dialog>
   );

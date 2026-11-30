@@ -280,16 +280,13 @@ export const en = {
   ask: {
     /** The menu item names nobody: there can be many people. */
     menu: "Ask to add items…",
-    title: (others: string[]) => `Ask ${whoAsked(others)} to add items`,
+    title: (others: string[]) =>
+      `Ask ${whoAsked(others)} to add items to these lists`,
     lists: "Lists",
     placeholder: "Select lists",
     /** A list that this device asked about in the cooldown. */
     askedRecently: "Asked recently",
-    /** The confirm button, with the number of selected lists. */
-    send: (n: number) =>
-      n === 0
-        ? "Ask"
-        : `Ask about ${plural(n, { one: `${n} list`, other: `${n} lists` })}`,
+    send: "Send",
     /** The toast after a send. `lists` are the names of the lists. */
     sent: (others: string[], lists: string[]) =>
       `Asked ${whoAsked(others)} to add items to ${
