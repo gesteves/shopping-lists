@@ -1,8 +1,12 @@
-// Prints the Claude push text for seven sample bursts (#17, #89) and the
-// summary for two sample lists, for a manual check. Needs
-// ANTHROPIC_API_KEY. Each run makes nine small API calls.
+// Prints the Claude push text for eight sample bursts (#17, #89) and the
+// summary for two sample lists, for a manual check. A burst through MCP
+// gives two texts (#222): for the other person ("… using Claude.") and for
+// the actor ("Claude … for you."). Needs ANTHROPIC_API_KEY. Each run makes
+// twelve small API calls.
 //   ANTHROPIC_API_KEY=… npm run try:summaries
+import { copy } from "../src/copy";
 import { createSummarizer } from "../src/server/notify/summarize";
+import { withSuffix } from "../src/server/notify/templates";
 import {
   createListSummarizer,
   type SummaryItem,
@@ -73,6 +77,12 @@ const bursts: { name: string; events: ActivityEvent[] }[] = [
     ],
   },
   {
+    name: "One check through MCP",
+    events: [
+      ev("check", { listName: "Target", itemName: "Paper towels" }, "mcp"),
+    ],
+  },
+  {
     name: "Dinner through MCP",
     events: [
       ev("createList", { listName: "Taco night" }, "mcp"),
@@ -110,8 +120,22 @@ const lists: { name: string; items: SummaryItem[] }[] = [
 
 async function main() {
   const summarize = createSummarizer();
+  const claude = copy.agents.claude;
   for (const burst of bursts) {
-    console.log(`${burst.name}:\n  ${await summarize(burst.events, "Sam")}`);
+    if (burst.events[0].via !== "mcp") {
+      console.log(`${burst.name}:\n  ${await summarize(burst.events, "Sam")}`);
+      continue;
+    }
+    // The two texts of the notifier for an MCP burst (#222).
+    const other = withSuffix(
+      await summarize(burst.events, "Sam"),
+      copy.push.suffix.using(claude),
+    );
+    const self = withSuffix(
+      await summarize(burst.events, claude),
+      copy.push.suffix.forYou,
+    );
+    console.log(`${burst.name}:\n  Other: ${other}\n  Actor: ${self}`);
   }
   const summarizeList = createListSummarizer();
   if (!summarizeList) return;
