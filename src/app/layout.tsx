@@ -9,12 +9,16 @@ export const metadata: Metadata = {
   description: copy.app.description,
   // The app is private: search engines must not index or follow it (#83).
   robots: { index: false, follow: false },
-  // Open as a standalone app from the iOS Home Screen. "default" gives dark
-  // status bar text on the light theme color and light text on the dark one.
+  // Open as a standalone app from the iOS Home Screen. The installed app
+  // does not use theme-color for the status bar. "black-translucent" makes
+  // the bar transparent: the header (with the safe-area inset) shows under
+  // it, thus the bar has the color of the page in both schemes. The text of
+  // the bar is always white (owner's choice: hard to read on the light
+  // theme). iOS reads this when the app is added to the Home Screen.
   appleWebApp: {
     capable: true,
     title: copy.app.shortName,
-    statusBarStyle: "default",
+    statusBarStyle: "black-translucent",
   },
 };
 
