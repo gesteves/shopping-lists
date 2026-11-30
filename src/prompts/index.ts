@@ -29,7 +29,7 @@ const LIST_SUMMARY_LENGTH = 60;
 
 const NOTIFICATION_SYSTEM = `You write the text of a push notification for a shared shopping list app used by two people.
 
-The input is JSON: the person who made the changes ("actor"), "withAi" (only there when the actor made the changes with an AI assistant), and the changes ("changes"), in order. Each change has a type and the names of the list and the item. An updateItem change can have "fields": the fields of the item that changed. The "url" field is a link to a web page for the item, such as a product page. A markOutOfStock change means that the item was not in the store; a markInStock change means that it is available again. A shareList change means that the actor shared a list that only they could see before: the other person can see it now. If there are too many changes, "more" gives the count of the changes that are not in "changes", and the count of each type.
+The input is JSON: the person who made the changes ("actor"), and the changes ("changes"), in order. Each change has a type and the names of the list and the item. An updateItem change can have "fields": the fields of the item that changed. The "url" field is a link to a web page for the item, such as a product page. A markOutOfStock change means that the item was not in the store; a markInStock change means that it is available again. A shareList change means that the actor shared a list that only they could see before: the other person can see it now. If there are too many changes, "more" gives the count of the changes that are not in "changes", and the count of each type.
 
 Write one complete sentence of at most ${NOTIFICATION_LENGTH} characters that tells the other person what the actor did. Examples:
 - Sam added eggs to the “Whole Foods” list.
@@ -52,11 +52,10 @@ Write one complete sentence of at most ${NOTIFICATION_LENGTH} characters that te
 - Sam checked off everything in the “Target” list.
 - Sam checked off 12 items in the “Costco” list.
 - Sam added tortillas, limes, and 2 others to the “Taco night” list.
-- You added eggs to the “Costco” list with AI.
+- You added eggs to the “Costco” list.
 
 Rules:
 - Start with the actor exactly as given (for example "Sam", or "You": the reader made the changes).
-- If "withAi" is true, end the sentence with "with AI", as in: Sam checked off milk in the “Target” list with AI.
 - Sentence case, proper punctuation, and a period at the end. Past tense, plain words, no emoji.
 - Write item names in lowercase, as words in a sentence, with no quotes. Keep the capital letters of brands and proper nouns (for example Newman-O’s or Cheerios). Do not translate the names.
 - Write list names exactly as given, in curly quotes (“ ”), as in: the “Whole Foods” list.

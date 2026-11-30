@@ -37,13 +37,8 @@ const dinner = [
   ),
 ];
 
-/** `withAi`: the inbox text of a change through MCP (#216). */
-const bursts: {
-  name: string;
-  events: ActivityEvent[];
-  actor?: string;
-  withAi?: boolean;
-}[] = [
+/** `actor`: "You" for the inbox entry of the actor (#214). */
+const bursts: { name: string; events: ActivityEvent[]; actor?: string }[] = [
   {
     name: "One add",
     events: [ev("addItem", { listName: wf, itemName: "Eggs" })],
@@ -84,16 +79,11 @@ const bursts: {
       ev("clearChecked", { listName: "Target", count: 4 }),
     ],
   },
+  { name: "Dinner through MCP", events: dinner },
   {
-    name: "Dinner with AI, inbox of the other person",
-    events: dinner,
-    withAi: true,
-  },
-  {
-    name: "Dinner with AI, inbox of the actor",
+    name: "Dinner through MCP, inbox of the actor",
     events: dinner,
     actor: copy.people.you,
-    withAi: true,
   },
 ];
 
@@ -125,11 +115,7 @@ const lists: { name: string; items: SummaryItem[] }[] = [
 async function main() {
   const summarize = createSummarizer();
   for (const burst of bursts) {
-    const text = await summarize(
-      burst.events,
-      burst.actor ?? "Sam",
-      burst.withAi,
-    );
+    const text = await summarize(burst.events, burst.actor ?? "Sam");
     console.log(`${burst.name}:\n  ${text}`);
   }
   const summarizeList = createListSummarizer();

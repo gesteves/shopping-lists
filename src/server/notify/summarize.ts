@@ -5,7 +5,6 @@
 import "server-only";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
-import { copy } from "@/copy";
 import { prompts } from "@/prompts";
 import {
   FALLBACK_BETA,
@@ -33,15 +32,8 @@ const Summary = z.object({ body: z.string() });
  */
 export const MAX_INPUT_CHANGES = 50;
 
-/**
- * The model input: names only, never emails or IDs. `withAi` asks for "with
- * AI" at the end (#216).
- */
-export function summaryInput(
-  events: ActivityEvent[],
-  actorName: string,
-  withAi = false,
-) {
+/** The model input: names only, never emails or IDs. */
+export function summaryInput(events: ActivityEvent[], actorName: string) {
   const shown = events.slice(0, MAX_INPUT_CHANGES);
   const rest = events.slice(MAX_INPUT_CHANGES);
   const types: Record<string, number> = {};
@@ -51,7 +43,6 @@ export function summaryInput(
   }
   return {
     actor: actorName,
-    ...(withAi && { withAi: true }),
     ...(rest.length > 0 && { more: { count: rest.length, types } }),
     changes: shown.map((e) => {
       // Only the keys of the type: an add never says "renamed" or "moved".
@@ -102,8 +93,8 @@ export function cleanBody(text: string): string | null {
 export function createSummarizer(options: ClientOptions = {}) {
   const client = claudeClient(options, 10_000);
 
-  return async (events: ActivityEvent[], actorName: string, withAi = false) => {
-    const fallback = renderFallback(events, actorName, withAi);
+  return async (events: ActivityEvent[], actorName: string) => {
+    const fallback = renderFallback(events, actorName);
     if (!client) return fallback;
     const result = await requestStructured(client, "push-text", {
       model: MODEL,
@@ -119,15 +110,11 @@ export function createSummarizer(options: ClientOptions = {}) {
       messages: [
         {
           role: "user",
-          content: JSON.stringify(summaryInput(events, actorName, withAi)),
+          content: JSON.stringify(summaryInput(events, actorName)),
         },
       ],
     });
-    let body = result.output && cleanBody(result.output.body);
-    // The push text removes "with AI" from the end: thus it must be there.
-    if (body && withAi && !/ with AI\.$/.test(body)) {
-      body = cleanBody(copy.push.withAi(body));
-    }
+    const body = result.output && cleanBody(result.output.body);
     if (body) return body;
     log.warn("notify", "fallback", {
       reason: result.reason ?? "empty_or_long",

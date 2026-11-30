@@ -133,27 +133,6 @@ describe("createSummarizer", () => {
       "Sam added “Eggs” to the “Pierre’s General Store” list.",
     );
   });
-
-  it("makes sure that the text ends with “with AI” when asked (#216)", async () => {
-    const one = [ev("addItem", { itemName: "Eggs" })];
-    const has = fakeClient(async () =>
-      answer("You added eggs to the “Pierre’s General Store” list with AI."),
-    );
-    expect(
-      await createSummarizer({ client: has.client })(one, "You", true),
-    ).toBe("You added eggs to the “Pierre’s General Store” list with AI.");
-    const sent = JSON.stringify(has.create.mock.calls[0]);
-    expect(sent).toContain("withAi");
-    const lacks = fakeClient(async () =>
-      answer("You added eggs to the “Pierre’s General Store” list."),
-    );
-    expect(
-      await createSummarizer({ client: lacks.client })(one, "You", true),
-    ).toBe("You added eggs to the “Pierre’s General Store” list with AI.");
-    expect(await createSummarizer({ apiKey: "" })(one, "You", true)).toBe(
-      "You added “Eggs” to the “Pierre’s General Store” list with AI.",
-    );
-  });
 });
 
 describe("summaryInput", () => {
@@ -173,15 +152,6 @@ describe("summaryInput", () => {
       actor: "Sam",
       changes: [{ type: "moveItem", list: "B", item: "Tea", fromList: "A" }],
     });
-  });
-
-  it("sends withAi only when it is set (#216)", () => {
-    const events = [ev("addItem", { itemName: "Tea" }, {}, { via: "mcp" })];
-    expect(summaryInput(events, "You", true)).toMatchObject({
-      actor: "You",
-      withAi: true,
-    });
-    expect(summaryInput(events, "Sam")).not.toHaveProperty("withAi");
   });
 
   it("sends the fields that an update changed", () => {

@@ -35,13 +35,9 @@ export interface NotifierOptions {
   canPush?: (userId: string) => boolean;
   /**
    * The text for the events. #17 and #89 give a Claude summary. The default
-   * is the fixed fallback. `withAi` adds "with AI" at the end (#216).
+   * is the fixed fallback.
    */
-  summarize?: (
-    events: ActivityEvent[],
-    actorName: string,
-    withAi?: boolean,
-  ) => Promise<string>;
+  summarize?: (events: ActivityEvent[], actorName: string) => Promise<string>;
   /** `ALLOWED_EMAILS`. Only these users get pushes. */
   allowlist?: string;
 }
@@ -112,7 +108,7 @@ export class Notifier {
       options.canPush ?? ((userId) => canPushTo(userId, { db: this.#db }));
     this.#summarize =
       options.summarize ??
-      (async (events, name, withAi) => renderFallback(events, name, withAi));
+      (async (events, name) => renderFallback(events, name));
     const allowlist = options.allowlist;
     this.#allowlist = () => allowlist ?? process.env.ALLOWED_EMAILS;
   }
@@ -145,8 +141,8 @@ export class Notifier {
       // it is not here. This check is for the types (#152).
       if (row.actorId === null || row.via === "system") continue;
       if (row.type === "expireItem") continue;
-      // One group for each person and channel: "with AI" in the inbox is
-      // for all of the text.
+      // One group for each person and channel: only a change through MCP
+      // goes to the inbox of the actor too (#214).
       const key = `${row.actorId}:${row.via}`;
       const group = groups.get(key) ?? [];
       group.push({
@@ -284,12 +280,9 @@ export class Notifier {
       });
       return false;
     }
-    // The inbox text of a change through MCP ends with "with AI", and the
-    // reader sees their own change as "You …" (#216). The push has no
-    // "with AI".
-    const withAi = group[0].via === "mcp";
+    // The reader sees their own change as "You …" (#216).
     const text = (evs: ActivityEvent[]) =>
-      this.#summarize(evs, reader.self ? copy.people.you : actorName, withAi);
+      this.#summarize(evs, reader.self ? copy.people.you : actorName);
 
     const muted = new Set(
       db
@@ -335,9 +328,7 @@ export class Notifier {
       return false;
     }
     const unmuted = group.filter((e) => !muted.has(e.listId));
-    let payload = withAi
-      ? { ...entry, body: copy.push.withoutAi(entry.body) }
-      : entry;
+    let payload = entry;
     if (unmuted.length !== group.length) {
       // Some lists are muted: the push tells only the other changes.
       const pushEvents = collapse(unmuted);
@@ -349,10 +340,7 @@ export class Notifier {
         });
         return false;
       }
-      payload = payloadFor(
-        pushEvents,
-        await this.#summarize(pushEvents, actorName),
-      );
+      payload = payloadFor(pushEvents, await text(pushEvents));
     }
     await this.#send(reader.id, payload);
     return true;
