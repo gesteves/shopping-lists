@@ -24,7 +24,7 @@ const now = sql`(unixepoch() * 1000)`;
 
 export const users = sqliteTable("users", {
   id: text("id").primaryKey(),
-  /** The Google given name. */
+  /** The Google given name. The app shows the display name (`profiles`). */
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
   emailVerified: integer("email_verified", { mode: "boolean" })
@@ -693,6 +693,22 @@ export const admins = sqliteTable("admins", {
     .primaryKey()
     .references(userRef, { onDelete: "cascade" }),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(now),
+});
+
+/**
+ * The display name of a user (#212). The app shows it in place of the Google
+ * name (`users.name`). No row: the app shows the Google name. It is not a
+ * Better Auth field: thus a sign-in does not change it. Set it with
+ * `setDisplayName()` (`src/server/profiles.ts`).
+ */
+export const profiles = sqliteTable("profiles", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(userRef, { onDelete: "cascade" }),
+  displayName: text("display_name").notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
     .notNull()
     .default(now),
 });

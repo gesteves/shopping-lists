@@ -162,7 +162,7 @@ export interface ItemRecord {
 
 export interface UserRecord {
   id: string;
-  /** The Google given name. */
+  /** The display name, else the Google given name (#212). */
   name: string;
   image: string | null;
   /**

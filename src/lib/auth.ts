@@ -181,8 +181,9 @@ export const DISABLED_PATHS = [
   // The JWT plugin must not give session JWTs: they have the same signing
   // key as the access tokens.
   "/token",
-  // The name and the avatar come only from Google. The name goes into push
-  // text, the Claude prompts, and the MCP output.
+  // The Google name and the avatar come only from Google. The display name
+  // (#212) is the field of the app: `PUT /api/profile`. The name goes into
+  // push text, the Claude prompts, and the MCP output.
   "/update-user",
   "/update-session",
   "/change-email",

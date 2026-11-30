@@ -13,6 +13,9 @@ import {
   gotoReady,
   reloadReady,
   settingsTab,
+  openNewList,
+  itemAction,
+  dialog,
 } from "./helpers";
 
 /** A device with a fake push endpoint, saved through the API. */
@@ -179,6 +182,90 @@ test(
   },
 );
 
+/** Set the display name through the API (#212). "" goes back to Google. */
+async function setDisplayName(page: Page, displayName: string) {
+  const res = await page.request.put("/api/profile", {
+    data: { displayName },
+  });
+  expect(res.ok()).toBe(true);
+}
+
+test("set a display name, and clear it (#212)", async ({
+  page,
+  signedInPage,
+}) => {
+  const listName = `Names ${randomUUID().slice(0, 8)}`;
+  const id = await openNewList(page, listName, ["Milk"]);
+  const haley = await signedInPage("haley");
+  await gotoReady(haley, `/lists/${id}`);
+  try {
+    await gotoReady(page, "/settings");
+    const general = page.getByRole("tabpanel", {
+      name: copy.settings.tabs.general,
+    });
+    const field = general.getByRole("textbox", {
+      name: copy.settings.displayName,
+    });
+    const save = general.getByRole("button", { name: copy.common.save });
+    // The default is the Google first name.
+    await expect(field).toHaveValue("Emily");
+    await expect(
+      general.getByText(copy.settings.displayNameHint),
+    ).toBeVisible();
+
+    await field.fill("Em");
+    const saved = page.waitForResponse(
+      (r) =>
+        r.request().method() === "PUT" &&
+        r.url().endsWith("/api/profile") &&
+        r.ok(),
+    );
+    await save.click();
+    await saved;
+    await expect(
+      page.locator("wa-toast-item", {
+        hasText: copy.settings.displayNameSaved,
+      }),
+    ).toBeVisible();
+    // The header shows the new name.
+    await expect(
+      page.getByRole("button", { name: copy.header.menu("Em"), exact: true }),
+    ).toBeVisible();
+    await reloadReady(page);
+    await expect(field).toHaveValue("Em");
+
+    // The other person sees it at once, with no reload.
+    await itemAction(haley, "Milk", copy.item.edit);
+    const sheet = dialog(haley, copy.itemSheet.title);
+    await expect(
+      sheet.getByText(
+        new RegExp(`^${escapeRegExp(copy.item.added("Em", ""))}`),
+      ),
+    ).toBeVisible();
+
+    // An empty name goes back to the Google name.
+    await field.fill("");
+    const cleared = page.waitForResponse(
+      (r) =>
+        r.request().method() === "PUT" &&
+        r.url().endsWith("/api/profile") &&
+        r.ok(),
+    );
+    await save.click();
+    await cleared;
+    await expect(field).toHaveValue("Emily");
+    await expect(
+      page.getByRole("button", {
+        name: copy.header.menu("Emily"),
+        exact: true,
+      }),
+    ).toBeVisible();
+  } finally {
+    // The other tests of the worker use the same users.
+    await setDisplayName(page, "");
+  }
+});
+
 test.describe("errors", () => {
   // page.route does not see the requests that go through a service worker.
   test.use({ serviceWorkers: "block" });
@@ -295,3 +382,39 @@ test(
       .toBe(url);
   },
 );
+
+test.describe("display name errors", () => {
+  // page.route does not see the requests that go through a service worker.
+  test.use({ serviceWorkers: "block" });
+
+  test(
+    "a failed save keeps the value, with a toast (#212)",
+    { tag: "@once" },
+    async ({ page }) => {
+      await page.route("**/api/profile", (route) =>
+        route.fulfill({ status: 500 }),
+      );
+      await gotoReady(page, "/settings");
+      const field = page.getByRole("textbox", {
+        name: copy.settings.displayName,
+      });
+      await field.fill("Em");
+      await page
+        .getByRole("tabpanel", { name: copy.settings.tabs.general })
+        .getByRole("button", { name: copy.common.save })
+        .click();
+      await expect(
+        page.locator("wa-toast-item", {
+          hasText: copy.settings.displayNameFailed,
+        }),
+      ).toBeVisible();
+      await expect(field).toHaveValue("Em");
+      await expect(
+        page.getByRole("button", {
+          name: copy.header.menu("Emily"),
+          exact: true,
+        }),
+      ).toBeVisible();
+    },
+  );
+});

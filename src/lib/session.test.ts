@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "@/db/client";
 import { admins } from "@/db/schema";
+import { setDisplayName } from "@/server/profiles";
 import { SAM, createTestDb } from "@/test/db";
 
 let db: Db;
@@ -39,6 +40,7 @@ describe("getCurrentUser admin (#200)", () => {
     expect(await currentUser()).toEqual({
       id: SAM.id,
       name: SAM.name,
+      googleName: SAM.name,
       email: SAM.email,
       image: null,
       admin: false,
@@ -54,5 +56,15 @@ describe("getCurrentUser admin (#200)", () => {
     db.insert(admins).values({ userId: SAM.id }).run();
     vi.stubEnv("ALLOWED_EMAILS", "someone-else@example.com");
     expect(await currentUser()).toBeNull();
+  });
+});
+
+describe("getCurrentUser name (#212)", () => {
+  it("gives the display name, and the Google name apart", async () => {
+    setDisplayName(SAM.id, "Sammy", db);
+    expect(await currentUser()).toMatchObject({
+      name: "Sammy",
+      googleName: SAM.name,
+    });
   });
 });

@@ -138,6 +138,7 @@ describe("runMigrations", () => {
       "oauth_refresh_tokens",
       "oauth_resources",
       "processed_ops",
+      "profiles",
       "push_subscriptions",
       "sections",
       "server_seq",

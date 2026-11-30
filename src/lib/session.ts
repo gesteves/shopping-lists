@@ -5,11 +5,15 @@ import { cache } from "react";
 import { isAllowedEmail } from "./allowlist";
 import { isAdmin } from "@/server/admins";
 import { log } from "@/server/log";
+import { readDisplayName } from "@/server/profiles";
 import { getAuth } from "./auth";
 
 export type CurrentUser = {
   id: string;
+  /** The name that the app shows: the display name, else `googleName`. */
   name: string;
+  /** The Google given name (#212). */
+  googleName: string;
   email: string;
   image: string | null;
   /** True if the user is an admin (#200). */
@@ -37,7 +41,14 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     log.warn("auth", "refused", { reason: "email_not_allowed", user: id });
     return null;
   }
-  return { id, name, email, image: image ?? null, admin: isAdmin(id) };
+  return {
+    id,
+    name: readDisplayName(id) ?? name,
+    googleName: name,
+    email,
+    image: image ?? null,
+    admin: isAdmin(id),
+  };
 });
 
 /** The signed-in user. Redirects to `/sign-in` if there is none. */

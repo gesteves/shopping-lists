@@ -12,6 +12,7 @@ import { isAllowedEmail } from "@/lib/allowlist";
 import type { PushPayload } from "@/shared/push";
 import { bus } from "../bus";
 import { log, type Fields } from "../log";
+import { readDisplayName } from "../profiles";
 import { canPushTo, sendToUser } from "../push";
 import { collapse } from "./collapse";
 import { renderFallback } from "./templates";
@@ -219,12 +220,8 @@ export class Notifier {
       return;
     }
 
-    const actor = db
-      .select({ name: users.name })
-      .from(users)
-      .where(eq(users.id, actorId))
-      .get();
-    const actorName = actor?.name ?? copy.people.someone;
+    // The display name, else the Google name (#212).
+    const actorName = readDisplayName(actorId, db) ?? copy.people.someone;
     // A user who is no longer in ALLOWED_EMAILS gets nothing.
     const allowlist = this.#allowlist();
     const allowed = db
@@ -261,6 +258,7 @@ export class Notifier {
       sent,
     });
   }
+
   /**
    * The inbox entry and the push of one reader. It gives true if a push
    * went out.
