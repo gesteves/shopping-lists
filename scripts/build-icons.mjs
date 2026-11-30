@@ -8,6 +8,8 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const PACKAGES = {
   regular: "@fortawesome/pro-regular-svg-icons",
+  // Only for a few icons that must be very clear (#220).
+  solid: "@fortawesome/pro-solid-svg-icons",
   brands: "@fortawesome/free-brands-svg-icons",
 };
 const OUT = "public/icons";

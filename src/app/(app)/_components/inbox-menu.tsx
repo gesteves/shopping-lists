@@ -52,8 +52,8 @@ export function InboxMenu() {
     <>
       {/* No count: a badge was too large beside the icon (owner's choice).
           Unread entries change the shape and the color of the bell, thus
-          the state does not depend on the color only. The label has the
-          count. */}
+          the state does not depend on the color only. The unread bell is
+          solid, to be more clear (#220). The label has the count. */}
       <wa-button
         suppressHydrationWarning
         id="inbox-trigger"
@@ -65,6 +65,7 @@ export function InboxMenu() {
         <wa-icon
           suppressHydrationWarning
           name={inbox.unread > 0 ? "bell-on" : "bell"}
+          variant={inbox.unread > 0 ? "solid" : "regular"}
           label={copy.inbox.open(inbox.unread)}
           className={inbox.unread > 0 ? "text-danger" : "text-ink-muted"}
         ></wa-icon>

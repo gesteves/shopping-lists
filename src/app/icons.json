@@ -1,5 +1,5 @@
 {
-  "$comment": "The Font Awesome icons that the UI uses (#51). scripts/build-icons.mjs writes them to public/icons/<family>/<name>.svg at build time. Add a name here before you use it in <wa-icon>.",
+  "$comment": "The Font Awesome icons that the UI uses (#51). scripts/build-icons.mjs writes them to public/icons/<style>/<name>.svg at build time. Add a name here before you use it in <wa-icon>. Use \"solid\" only with variant=\"solid\".",
   "regular": [
     "arrow-right-from-bracket",
     "arrow-rotate-right",
@@ -36,5 +36,6 @@
     "triangle-exclamation",
     "xmark"
   ],
+  "solid": ["bell-on"],
   "brands": ["google"]
 }
