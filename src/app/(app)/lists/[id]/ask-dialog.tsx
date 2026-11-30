@@ -11,7 +11,9 @@ import { useWaEvents } from "../../_components/wa";
 
 /**
  * Ask the other people to add items (#224): a select of the shared lists,
- * with the current list selected at each open, and a Send button. One send
+ * with the current list selected at each open, and an Ask button with the
+ * count. The select shows one tag and "+n": more tags wrap to new rows on
+ * a phone, the dialog then grows and moves, and the menu covers the title. One send
  * gives them one notification for all the lists. A list that this device
  * asked about in the cooldown is disabled; the server applies the cooldown
  * for all devices. Cancel, Escape, and a tap outside close it.
@@ -89,34 +91,33 @@ export function AskDialog({
       label={copy.ask.title(others)}
       light-dismiss
     >
-      <div className="flex flex-col gap-4">
-        <p className="text-ink-muted">{copy.ask.body(others)}</p>
-        <wa-select
-          suppressHydrationWarning
-          ref={selectRef}
-          label={copy.ask.lists}
-          placeholder={copy.ask.placeholder}
-          multiple
-          with-clear
-          value={selected}
-        >
-          {lists.map((list) => (
-            <wa-option
-              suppressHydrationWarning
-              key={list.id}
-              value={list.id}
-              disabled={recent.has(list.id)}
-            >
-              {list.name}
-              {recent.has(list.id) && (
-                <span slot="end" className="text-sm text-ink-muted">
-                  {copy.ask.askedRecently}
-                </span>
-              )}
-            </wa-option>
-          ))}
-        </wa-select>
-      </div>
+      <wa-select
+        suppressHydrationWarning
+        ref={selectRef}
+        label={copy.ask.lists}
+        placeholder={copy.ask.placeholder}
+        multiple
+        max-options-visible={1}
+        value={selected}
+        // A list name is not cut at the default 10ch.
+        style={{ "--tag-max-size": "22ch" }}
+      >
+        {lists.map((list) => (
+          <wa-option
+            suppressHydrationWarning
+            key={list.id}
+            value={list.id}
+            disabled={recent.has(list.id)}
+          >
+            {list.name}
+            {recent.has(list.id) && (
+              <span slot="end" className="text-sm text-ink-muted">
+                {copy.ask.askedRecently}
+              </span>
+            )}
+          </wa-option>
+        ))}
+      </wa-select>
       <wa-button
         suppressHydrationWarning
         slot="footer"
@@ -137,7 +138,7 @@ export function AskDialog({
           slot="start"
           name="paper-plane"
         ></wa-icon>
-        {copy.ask.send}
+        {copy.ask.send(targets.length)}
       </wa-button>
     </wa-dialog>
   );
