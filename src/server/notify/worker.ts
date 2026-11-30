@@ -35,9 +35,13 @@ export interface NotifierOptions {
   canPush?: (userId: string) => boolean;
   /**
    * The text for the events. #17 and #89 give a Claude summary. The default
-   * is the fixed fallback.
+   * is the fixed fallback. `withAi` adds "with AI" at the end (#216).
    */
-  summarize?: (events: ActivityEvent[], actorName: string) => Promise<string>;
+  summarize?: (
+    events: ActivityEvent[],
+    actorName: string,
+    withAi?: boolean,
+  ) => Promise<string>;
   /** `ALLOWED_EMAILS`. Only these users get pushes. */
   allowlist?: string;
 }
@@ -108,7 +112,7 @@ export class Notifier {
       options.canPush ?? ((userId) => canPushTo(userId, { db: this.#db }));
     this.#summarize =
       options.summarize ??
-      (async (events, name) => renderFallback(events, name));
+      (async (events, name, withAi) => renderFallback(events, name, withAi));
     const allowlist = options.allowlist;
     this.#allowlist = () => allowlist ?? process.env.ALLOWED_EMAILS;
   }
@@ -141,8 +145,8 @@ export class Notifier {
       // it is not here. This check is for the types (#152).
       if (row.actorId === null || row.via === "system") continue;
       if (row.type === "expireItem") continue;
-      // One group for each person and channel: "(via Claude)" is for all
-      // of the text.
+      // One group for each person and channel: "with AI" in the inbox is
+      // for all of the text.
       const key = `${row.actorId}:${row.via}`;
       const group = groups.get(key) ?? [];
       group.push({
@@ -230,7 +234,7 @@ export class Notifier {
       .all()
       .filter((user) => isAllowedEmail(user.email, allowlist));
     const recipients = allowed.filter((user) => user.id !== actorId);
-    // A change through Claude also goes to the inbox of the actor, with no
+    // A change through MCP also goes to the inbox of the actor, with no
     // push (#214).
     const readers = [
       ...recipients.map((user) => ({ id: user.id, self: false })),
@@ -280,15 +284,12 @@ export class Notifier {
       });
       return false;
     }
-    // The reader sees their own change as a change of Claude: "Claude added
-    // eggs …", not "Sam (via Claude) added eggs …".
+    // The inbox text of a change through MCP ends with "with AI", and the
+    // reader sees their own change as "You …" (#216). The push has no
+    // "with AI".
+    const withAi = group[0].via === "mcp";
     const text = (evs: ActivityEvent[]) =>
-      reader.self
-        ? this.#summarize(
-            evs.map((e) => ({ ...e, via: "app" as const })),
-            copy.people.claude,
-          )
-        : this.#summarize(evs, actorName);
+      this.#summarize(evs, reader.self ? copy.people.you : actorName, withAi);
 
     const muted = new Set(
       db
@@ -334,7 +335,9 @@ export class Notifier {
       return false;
     }
     const unmuted = group.filter((e) => !muted.has(e.listId));
-    let payload = entry;
+    let payload = withAi
+      ? { ...entry, body: copy.push.withoutAi(entry.body) }
+      : entry;
     if (unmuted.length !== group.length) {
       // Some lists are muted: the push tells only the other changes.
       const pushEvents = collapse(unmuted);
@@ -346,7 +349,10 @@ export class Notifier {
         });
         return false;
       }
-      payload = payloadFor(pushEvents, await text(pushEvents));
+      payload = payloadFor(
+        pushEvents,
+        await this.#summarize(pushEvents, actorName),
+      );
     }
     await this.#send(reader.id, payload);
     return true;

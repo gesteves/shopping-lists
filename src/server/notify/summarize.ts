@@ -5,6 +5,7 @@
 import "server-only";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
+import { copy } from "@/copy";
 import { prompts } from "@/prompts";
 import {
   FALLBACK_BETA,
@@ -14,7 +15,7 @@ import {
   type ClientOptions,
 } from "../claude";
 import { log } from "../log";
-import { renderFallback, who } from "./templates";
+import { renderFallback } from "./templates";
 import { snapshotFor, type ActivityEvent } from "./types";
 
 /**
@@ -32,8 +33,15 @@ const Summary = z.object({ body: z.string() });
  */
 export const MAX_INPUT_CHANGES = 50;
 
-/** The model input: names only, never emails or IDs. */
-export function summaryInput(events: ActivityEvent[], actorName: string) {
+/**
+ * The model input: names only, never emails or IDs. `withAi` asks for "with
+ * AI" at the end (#216).
+ */
+export function summaryInput(
+  events: ActivityEvent[],
+  actorName: string,
+  withAi = false,
+) {
   const shown = events.slice(0, MAX_INPUT_CHANGES);
   const rest = events.slice(MAX_INPUT_CHANGES);
   const types: Record<string, number> = {};
@@ -42,7 +50,8 @@ export function summaryInput(events: ActivityEvent[], actorName: string) {
     types[type] = (types[type] ?? 0) + 1;
   }
   return {
-    actor: who(actorName, events[0].via),
+    actor: actorName,
+    ...(withAi && { withAi: true }),
     ...(rest.length > 0 && { more: { count: rest.length, types } }),
     changes: shown.map((e) => {
       // Only the keys of the type: an add never says "renamed" or "moved".
@@ -93,8 +102,8 @@ export function cleanBody(text: string): string | null {
 export function createSummarizer(options: ClientOptions = {}) {
   const client = claudeClient(options, 10_000);
 
-  return async (events: ActivityEvent[], actorName: string) => {
-    const fallback = renderFallback(events, actorName);
+  return async (events: ActivityEvent[], actorName: string, withAi = false) => {
+    const fallback = renderFallback(events, actorName, withAi);
     if (!client) return fallback;
     const result = await requestStructured(client, "push-text", {
       model: MODEL,
@@ -110,11 +119,15 @@ export function createSummarizer(options: ClientOptions = {}) {
       messages: [
         {
           role: "user",
-          content: JSON.stringify(summaryInput(events, actorName)),
+          content: JSON.stringify(summaryInput(events, actorName, withAi)),
         },
       ],
     });
-    const body = result.output && cleanBody(result.output.body);
+    let body = result.output && cleanBody(result.output.body);
+    // The push text removes "with AI" from the end: thus it must be there.
+    if (body && withAi && !/ with AI\.$/.test(body)) {
+      body = cleanBody(copy.push.withAi(body));
+    }
     if (body) return body;
     log.warn("notify", "fallback", {
       reason: result.reason ?? "empty_or_long",

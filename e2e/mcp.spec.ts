@@ -1,5 +1,5 @@
 // MCP changes in the app (#19): a change that Claude makes for one person
-// appears live for the other person, marked "via Claude".
+// appears live for the other person, marked "with AI" (#216).
 import { randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext } from "./fixtures";
 import { copy } from "../src/copy";
@@ -27,7 +27,7 @@ async function callTool(
 // The browser does not change the result: desktop only. Live updates in
 // the app on both browsers: e2e/realtime.spec.ts.
 test(
-  "a change through Claude appears live, marked via Claude",
+  "a change through MCP appears live, marked with AI",
   { tag: "@once" },
   async ({ page, signedInPage, request, baseURL }) => {
     // Emily has the list open. It is on the server, so Claude can find it.
@@ -42,14 +42,14 @@ test(
       items: [{ name: "Oat milk" }, { name: "Eggs", quantity: 12 }],
     });
 
-    // Emily sees them without a reload, marked via Claude.
+    // Emily sees them without a reload, marked with AI.
     const oat = page.getByRole("checkbox", { name: /^Oat milk\b/ });
     await expect(oat).toBeVisible({ timeout: 5_000 });
     await expect(page.getByRole("checkbox", { name: /^Eggs\b/ })).toBeVisible();
     await itemAction(page, "Oat milk", copy.item.edit);
     await expect(
       page.getByText(
-        copy.item.updated(copy.people.viaClaude("Haley"), copy.time.justNow),
+        copy.item.added(copy.people.withAi("Haley"), copy.time.justNow),
         { exact: true },
       ),
     ).toBeVisible();

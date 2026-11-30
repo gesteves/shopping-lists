@@ -6,16 +6,11 @@ import type { ActivityEvent } from "./types";
 
 export { article } from "@/copy/en";
 
-/** The name of the person, with "(via Claude)" for an MCP change. */
-export function who(name: string, via: ActivityEvent["via"]): string {
-  return via === "mcp" ? copy.people.viaClaude(name) : name;
-}
-
 /** The sentence for one event. */
 export function renderEvent(event: ActivityEvent, actorName: string): string {
   const s = event.snapshot;
   return copy.push.events[event.type]({
-    who: who(actorName, event.via),
+    who: actorName,
     list: s.listName,
     item: s.itemName ?? "",
     oldList: s.oldName ?? s.listName,
@@ -26,18 +21,23 @@ export function renderEvent(event: ActivityEvent, actorName: string): string {
 /**
  * The text when Claude gives none (#89): the sentence of the event for one
  * event, else "Sam made 3 changes to the “Costco” list." or "… to 2
- * lists.".
+ * lists.". `withAi` adds "with AI" at the end (the inbox text of a change
+ * through MCP, #216).
  */
 export function renderFallback(
   events: ActivityEvent[],
   actorName: string,
+  withAi = false,
 ): string {
-  if (events.length === 1) return renderEvent(events[0], actorName);
   const lists = new Map(events.map((e) => [e.listId, e.snapshot.listName]));
-  return copy.push.burst(
-    who(actorName, events[0].via),
-    events.length,
-    lists.size,
-    [...lists.values()][0],
-  );
+  const text =
+    events.length === 1
+      ? renderEvent(events[0], actorName)
+      : copy.push.burst(
+          actorName,
+          events.length,
+          lists.size,
+          [...lists.values()][0],
+        );
+  return withAi ? copy.push.withAi(text) : text;
 }

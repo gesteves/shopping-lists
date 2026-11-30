@@ -38,8 +38,12 @@ describe("the dictionary", () => {
     );
     expect(copy.item.editing(["Sam", "Alex"])).toBe("Sam, Alex is editing…");
     expect(copy.app.pageTitle("Settings")).toBe("Settings – Shopping Lists");
-    expect(copy.consent.via("Sam")).toBe(
-      "Its changes show as “Sam (via Claude)”. You can disconnect it at any time in Settings.",
+    expect(copy.people.withAi("Sam")).toBe("Sam with AI");
+    expect(copy.push.withAi("Sam added “Eggs”.")).toBe(
+      "Sam added “Eggs” with AI.",
+    );
+    expect(copy.push.withoutAi("Sam added “Eggs” with AI.")).toBe(
+      "Sam added “Eggs”.",
     );
   });
 

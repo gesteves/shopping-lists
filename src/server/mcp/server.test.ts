@@ -478,7 +478,7 @@ describe("tools", () => {
       notes: "Large",
       checked: false,
       added: { by: "Emily" },
-      last_changed: { by: "Emily", via_claude: true },
+      last_changed: { by: "Emily", via: "mcp" },
     });
   });
 
@@ -1168,7 +1168,7 @@ describe("get_history (#152)", () => {
     ]);
     expect(next_cursor).toBeNull();
     expect(entries[0]).toMatchObject({
-      via_claude: true,
+      via: "mcp",
       list_name: OTHER,
       from_list_name: LIST,
       also_unchecked: true,
@@ -1255,7 +1255,7 @@ describe("get_history (#152)", () => {
       expect.objectContaining({
         action: "expired",
         by: null,
-        via_claude: false,
+        via: "system",
         item_name: "Old jam",
       }),
     ]);
@@ -1530,7 +1530,7 @@ describe("MCP Apps view (#204)", () => {
 });
 
 describe("notifications", () => {
-  it("sends the other person one grouped push, via Claude", async () => {
+  it("sends the other person one grouped push, with no “with AI”", async () => {
     // Sam must have an account to get the push.
     await h.signIn(SECOND, "Sam");
     // Earlier tests made activity. It is sent and done.
@@ -1559,7 +1559,7 @@ describe("notifications", () => {
         userId: sam.id,
         payload: expect.objectContaining({
           title: "Willy’s Fish Shop",
-          body: expect.stringMatching(/^Emily \(via Claude\) /),
+          body: expect.stringMatching(/^Emily (?!.*with AI)/),
         }),
       },
     ]);
@@ -2167,7 +2167,7 @@ describe("check_all, copy, restore, and move_items (#162)", () => {
         userId: haleyRow.id,
         payload: expect.objectContaining({
           title: "Push #162",
-          body: expect.stringMatching(/^Emily \(via Claude\) /),
+          body: expect.stringMatching(/^Emily (?!.*with AI)/),
         }),
       },
     ]);

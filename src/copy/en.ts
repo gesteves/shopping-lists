@@ -14,7 +14,8 @@ const q = (name: string) => `“${name}”`;
 
 const APP_NAME = "Shopping Lists";
 
-const viaClaude = (name: string) => `${name} (via Claude)`;
+/** A person who made a change through MCP (an AI assistant). */
+const withAi = (name: string) => `${name} with AI`;
 
 /**
  * "a" or "an" before a name, from its first sound: a vowel letter, or a
@@ -34,7 +35,7 @@ const items = (n: number) =>
 
 /** The values of a push notification sentence. */
 interface PushEvent {
-  /** The person, with "(via Claude)" for an MCP change. */
+  /** The person, or "You". */
   who: string;
   list: string;
   item: string;
@@ -70,9 +71,9 @@ export const en = {
   people: {
     /** A person that this device does not know. */
     someone: "Someone",
-    viaClaude,
-    /** The actor of an inbox entry for a change of the reader through Claude. */
-    claude: "Claude",
+    withAi,
+    /** The actor of an inbox entry for a change of the reader through MCP. */
+    you: "You",
   },
 
   time: {
@@ -700,8 +701,8 @@ export const en = {
       write: "Add, change, check off, and delete lists and items",
       offline: "Stay connected when you aren’t using it",
     },
-    via: (name: string) =>
-      `Its changes show as ${q(viaClaude(name))}. You can disconnect it at any time in Settings.`,
+    attribution:
+      "Its changes show as yours. You can disconnect it at any time in Settings.",
     connect: "Connect",
     dontConnect: "Don’t connect",
     failed:
@@ -758,6 +759,13 @@ export const en = {
      * changes to the “Costco” list.", or "… to 2 lists.". `list` is the name
      * when there is one list.
      */
+    /**
+     * The inbox text of a change through MCP: "… list." becomes "… list
+     * with AI.". A push has no "with AI" (#216).
+     */
+    withAi: (sentence: string) => `${sentence.replace(/[.!?]$/, "")} with AI.`,
+    /** The reverse of `withAi`: the push text from the inbox text. */
+    withoutAi: (sentence: string) => sentence.replace(/ with AI\.$/, "."),
     burst: (who: string, changes: number, lists: number, list: string) =>
       `${who} made ${plural(changes, { one: `${changes} change`, other: `${changes} changes` })} to ${
         lists === 1

@@ -18,6 +18,7 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Db } from "@/db/client";
+import { ACTIVITY_VIA } from "@/db/schema";
 import { copyPlan } from "@/shared/copy-item";
 import { DAY_MS, expiresAt } from "@/shared/expiry";
 import type { HlcClock } from "@/shared/hlc";
@@ -34,6 +35,7 @@ import {
   sectionHints,
   sectionLabel,
   url as urlField,
+  VIA,
   type OpInput,
 } from "@/shared/ops";
 import {
@@ -215,7 +217,11 @@ const versionOut = z
   );
 const addedOut = z.object({ by: z.string(), at: z.iso.datetime() });
 const changedOut = addedOut.extend({
-  via_claude: z.boolean().describe("True if the change came through Claude"),
+  via: z
+    .enum(VIA)
+    .describe(
+      "How the change was made: app (in the app) or mcp (through an AI assistant over MCP, as this one)",
+    ),
 });
 
 // --- helpers -------------------------------------------------------------------
@@ -535,7 +541,11 @@ const historyEntryOut = z.object({
     .describe(
       "The person. Null for an automatic change: the delete of an item that stayed checked for 30 days",
     ),
-  via_claude: z.boolean().describe("True if the change came through Claude"),
+  via: z
+    .enum(ACTIVITY_VIA)
+    .describe(
+      "How the change was made: app (in the app), mcp (through an AI assistant over MCP, as this one), or system (an automatic change)",
+    ),
   action: z.enum(HISTORY_ACTIONS),
   list_id: z.string(),
   list_name: z.string().describe("The name of the list at the time"),
@@ -584,7 +594,7 @@ function toHistoryEntry(
   const entry: z.output<typeof historyEntryOut> = {
     at: iso(row.opAt.getTime()),
     by: row.actorId === null ? null : (names.get(row.actorId) ?? "Someone"),
-    via_claude: row.via === "mcp",
+    via: row.via,
     action,
     list_id: row.listId,
     list_name: s.listName,
@@ -957,7 +967,7 @@ export const TOOLS = [
           added: { by: who(item.createdBy), at: iso(item.createdAt) },
           last_changed: {
             by: who(item.updatedBy),
-            via_claude: item.updatedVia === "mcp",
+            via: item.updatedVia,
             at: iso(item.updatedAt),
           },
         })),
