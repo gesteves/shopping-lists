@@ -1530,7 +1530,7 @@ describe("MCP Apps view (#204)", () => {
 });
 
 describe("notifications", () => {
-  it("sends the other person one grouped push, with no “with AI”", async () => {
+  it("sends the other person one grouped push, with only the name", async () => {
     // Sam must have an account to get the push.
     await h.signIn(SECOND, "Sam");
     // Earlier tests made activity. It is sent and done.

@@ -759,13 +759,6 @@ export const en = {
      * changes to the “Costco” list.", or "… to 2 lists.". `list` is the name
      * when there is one list.
      */
-    /**
-     * The inbox text of a change through MCP: "… list." becomes "… list
-     * with AI.". A push has no "with AI" (#216).
-     */
-    withAi: (sentence: string) => `${sentence.replace(/[.!?]$/, "")} with AI.`,
-    /** The reverse of `withAi`: the push text from the inbox text. */
-    withoutAi: (sentence: string) => sentence.replace(/ with AI\.$/, "."),
     burst: (who: string, changes: number, lists: number, list: string) =>
       `${who} made ${plural(changes, { one: `${changes} change`, other: `${changes} changes` })} to ${
         lists === 1
