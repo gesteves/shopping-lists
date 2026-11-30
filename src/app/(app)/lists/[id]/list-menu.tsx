@@ -170,7 +170,7 @@ export function ListHeader({ view }: { view: ListView }) {
                   slot="icon"
                   name="message-question"
                 ></wa-icon>
-                {copy.ask.menu(others)}
+                {copy.ask.menu}
               </wa-dropdown-item>
             </>
           )}

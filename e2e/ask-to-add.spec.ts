@@ -24,7 +24,7 @@ function uniqueName(prefix: string) {
 async function openAsk(page: Page) {
   await page.getByRole("button", { name: copy.list.actions }).click();
   await page
-    .getByRole("menuitem", { name: copy.ask.menu(HALEY), exact: true })
+    .getByRole("menuitem", { name: copy.ask.menu, exact: true })
     .click();
   const ask = dialog(page, copy.ask.title(HALEY));
   await expect(
@@ -73,9 +73,9 @@ test("asks Haley to add items to two shared lists", async ({
   // A private list has no one to ask.
   await gotoReady(page, `/lists/${gifts}`);
   await page.getByRole("button", { name: copy.list.actions }).click();
-  await expect(
-    page.getByRole("menuitem", { name: copy.ask.menu(HALEY) }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: copy.ask.menu })).toHaveCount(
+    0,
+  );
   await page.keyboard.press("Escape");
 
   await gotoReady(page, `/lists/${costco}`);

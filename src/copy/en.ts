@@ -278,7 +278,8 @@ export const en = {
    * `others` are the names of the other users.
    */
   ask: {
-    menu: (others: string[]) => `Ask ${whoAsked(others)} to add items…`,
+    /** The menu item names nobody: there can be many people. */
+    menu: "Ask to add items…",
     title: (others: string[]) => `Ask ${whoAsked(others)} to add items`,
     body: (others: string[]) =>
       `${whoAsked(others, true)} will get a notification for the lists you select.`,
