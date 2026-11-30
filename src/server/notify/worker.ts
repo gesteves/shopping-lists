@@ -1,8 +1,9 @@
 // The notifier (#16): an interval in the server process. It groups the
-// activity rows that were not sent by person and `via`, waits for a quiet
-// time, then sends one push to each other person. Each reader also gets an
-// inbox entry (#214), also with no device and for a muted list. See
-// "Notifications" in docs/PLAN.md.
+// activity rows that were not sent by person, `via`, and MCP client, waits
+// for a quiet time, then sends one push to each other person. Each reader
+// also gets an inbox entry (#214), also with no device and for a muted list.
+// A change through MCP also goes to the actor (#222): "Claude added eggs to
+// the “Costco” list for you." See "Notifications" in docs/PLAN.md.
 import "server-only";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { copy } from "@/copy";
@@ -15,7 +16,7 @@ import { log, type Fields } from "../log";
 import { readDisplayName } from "../profiles";
 import { canPushTo, sendToUser } from "../push";
 import { collapse } from "./collapse";
-import { renderFallback } from "./templates";
+import { renderFallback, withSuffix } from "./templates";
 import type { ActivityEvent } from "./types";
 import { processSingleton } from "../singleton";
 
@@ -40,6 +41,19 @@ export interface NotifierOptions {
   summarize?: (events: ActivityEvent[], actorName: string) => Promise<string>;
   /** `ALLOWED_EMAILS`. Only these users get pushes. */
   allowlist?: string;
+}
+
+/** A reader of a burst, and the text of their entry and push. */
+interface Reader {
+  id: string;
+  /** The changes that the reader can see. */
+  events: ActivityEvent[];
+  /** The subject of the sentence: the actor, or the MCP client (#222). */
+  who: string;
+  /** The end of the sentence (`withSuffix`), or null. */
+  suffix: string | null;
+  /** True for the actor (#222). */
+  self: boolean;
 }
 
 /** The most IDs in one `inArray` (SQLite limits the variables). */
@@ -141,19 +155,21 @@ export class Notifier {
       // it is not here. This check is for the types (#152).
       if (row.actorId === null || row.via === "system") continue;
       if (row.type === "expireItem") continue;
-      // One group for each person and channel: each inbox entry keeps its
-      // `via`.
-      const key = `${row.actorId}:${row.via}`;
+      // One group for each person, channel, and MCP client: each inbox
+      // entry keeps its `via` and its agent (#222).
+      const key = `${row.actorId}:${row.via}:${row.agent ?? ""}`;
       const group = groups.get(key) ?? [];
       group.push({
         id: row.id,
         actorId: row.actorId,
         via: row.via,
+        agent: row.agent,
         type: row.type,
         listId: row.listId,
         itemId: row.itemId,
         snapshot: row.snapshot,
         at: row.at.getTime(),
+        ownerOnly: row.ownerOnly,
       });
       groups.set(key, group);
     }
@@ -164,8 +180,8 @@ export class Notifier {
     );
   }
 
-  async #flush(rows: ActivityEvent[]): Promise<void> {
-    let group = rows;
+  async #flush(group: ActivityEvent[]): Promise<void> {
+    const rows = group;
     const db = this.#db;
     const actorId = group[0].actorId;
     const ids = group.map((e) => e.id);
@@ -173,6 +189,7 @@ export class Notifier {
     const burst = {
       actor: actorId,
       via: group[0].via,
+      agent: group[0].agent ?? undefined,
       events: rows.length,
       lists: new Set(rows.map((e) => e.listId)).size,
       ready:
@@ -198,12 +215,13 @@ export class Notifier {
       }
     });
 
-    // A private list sends no push (#154). The rows on a private list have
-    // notified_at set at insert. These are the rows from before the list
-    // became private.
-    const privateLists = new Set(
+    // A private list sends nothing to the other person (#154). The rows
+    // of an app change on a private list have notified_at set at insert.
+    // These are the rows from before the list became private, and the rows
+    // of a change through MCP on a private list (#222: `ownerOnly`).
+    const privateNow = new Map(
       db
-        .select({ id: lists.id })
+        .select({ id: lists.id, createdBy: lists.createdBy })
         .from(lists)
         .where(
           and(
@@ -212,16 +230,25 @@ export class Notifier {
           ),
         )
         .all()
-        .map((l) => l.id),
+        .map((l) => [l.id, l.createdBy]),
     );
-    group = group.filter((e) => !privateLists.has(e.listId));
-    if (group.length === 0) {
+    const shared = group.filter(
+      (e) => !e.ownerOnly && !privateNow.has(e.listId),
+    );
+    // The actor gets each change through MCP (#222), also on their own
+    // private list. Not a list that is private to another person now.
+    const own =
+      group[0].via === "mcp"
+        ? group.filter((e) => (privateNow.get(e.listId) ?? actorId) === actorId)
+        : [];
+    if (shared.length === 0 && own.length === 0) {
       log.debug("notify", "skipped", { ...burst, reason: "private" });
       return;
     }
 
     // The display name, else the Google name (#212).
     const actorName = readDisplayName(actorId, db) ?? copy.people.someone;
+    const agentName = copy.agents[group[0].agent ?? "ai"];
     // A user who is no longer in ALLOWED_EMAILS gets nothing.
     const allowlist = this.#allowlist();
     const allowed = db
@@ -229,13 +256,40 @@ export class Notifier {
       .from(users)
       .all()
       .filter((user) => isAllowedEmail(user.email, allowlist));
-    // The actor gets nothing: also not for a change through MCP (#216).
-    const recipients = allowed.filter((user) => user.id !== actorId);
+    const readers: Reader[] = [
+      ...(shared.length > 0
+        ? allowed
+            .filter((user) => user.id !== actorId)
+            .map((user) => ({
+              id: user.id,
+              events: shared,
+              who: actorName,
+              // "Sam added eggs … using Claude." (#222)
+              suffix:
+                group[0].via === "mcp"
+                  ? copy.push.suffix.using(agentName)
+                  : null,
+              self: false,
+            }))
+        : []),
+      // "Claude added eggs … for you." (#222)
+      ...(own.length > 0 && allowed.some((user) => user.id === actorId)
+        ? [
+            {
+              id: actorId,
+              events: own,
+              who: agentName,
+              suffix: copy.push.suffix.forYou,
+              self: true,
+            },
+          ]
+        : []),
+    ];
 
     let sent = 0;
-    for (const reader of recipients) {
+    for (const reader of readers) {
       try {
-        if (await this.#deliver(group, reader, actorName, burst)) sent++;
+        if (await this.#deliver(reader, burst)) sent++;
       } catch (error) {
         log.error(
           "notify",
@@ -247,7 +301,7 @@ export class Notifier {
     }
     log.info("notify", "burst", {
       ...burst,
-      recipients: recipients.length,
+      recipients: readers.length,
       sent,
     });
   }
@@ -256,13 +310,9 @@ export class Notifier {
    * The inbox entry and the push of one reader. It gives true if a push
    * went out.
    */
-  async #deliver(
-    group: ActivityEvent[],
-    reader: { id: string },
-    actorName: string,
-    burst: Fields,
-  ): Promise<boolean> {
+  async #deliver(reader: Reader, burst: Fields): Promise<boolean> {
     const db = this.#db;
+    const group = reader.events;
     const events = collapse(group);
     if (events.length === 0) {
       // The changes cancel out (#180).
@@ -273,7 +323,8 @@ export class Notifier {
       });
       return false;
     }
-    const text = (evs: ActivityEvent[]) => this.#summarize(evs, actorName);
+    const text = async (evs: ActivityEvent[]) =>
+      withSuffix(await this.#summarize(evs, reader.who), reader.suffix);
 
     const muted = new Set(
       db
@@ -293,6 +344,7 @@ export class Notifier {
         userId: reader.id,
         actorId: group[0].actorId,
         via: group[0].via,
+        agent: group[0].agent,
         title: entry.title,
         body: entry.body,
         url: entry.url,
@@ -302,7 +354,11 @@ export class Notifier {
       })
       .run();
     bus.emit("inbox", { userId: reader.id });
-    log.info("notify", "inbox", { user: reader.id, muted: allMuted });
+    log.info("notify", "inbox", {
+      user: reader.id,
+      self: reader.self,
+      muted: allMuted,
+    });
 
     if (!this.#canPush(reader.id)) {
       log.debug("notify", "skipped", {

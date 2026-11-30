@@ -85,6 +85,10 @@ export type FieldKey =
   | "result"
   | "code"
   | "via"
+  // The MCP client kind (#222): "claude", "chatgpt", or "ai".
+  | "agent"
+  // True for the inbox entry of the actor (#222).
+  | "self"
   | "ready"
   | "for"
   | "model"

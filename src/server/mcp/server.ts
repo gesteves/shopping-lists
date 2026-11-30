@@ -3,6 +3,7 @@
 // docs/PLAN.md.
 import "server-only";
 import {
+  CLIENT_INFO_META_KEY,
   createMcpHandler,
   McpServer,
   originValidationResponse,
@@ -15,6 +16,8 @@ import { appOrigin, mcpResource } from "@/lib/oauth";
 import { prompts } from "@/prompts";
 import { isAdmin } from "../admins";
 import { elapsed, log } from "../log";
+import type { Agent } from "@/shared/ops";
+import { agentOf } from "./agent";
 import { isLoggedRefusal, withMcpAuth } from "./auth";
 import { SECTION_HINTS_MAX } from "@/shared/sections";
 import {
@@ -39,15 +42,28 @@ export const SERVER_INFO = {
 export const UNEXPECTED_ERROR =
   "The server had an unexpected error. Try again later.";
 
-/** AuthInfo.extra: the token owner, from src/server/mcp/auth.ts. */
+/**
+ * AuthInfo.extra: the token owner, and the agent of the OAuth client (#222),
+ * from src/server/mcp/auth.ts.
+ */
 export interface McpAuthExtra {
   userId: string;
+  clientAgent: Agent | null;
 }
 
-function userIdOf(authInfo: AuthInfo | undefined): string {
-  const userId = (authInfo?.extra as McpAuthExtra | undefined)?.userId;
-  if (!userId) throw new Error("The MCP handler needs a verified user");
-  return userId;
+function extraOf(authInfo: AuthInfo | undefined): McpAuthExtra {
+  const extra = authInfo?.extra as McpAuthExtra | undefined;
+  if (!extra?.userId) throw new Error("The MCP handler needs a verified user");
+  return extra;
+}
+
+/** The MCP clientInfo name of a 2026-07-28 request, if it has one. */
+function clientInfoName(meta: unknown): string | undefined {
+  if (typeof meta !== "object" || meta === null) return undefined;
+  const info = (meta as Record<string, unknown>)[CLIENT_INFO_META_KEY];
+  if (typeof info !== "object" || info === null) return undefined;
+  const name = (info as Record<string, unknown>).name;
+  return typeof name === "string" ? name : undefined;
 }
 
 /**
@@ -112,8 +128,17 @@ function register(server: McpServer, ctx: ToolContext, tool: ToolDef) {
     },
     // The SDK checks the arguments with inputSchema, and the result with
     // outputSchema. The text block has the same JSON, for older clients.
-    async (args) => {
+    async (args, extra) => {
       const started = performance.now();
+      // The agent of this call (#222): the OAuth client first, then the
+      // clientInfo of the request.
+      const call: ToolContext = {
+        ...ctx,
+        agent: agentOf(
+          ctx.clientAgent ?? null,
+          clientInfoName(extra.mcpReq.envelope),
+        ),
+      };
       // One line for each tool call (#147). Never the arguments or the
       // output: they have names.
       const fields = () => ({
@@ -123,9 +148,11 @@ function register(server: McpServer, ctx: ToolContext, tool: ToolDef) {
         ms: elapsed(started),
       });
       try {
-        const out = runTool(ctx, tool, args);
-        // The view polls an app-only tool (#204): routine traffic.
-        log[tool.appOnly ? "debug" : "info"]("mcp", "call", {
+        const out = runTool(call, tool, args);
+        // The view polls an app-only tool (#204): routine traffic. A write
+        // of the view (#222) is not.
+        const routine = tool.appOnly && tool.scope === "lists:read";
+        log[routine ? "debug" : "info"]("mcp", "call", {
           ...fields(),
           result: "ok",
         });
@@ -169,8 +196,9 @@ export function createHandler(deps: { db: () => Db }) {
     ({ authInfo }) =>
       buildMcpServer({
         db: deps.db(),
-        userId: userIdOf(authInfo),
+        userId: extraOf(authInfo).userId,
         clientId: authInfo?.clientId,
+        clientAgent: extraOf(authInfo).clientAgent,
       }),
     { maxRequestBodySize: MAX_MCP_BODY_BYTES },
   );
@@ -206,7 +234,10 @@ export function createMcpRoute(deps: {
       scopes: [...caller.scopes],
       resource: new URL(mcpResource(env)),
       resourceMetadataUrl: `${appOrigin(env)}/.well-known/oauth-protected-resource/mcp`,
-      extra: { userId: caller.userId } satisfies McpAuthExtra,
+      extra: {
+        userId: caller.userId,
+        clientAgent: caller.clientAgent,
+      } satisfies McpAuthExtra,
     };
     return handler.fetch(request, { authInfo });
   });

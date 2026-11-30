@@ -15,7 +15,7 @@ import type {
   ListOpType,
   SectionClocks,
 } from "../shared/ops";
-import { VIA } from "../shared/ops";
+import { AGENT, VIA } from "../shared/ops";
 
 const now = sql`(unixepoch() * 1000)`;
 
@@ -350,6 +350,8 @@ export const lists = sqliteTable(
     updatedBy: text("updated_by").notNull().references(userRef),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
     updatedVia: text("updated_via", { enum: VIA }).notNull().default("app"),
+    /** The MCP client kind of the change (#222). Null for "app". */
+    updatedAgent: text("updated_agent", { enum: AGENT }),
     deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
     /** The server time of the delete. The purge uses it (#101). */
     tombstonedAt: integer("tombstoned_at", { mode: "timestamp_ms" }),
@@ -421,6 +423,8 @@ export const items = sqliteTable(
     updatedBy: text("updated_by").notNull().references(userRef),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
     updatedVia: text("updated_via", { enum: VIA }).notNull().default("app"),
+    /** The MCP client kind of the change (#222). Null for "app". */
+    updatedAgent: text("updated_agent", { enum: AGENT }),
     deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
     /** The server time of the delete. The purge uses it (#101). */
     tombstonedAt: integer("tombstoned_at", { mode: "timestamp_ms" }),
@@ -464,6 +468,8 @@ export const storeSections = sqliteTable("sections", {
     .notNull()
     .default(now),
   updatedVia: text("updated_via", { enum: VIA }).notNull().default("app"),
+  /** The MCP client kind of the change (#222). Null for "app". */
+  updatedAgent: text("updated_agent", { enum: AGENT }),
   deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
   clocks: text("clocks", { mode: "json" })
     .$type<SectionClocks>()
@@ -612,6 +618,11 @@ export const activity = sqliteTable(
     /** Null for a change of the server itself (`via` "system"). */
     actorId: text("actor_id").references(userRef, { onDelete: "cascade" }),
     via: text("via", { enum: ACTIVITY_VIA }).notNull(),
+    /**
+     * The MCP client kind (#222): "claude", "chatgpt", or "ai". Null for
+     * "app" and "system", and for rows from before #222.
+     */
+    agent: text("agent", { enum: AGENT }),
     type: text("type").$type<ActivityType>().notNull(),
     listId: text("list_id").notNull(),
     itemId: text("item_id"),
@@ -633,6 +644,14 @@ export const activity = sqliteTable(
      * each row of the list. It is not a foreign key, as `list_id`.
      */
     privateTo: text("private_to"),
+    /**
+     * True for a change through MCP on a private list (#222): the notifier
+     * sends it only to the actor, the owner. Unlike `private_to`, a later
+     * share does not change it.
+     */
+    ownerOnly: integer("owner_only", { mode: "boolean" })
+      .notNull()
+      .default(false),
     /**
      * The list before a move: the same value as `snapshot.fromListId`
      * (#183). The history of a list also has the moves out of it, and an
@@ -751,6 +770,11 @@ export const inboxEntries = sqliteTable(
       .notNull()
       .references(userRef, { onDelete: "cascade" }),
     via: text("via", { enum: VIA }).notNull(),
+    /**
+     * The MCP client kind (#222). An entry of the actor (`actor_id` is
+     * `user_id`) shows its icon.
+     */
+    agent: text("agent", { enum: AGENT }),
     title: text("title").notNull(),
     body: text("body").notNull(),
     url: text("url").notNull(),

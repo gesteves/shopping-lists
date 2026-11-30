@@ -3,7 +3,7 @@
 // only zod and other shared files.
 import { z } from "zod";
 import { NODE_PATTERN } from "./hlc";
-import { opSchema, type Via } from "./ops";
+import { opSchema, type Agent, type Via } from "./ops";
 import type { SectionRecord } from "./sections";
 
 /** The most ops in one push. The client sends more in a new push. */
@@ -156,6 +156,12 @@ export interface ItemRecord {
   updatedBy: string;
   updatedAt: number;
   updatedVia: Via;
+  /**
+   * The MCP client kind of the last change (#222), for "mcp". Null for
+   * "app", for a change from before #222, and for a row from an older
+   * server (no value).
+   */
+  updatedAgent?: Agent | null;
   deletedAt: number | null;
   seq: number;
 }

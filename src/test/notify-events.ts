@@ -17,11 +17,13 @@ export function ev(
     id,
     actorId: "sam",
     via: "app",
+    agent: null,
     type,
     listId: ids.listId ?? "list-1",
     itemId: ids.itemId === undefined ? "item-1" : ids.itemId,
     snapshot: { listName: "Pierre’s General Store", ...snapshot },
     at: id * 1000,
+    ownerOnly: false,
     ...extra,
   };
 }

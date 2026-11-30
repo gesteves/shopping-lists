@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ev } from "@/test/notify-events";
-import { article, renderEvent, renderFallback } from "./templates";
+import { article, renderEvent, renderFallback, withSuffix } from "./templates";
 
 const list = { listId: "l", itemId: null };
 
@@ -134,5 +134,26 @@ describe("renderFallback", () => {
     );
     const two = [...one, ev("addItem", { itemName: "C" }, { listId: "l2" })];
     expect(renderFallback(two, "Sam")).toBe("Sam made 3 changes to 2 lists.");
+  });
+});
+
+describe("withSuffix (#222)", () => {
+  it("puts the suffix before the last punctuation mark", () => {
+    expect(
+      withSuffix("Sam added eggs to the “Costco” list.", "using Claude"),
+    ).toBe("Sam added eggs to the “Costco” list using Claude.");
+    expect(
+      withSuffix("Sam renamed the “Costco” list to “Sam’s Club”.", "for you"),
+    ).toBe("Sam renamed the “Costco” list to “Sam’s Club” for you.");
+    expect(withSuffix("Sam added eggs!", "for you")).toBe(
+      "Sam added eggs for you!",
+    );
+    expect(withSuffix("Sam added eggs", "for you")).toBe(
+      "Sam added eggs for you.",
+    );
+  });
+
+  it("gives the sentence as it is with no suffix", () => {
+    expect(withSuffix("Sam added eggs.", null)).toBe("Sam added eggs.");
   });
 });

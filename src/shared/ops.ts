@@ -20,9 +20,17 @@ export const ITEM_NAME_MAX = 200;
 export const NOTES_MAX = 2000;
 export const QUANTITY_MAX = 999;
 
-/** How a change got to the server. "mcp" shows as "with AI", not in a push (#216). */
+/** How a change got to the server. "mcp" is a change of an AI client (#216). */
 export const VIA = ["app", "mcp"] as const;
 export type Via = (typeof VIA)[number];
+
+/**
+ * The kind of MCP client that made a change (#222): "Sam added eggs using
+ * Claude". "ai" is a client that the server cannot identify. A row from
+ * the app, or from before #222, has none (null).
+ */
+export const AGENT = ["claude", "chatgpt", "ai"] as const;
+export type Agent = (typeof AGENT)[number];
 
 // The fields that have their own HLC clock. Each row keeps one clock for
 // each field in its `clocks` JSON. "deleted" is the clock of `deleted_at`,

@@ -219,23 +219,23 @@ describe("calls", () => {
     const first = calls.setChecked("l", "i", true);
     const second = calls.setChecked("l", "i", true);
     expect(first).toMatchObject({
-      name: "check_items",
+      name: "view_check_items",
       arguments: { list: "l", items: ["i"] },
     });
     expect(first.arguments.idempotency_key).toEqual(expect.any(String));
     expect(first.arguments.idempotency_key).not.toBe(
       second.arguments.idempotency_key,
     );
-    expect(calls.setChecked("l", "i", false).name).toBe("uncheck_items");
+    expect(calls.setChecked("l", "i", false).name).toBe("view_uncheck_items");
   });
 
   it("makes the add and update calls", () => {
     expect(calls.add("l", "Milk")).toMatchObject({
-      name: "add_items",
+      name: "view_add_items",
       arguments: { list: "l", items: [{ name: "Milk" }] },
     });
     expect(calls.update("l", "i", { quantity: 3 })).toMatchObject({
-      name: "update_item",
+      name: "view_update_item",
       arguments: { list: "l", item: "i", quantity: 3 },
     });
   });

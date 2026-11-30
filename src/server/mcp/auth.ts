@@ -27,7 +27,9 @@ import { oauthClients, oauthConsents, users } from "@/db/schema";
 import { isAllowedEmail } from "@/lib/allowlist";
 import type { Auth } from "@/lib/auth";
 import { SCOPES, appOrigin, mcpResource } from "@/lib/oauth";
+import type { Agent } from "@/shared/ops";
 import { log } from "../log";
+import { agentOfClient } from "./agent";
 
 type Env = Record<string, string | undefined>;
 
@@ -35,6 +37,8 @@ export interface McpCaller {
   userId: string;
   /** The OAuth client ID: a random ID (DCR) or a URL (CIMD). */
   clientId: string;
+  /** The agent of the OAuth client, or null if it is not known (#222). */
+  clientAgent: Agent | null;
   scopes: ReadonlySet<string>;
 }
 
@@ -117,6 +121,8 @@ export function withMcpAuth(
         const grant = db
           .select({
             disabled: oauthClients.disabled,
+            name: oauthClients.name,
+            redirectUris: oauthClients.redirectUris,
             scopes: oauthConsents.scopes,
             consentedAt: oauthConsents.updatedAt,
           })
@@ -147,7 +153,12 @@ export function withMcpAuth(
           [...scopesOf(claims)].filter((s) => granted.has(s)),
         );
 
-        return handler(req, { userId, clientId, scopes });
+        const clientAgent = agentOfClient({
+          clientId,
+          redirectUris: grant.redirectUris,
+          name: grant.name,
+        });
+        return handler(req, { userId, clientId, clientAgent, scopes });
       },
       {
         resource: mcpResource(env),

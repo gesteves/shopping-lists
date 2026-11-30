@@ -187,6 +187,17 @@ test("check, change, and add items in the view", async ({
   await expect
     .poll(async () => (await items()).find((i) => i.name === "Pears")?.checked)
     .toBe(false);
+
+  // A tap in the view is a change of the person, as in the app (#222): no
+  // "using Claude".
+  for (const item of await items()) {
+    if (item.name === "Sourdough") continue;
+    expect([item.name, item.updatedVia, item.updatedAgent ?? null]).toEqual([
+      item.name,
+      "app",
+      null,
+    ]);
+  }
 });
 
 test("a tap on a list in the index asks Claude for it (#204)", async ({

@@ -245,17 +245,21 @@ export interface ViewActions {
   fullscreen: boolean;
 }
 
+/**
+ * The tool calls of the view. A write calls the app-only twin of a tool
+ * (#222): a tap is a change of the person, as in the app.
+ */
 export const calls = {
   getList: (listId: string): ToolCall => ({
     name: "get_list",
     arguments: { list: listId },
   }),
   restoreItems: (listId: string, itemIds: string[]): ToolCall => ({
-    name: "restore_items",
+    name: "view_restore_items",
     arguments: { list: listId, items: itemIds, idempotency_key: key() },
   }),
   restoreList: (listId: string): ToolCall => ({
-    name: "restore_list",
+    name: "view_restore_list",
     arguments: { list: listId, idempotency_key: key() },
   }),
   listVersion: (listId: string): ToolCall => ({
@@ -263,11 +267,11 @@ export const calls = {
     arguments: { list: listId },
   }),
   setChecked: (listId: string, itemId: string, checked: boolean): ToolCall => ({
-    name: checked ? "check_items" : "uncheck_items",
+    name: checked ? "view_check_items" : "view_uncheck_items",
     arguments: { list: listId, items: [itemId], idempotency_key: key() },
   }),
   add: (listId: string, name: string): ToolCall => ({
-    name: "add_items",
+    name: "view_add_items",
     arguments: { list: listId, items: [{ name }], idempotency_key: key() },
   }),
   update: (
@@ -275,7 +279,7 @@ export const calls = {
     itemId: string,
     fields: ItemEdit & { quantity?: number },
   ): ToolCall => ({
-    name: "update_item",
+    name: "view_update_item",
     arguments: {
       list: listId,
       item: itemId,

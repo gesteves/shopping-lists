@@ -89,6 +89,7 @@ export function toItemRecord(row: ItemRow): ItemRecord {
     updatedBy: row.updatedBy,
     updatedAt: row.updatedAt.getTime(),
     updatedVia: row.updatedVia,
+    updatedAgent: row.updatedAgent,
     deletedAt: ms(row.deletedAt),
     seq: row.seq,
   };

@@ -14,8 +14,8 @@ const q = (name: string) => `“${name}”`;
 
 const APP_NAME = "Shopping Lists";
 
-/** A person who made a change through MCP (an AI assistant). */
-const withAi = (name: string) => `${name} with AI`;
+/** A person who made a change through an MCP client (#222). */
+const using = (name: string, agent: string) => `${name} using ${agent}`;
 
 /**
  * "a" or "an" before a name, from its first sound: a vowel letter, or a
@@ -71,7 +71,18 @@ export const en = {
   people: {
     /** A person that this device does not know. */
     someone: "Someone",
-    withAi,
+    using,
+  },
+
+  /**
+   * The names of the MCP client kinds (`AGENT` in src/shared/ops.ts, #222).
+   * "ai" is a client that the server cannot identify, and a change from
+   * before #222.
+   */
+  agents: {
+    claude: "Claude",
+    chatgpt: "ChatGPT",
+    ai: "AI",
   },
 
   time: {
@@ -700,7 +711,7 @@ export const en = {
       offline: "Stay connected when you aren’t using it",
     },
     attribution:
-      "Its changes show as yours. You can disconnect it at any time in Settings.",
+      "Its changes show as yours, with the name of the AI assistant. You can disconnect it at any time in Settings.",
     connect: "Connect",
     dontConnect: "Don’t connect",
     failed:
@@ -763,5 +774,14 @@ export const en = {
           ? `the ${q(list)} list`
           : plural(lists, { one: `${lists} list`, other: `${lists} lists` })
       }.`,
+    /**
+     * The end of the sentence for a change through MCP (#222). The other
+     * person: "Sam added eggs to the “Costco” list using Claude." The actor:
+     * "Claude added eggs to the “Costco” list for you."
+     */
+    suffix: {
+      using: (agent: string) => `using ${agent}`,
+      forYou: "for you",
+    },
   },
 };

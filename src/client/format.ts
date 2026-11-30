@@ -65,9 +65,11 @@ function personName(users: Map<string, UserRecord>, id: string): string {
 
 /**
  * The metadata lines of an item: "Added by Sam · 5 min. ago", and
- * "Updated by Alex with AI · just now" if it changed after the add. "with
- * AI" is for a change through MCP (#216). An item has only `updatedVia`:
- * if no change came after the add, it is the channel of the add.
+ * "Updated by Alex using Claude · just now" if it changed after the add.
+ * "using …" is for a change through MCP (#216, #222): the MCP client, or
+ * "AI" if it is not known. An item has only `updatedVia` and
+ * `updatedAgent`: if no change came after the add, they are the channel of
+ * the add.
  */
 export function itemHistory(
   item: ItemRecord,
@@ -75,7 +77,9 @@ export function itemHistory(
   now: number = Date.now(),
 ): string[] {
   const byMcp = (name: string) =>
-    item.updatedVia === "mcp" ? copy.people.withAi(name) : name;
+    item.updatedVia === "mcp"
+      ? copy.people.using(name, copy.agents[item.updatedAgent ?? "ai"])
+      : name;
   const added = personName(users, item.createdBy);
   if (item.updatedAt === item.createdAt) {
     return [copy.item.added(byMcp(added), relativeTime(item.createdAt, now))];

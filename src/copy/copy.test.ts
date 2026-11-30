@@ -38,7 +38,10 @@ describe("the dictionary", () => {
     );
     expect(copy.item.editing(["Sam", "Alex"])).toBe("Sam, Alex is editing…");
     expect(copy.app.pageTitle("Settings")).toBe("Settings – Shopping Lists");
-    expect(copy.people.withAi("Sam")).toBe("Sam with AI");
+    expect(copy.people.using("Sam", copy.agents.claude)).toBe(
+      "Sam using Claude",
+    );
+    expect(copy.push.suffix.using(copy.agents.chatgpt)).toBe("using ChatGPT");
   });
 
   it("keeps the names as they are", () => {

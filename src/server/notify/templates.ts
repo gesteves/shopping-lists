@@ -36,3 +36,15 @@ export function renderFallback(
     [...lists.values()][0],
   );
 }
+
+/**
+ * The sentence with `suffix` before its last punctuation mark (#222):
+ * "Sam added eggs to the “Costco” list using Claude.". No suffix gives the
+ * sentence as it is.
+ */
+export function withSuffix(body: string, suffix: string | null): string {
+  if (!suffix) return body;
+  const end = /[.!?…]+$/.exec(body)?.[0] ?? ".";
+  const text = body.endsWith(end) ? body.slice(0, -end.length) : body;
+  return `${text.trimEnd()} ${suffix}${end}`;
+}

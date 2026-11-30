@@ -21,10 +21,20 @@ function userId(databasePath: string, email: string): string {
   }
 }
 
-/** Add inbox entries for Emily, from Haley. */
+/**
+ * Add inbox entries for Emily, from Haley. `self`: a change of Emily
+ * through MCP (#222), with the MCP client `agent`.
+ */
 function addEntries(
   databasePath: string,
-  entries: { title: string; body: string; url?: string; muted?: boolean }[],
+  entries: {
+    title: string;
+    body: string;
+    url?: string;
+    muted?: boolean;
+    self?: boolean;
+    agent?: "claude" | "chatgpt" | "ai" | null;
+  }[],
 ) {
   const emily = userId(databasePath, USERS.emily.email);
   const haley = userId(databasePath, USERS.haley.email);
@@ -32,11 +42,20 @@ function addEntries(
   try {
     const insert = db.prepare(
       `INSERT INTO inbox_entries
-         (user_id, actor_id, via, title, body, url, list_ids, muted)
-       VALUES (?, ?, 'app', ?, ?, ?, '[]', ?)`,
+         (user_id, actor_id, via, agent, title, body, url, list_ids, muted)
+       VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?)`,
     );
     for (const e of entries) {
-      insert.run(emily, haley, e.title, e.body, e.url ?? "/", e.muted ? 1 : 0);
+      insert.run(
+        emily,
+        e.self ? emily : haley,
+        e.self || e.agent !== undefined ? "mcp" : "app",
+        e.agent ?? null,
+        e.title,
+        e.body,
+        e.url ?? "/",
+        e.muted ? 1 : 0,
+      );
     }
   } finally {
     db.close();
@@ -124,6 +143,59 @@ test("the bell shows the unread entries, and an open reads them on all devices",
   await other.close();
 
   await scanSchemes(page, "inbox panel");
+});
+
+test("an entry for a change of the reader through MCP shows the icon of the client (#222)", async ({
+  page,
+  databasePath,
+}) => {
+  await readAll(page);
+  const tag = randomUUID().slice(0, 8);
+  addEntries(databasePath, [
+    {
+      title: `Haley ${tag}`,
+      body: `Haley added jam using Claude (${tag}).`,
+      agent: "claude",
+    },
+    {
+      title: `AI ${tag}`,
+      body: `AI added tea for you (${tag}).`,
+      self: true,
+      agent: null,
+    },
+    {
+      title: `ChatGPT ${tag}`,
+      body: `ChatGPT added milk for you (${tag}).`,
+      self: true,
+      agent: "chatgpt",
+    },
+    {
+      title: `Claude ${tag}`,
+      body: `Claude added eggs for you (${tag}).`,
+      self: true,
+      agent: "claude",
+    },
+  ]);
+  await gotoReady(page, "/");
+  await bell(page).click();
+  const row = (title: string) =>
+    panel(page).getByRole("link").filter({ hasText: title });
+  for (const [title, name, family] of [
+    [`Claude ${tag}`, "claude", "brands"],
+    [`ChatGPT ${tag}`, "openai", "brands"],
+    [`AI ${tag}`, "sparkles", null],
+  ] as const) {
+    const icon = row(title).locator("wa-icon").first();
+    await expect(icon).toHaveAttribute("name", name);
+    if (family) await expect(icon).toHaveAttribute("family", family);
+    await expect(row(title).locator("wa-avatar")).toHaveCount(0);
+  }
+  // A change of the other person shows their avatar, also through MCP.
+  await expect(row(`Haley ${tag}`).locator("wa-avatar")).toHaveCount(1);
+  for (const icon of ["brands/claude", "brands/openai", "regular/sparkles"]) {
+    expect((await page.request.get(`/icons/${icon}.svg`)).status()).toBe(200);
+  }
+  await scanSchemes(page, "inbox panel with agent icons");
 });
 
 test("an entry opens its list", async ({ page, databasePath }) => {

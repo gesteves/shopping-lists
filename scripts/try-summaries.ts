@@ -20,11 +20,13 @@ function ev(
     id,
     actorId: "sample",
     via,
+    agent: via === "mcp" ? "claude" : null,
     type,
     listId: snapshot.listName,
     itemId: `item-${id}`,
     snapshot,
     at: Date.now(),
+    ownerOnly: false,
   };
 }
 

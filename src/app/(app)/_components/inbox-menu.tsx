@@ -12,6 +12,7 @@ import {
 } from "@/client/inbox";
 import { useNow } from "@/client/use-now";
 import { copy } from "@/copy";
+import type { Agent } from "@/shared/ops";
 import { useWaEvents } from "./wa";
 
 type Popover = HTMLElement & { hide(): void };
@@ -142,6 +143,35 @@ function EmptyInbox() {
   );
 }
 
+/** The icon of each MCP client (#222). */
+const AGENT_ICONS: Record<Agent, { name: string; family?: "brands" }> = {
+  claude: { name: "claude", family: "brands" },
+  chatgpt: { name: "openai", family: "brands" },
+  ai: { name: "sparkles" },
+};
+
+/**
+ * The icon of the MCP client in place of the avatar, on an entry for a
+ * change of the reader through MCP (#222): "Claude added … for you". The
+ * text names the client, thus the icon is hidden from screen readers, as
+ * the avatar.
+ */
+function AgentIcon({ agent }: { agent: Agent }) {
+  const icon = AGENT_ICONS[agent];
+  return (
+    <span
+      aria-hidden="true"
+      className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-base text-accent"
+    >
+      <wa-icon
+        suppressHydrationWarning
+        name={icon.name}
+        family={icon.family}
+      ></wa-icon>
+    </span>
+  );
+}
+
 function InboxRow({
   entry,
   unread,
@@ -162,14 +192,18 @@ function InboxRow({
         onClick={onOpen}
         className={`flex min-h-11 gap-3 px-4 py-3 hover:bg-surface focus-visible:bg-surface ${unread ? "bg-accent-soft/50" : ""}`}
       >
-        <wa-avatar
-          suppressHydrationWarning
-          image={actor?.image ?? undefined}
-          initials={initials(name)}
-          aria-hidden="true"
-          className="shrink-0"
-          style={{ "--size": "2.25rem" }}
-        ></wa-avatar>
+        {entry.self ? (
+          <AgentIcon agent={entry.agent ?? "ai"} />
+        ) : (
+          <wa-avatar
+            suppressHydrationWarning
+            image={actor?.image ?? undefined}
+            initials={initials(name)}
+            aria-hidden="true"
+            className="shrink-0"
+            style={{ "--size": "2.25rem" }}
+          ></wa-avatar>
+        )}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-baseline gap-2">
             <span className="min-w-0 flex-1 truncate font-semibold">
