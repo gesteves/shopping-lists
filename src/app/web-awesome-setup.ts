@@ -9,7 +9,8 @@ import { copy } from "@/copy";
 // The icons are self-hosted: scripts/build-icons.mjs writes the Font Awesome
 // icons that src/app/icons.json lists to public/icons/<style>/<name>.svg.
 setIconPath("/icons");
-// One style for the whole app. Change it here and in build-icons.mjs.
+// One style for the whole app. Change it here and in build-icons.mjs. A few
+// icons use variant="solid" (#220).
 setDefaultIconFamily("classic", "regular");
 
 // The names of the number input buttons. The e2e tests use them. The
