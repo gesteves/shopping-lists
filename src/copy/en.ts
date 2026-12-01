@@ -279,7 +279,7 @@ export const en = {
    */
   ask: {
     /** The menu item names nobody: there can be many people. */
-    menu: "Ask to add items…",
+    menu: "Ask to add items",
     title: (others: string[]) =>
       `Ask ${whoAsked(others)} to add items to these lists`,
     lists: "Lists",
