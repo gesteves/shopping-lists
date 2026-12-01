@@ -27,6 +27,7 @@ import {
   users,
 } from "@/db/schema";
 import { DAY_MS } from "@/shared/expiry";
+import { sortItems } from "@/shared/item-order";
 import type { ItemRecord, ListRecord, UserRecord } from "@/shared/sync";
 import { displayName } from "./profiles";
 import { PURGE_AFTER_DAYS } from "./purge";
@@ -330,15 +331,18 @@ export function readListSeq(
   return Math.max(list.seq, Number(row?.seq ?? 0));
 }
 
-/** The live items of a list: unchecked first, then the last updated first. */
+/**
+ * The live items of a list: unchecked first, by name, then the last checked
+ * first (`sortItems`, #226).
+ */
 export function readListItems(listId: string, db: Reader = getDb()) {
-  return db
+  const rows = db
     .select()
     .from(items)
     .where(and(eq(items.listId, listId), isNull(items.deletedAt)))
-    .orderBy(asc(items.checked), desc(items.updatedAt), asc(items.name))
     .all()
     .map(toServerItemRecord);
+  return sortItems(rows);
 }
 
 /**

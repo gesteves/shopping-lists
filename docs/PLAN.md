@@ -190,7 +190,7 @@ Because of this, realtime updates, notifications and attribution behave the same
 
 **Dedupe prompt (#14):** before `mutate`, the add bar looks for a live item with the same `name_key` on the list. The form keeps the name, quantity, URL, and notes until the user confirms, thus Cancel loses nothing (#104). If it is checked: "Already on the list. Uncheck it?". The confirm sends an `uncheck`, then an `updateItem` for the quantity, the URL (#140), and the notes that the user typed (#120): only the fields that are not the defaults (quantity 1, no URL, empty notes) and that are different from the item. The prompt tells these changes. If not: "Add N more?" (an `updateItem` of the quantity). The form clears before the write. If the local write fails (for example, the disk is full), a toast tells the user to add the item again. A `merged` result from the server (two devices added the same name) shows a toast through the engine's `merged` event.
 
-**Sorting:** unchecked first, then `updated_at` descending.
+**Sorting (#226):** unchecked first, by name (A to Z, with numbers in number order: "Item 2" before "Item 10"; `sortItems` in `src/shared/item-order.ts`). Then the checked items, the last checked first (`checked_at` descending, else `updated_at`). The app (also in each section group), the MCP tools, and the MCP Apps view use this order. Before, the unchecked items were the last updated first (owner's choice to change it).
 
 ## Private lists
 Built in #154. A private list is for one person, for example a list of gifts. Only its creator (`created_by`) sees the list and its items, and it sends no push. Only the creator can make a list private, or share it again. The owner's decisions:

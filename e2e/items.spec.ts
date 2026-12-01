@@ -52,7 +52,7 @@ test("add, check, uncheck, edit, and delete items, in order", async ({
   await add(page, "Milk");
   await add(page, "Eggs");
   await add(page, "Bread");
-  // The last updated first.
+  // By name, not by the last update (#226).
   await expect.poll(() => order(page)).toEqual(["Bread", "Eggs", "Milk"]);
 
   // Check: the item goes below the unchecked items.
@@ -60,7 +60,7 @@ test("add, check, uncheck, edit, and delete items, in order", async ({
   await expect(item(page, "Bread")).toHaveAttribute("aria-checked", "true");
   await expect.poll(() => order(page)).toEqual(["Eggs", "Milk", "Bread"]);
 
-  // Uncheck: it goes back to the top.
+  // Uncheck: it goes back to its place by name.
   await item(page, "Bread").click();
   await expect(item(page, "Bread")).toHaveAttribute("aria-checked", "false");
   await expect.poll(() => order(page)).toEqual(["Bread", "Eggs", "Milk"]);
@@ -81,7 +81,7 @@ test("add, check, uncheck, edit, and delete items, in order", async ({
   await expect(sheet).toBeHidden();
   await expect(item(page, "Oat milk")).toContainText(copy.item.quantity(3));
   await expect(item(page, "Oat milk")).toContainText("Barista edition");
-  await expect.poll(() => order(page)).toEqual(["Oat milk", "Bread", "Eggs"]);
+  await expect.poll(() => order(page)).toEqual(["Bread", "Eggs", "Oat milk"]);
 
   // Delete from the menu.
   await itemAction(page, "Eggs", copy.common.delete);
@@ -91,7 +91,7 @@ test("add, check, uncheck, edit, and delete items, in order", async ({
   await synced(page);
   await page.reload();
   await expect(item(page, "Oat milk")).toBeVisible();
-  await expect.poll(() => order(page)).toEqual(["Oat milk", "Bread"]);
+  await expect.poll(() => order(page)).toEqual(["Bread", "Oat milk"]);
 });
 
 test("every item action works offline and syncs when online", async ({
