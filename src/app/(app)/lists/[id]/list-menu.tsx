@@ -168,7 +168,7 @@ export function ListHeader({ view }: { view: ListView }) {
                 <wa-icon
                   suppressHydrationWarning
                   slot="icon"
-                  name="message-question"
+                  name="bullhorn"
                 ></wa-icon>
                 {copy.ask.menu}
               </wa-dropdown-item>

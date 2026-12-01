@@ -52,7 +52,7 @@ function whenActivated(worker: ServiceWorker): Promise<void> {
 function showNewVersionToast() {
   showToast({
     message: copy.newVersion.message,
-    icon: "arrow-rotate-right",
+    icon: "burst-new",
     variant: "brand",
     duration: 0,
     action: { label: copy.common.reload, run: () => location.reload() },
