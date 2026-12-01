@@ -965,7 +965,7 @@ const MODEL_TOOLS = [
     name: "get_list",
     title: "Get a shopping list",
     description:
-      "The items of one list: unchecked first, then the most recently changed first. Each item says who added it and who changed it last, and when, and when it was checked off or unchecked.",
+      "The items of one list: unchecked first, by name (A to Z), then checked, the most recently checked first. Each item says who added it and who changed it last, and when, and when it was checked off or unchecked.",
     scope: "lists:read",
     view: true,
     annotations: READ,

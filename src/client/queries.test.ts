@@ -86,19 +86,19 @@ describe("readLists", () => {
 });
 
 describe("readList", () => {
-  it("sorts unchecked first, then the last updated first", async () => {
+  it("sorts unchecked first by name, then the last checked first", async () => {
     await db.lists.put(list("l", "Oasis"));
     await db.items.bulkPut([
-      item("old", 1),
-      item("new", 9),
+      item("pears", 1),
+      item("apples", 9),
       item("checked-new", 10, true),
       item("checked-old", 2, true),
       item("deleted", 20, false, 21),
     ]);
     const view = await readList(db, "l");
     expect(view?.items.map((i) => i.id)).toEqual([
-      "new",
-      "old",
+      "apples",
+      "pears",
       "checked-new",
       "checked-old",
     ]);

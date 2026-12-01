@@ -1,6 +1,7 @@
 // Reads of the local view. The hooks in ./hooks.ts use them.
 import { copy } from "@/copy";
 import { expiresAt, isOlder } from "@/shared/expiry";
+import { sortItems } from "@/shared/item-order";
 import {
   SUMMARY_MIN_ITEMS,
   SUMMARY_WAIT_MS,
@@ -16,16 +17,6 @@ export async function readLists(db: ClientDb): Promise<ListRecord[]> {
     (a, b) =>
       a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) ||
       a.createdAt - b.createdAt,
-  );
-}
-
-/** Unchecked items first, then the last updated first. */
-function sortItems(items: ItemRecord[]): ItemRecord[] {
-  return [...items].sort(
-    (a, b) =>
-      Number(a.checked) - Number(b.checked) ||
-      b.updatedAt - a.updatedAt ||
-      a.name.localeCompare(b.name),
   );
 }
 
