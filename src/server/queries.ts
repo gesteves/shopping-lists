@@ -465,3 +465,35 @@ export function readAskedLists(opId: string, db: Reader = getDb()): string[] {
     .all()
     .map((r) => r.listId);
 }
+
+/**
+ * The state of the last request of the user about each list since `since`
+ * (#228): "pending" if a request did not go out, else "sent". A list with
+ * no request is not in the map.
+ */
+export function readAskStates(
+  userId: string,
+  listIds: string[],
+  since: Date,
+  db: Reader = getDb(),
+): Map<string, "pending" | "sent"> {
+  const states = new Map<string, "pending" | "sent">();
+  if (listIds.length === 0) return states;
+  const rows = db
+    .select({ listId: activity.listId, notifiedAt: activity.notifiedAt })
+    .from(activity)
+    .where(
+      and(
+        eq(activity.type, "askToAdd"),
+        eq(activity.actorId, userId),
+        inArray(activity.listId, listIds),
+        gt(activity.at, since),
+      ),
+    )
+    .all();
+  for (const row of rows) {
+    if (states.get(row.listId) === "pending") continue;
+    states.set(row.listId, row.notifiedAt === null ? "pending" : "sent");
+  }
+  return states;
+}

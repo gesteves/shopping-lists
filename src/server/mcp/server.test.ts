@@ -26,7 +26,7 @@ import {
 } from "@/test/oauth-harness";
 import { randomUUID } from "node:crypto";
 import { HlcClock, serialize } from "@/shared/hlc";
-import { opSchema } from "@/shared/ops";
+import { ASK_HOLD_MS, opSchema } from "@/shared/ops";
 import type { PushPayload } from "@/shared/push";
 import {
   SECTION_HINTS_MAX,
@@ -289,6 +289,7 @@ describe("tools/list", () => {
       "delete_list",
       "restore_list",
       "ask_to_add",
+      "cancel_ask_to_add",
       "add_items",
       "update_item",
       "check_items",
@@ -348,6 +349,7 @@ describe("tools/list", () => {
       "move_items",
       "copy_items",
       "check_all",
+      "cancel_ask_to_add",
     ]) {
       expect(byName[name].annotations.destructiveHint, name).toBe(false);
     }
@@ -356,6 +358,7 @@ describe("tools/list", () => {
       "restore_items",
       "move_items",
       "check_all",
+      "cancel_ask_to_add",
     ]) {
       expect(byName[name].annotations.idempotentHint, name).toBe(true);
     }
@@ -1748,6 +1751,72 @@ describe("private lists (#154)", () => {
     ).toEqual(expect.arrayContaining([costco, target]));
   });
 
+  it("cancels a request that did not go out (#228)", async () => {
+    const id = async (name: string) =>
+      (await callTool(emily, "create_list", { name })).structuredContent
+        .list_id as string;
+    const costco = await id("Costco #228");
+    const target = await id("Target #228");
+    const other = await id("Other #228");
+    const sent: { userId: string; payload: PushPayload }[] = [];
+    const notifier = (at: number) =>
+      new Notifier({
+        db: h.db,
+        allowlist: `${ALLOWED},${SECOND}`,
+        now: () => at,
+        send: async (to, payload) => {
+          sent.push({ userId: to, payload });
+        },
+        canPush: () => true,
+      });
+    // Earlier tests made activity. It is sent and done.
+    h.db.update(activity).set({ notifiedAt: new Date() }).run();
+
+    await callTool(emily, "ask_to_add", { lists: [costco, target] });
+    // The hold: nothing goes out yet.
+    await notifier(Date.now()).tick();
+    expect(sent).toEqual([]);
+
+    const canceled = await callTool(emily, "cancel_ask_to_add", {
+      lists: ["Costco #228", other],
+    });
+    expect(canceled.isError, errorText(canceled)).toBeFalsy();
+    expect(canceled.structuredContent).toEqual({
+      lists: [
+        { list_id: costco, name: "Costco #228", status: "canceled" },
+        { list_id: other, name: "Other #228", status: "not_asked" },
+      ],
+    });
+
+    // Only Target goes out, after the hold.
+    await notifier(Date.now() + ASK_HOLD_MS).tick();
+    expect(sent.map((s) => s.payload.title)).toEqual([
+      "Target #228",
+      "Target #228",
+    ]);
+
+    const late = await callTool(emily, "cancel_ask_to_add", {
+      lists: [target, costco],
+    });
+    expect(late.structuredContent).toEqual({
+      lists: [
+        { list_id: target, name: "Target #228", status: "already_sent" },
+        { list_id: costco, name: "Costco #228", status: "not_asked" },
+      ],
+    });
+
+    // A canceled list is not in the cooldown.
+    const again = await callTool(emily, "ask_to_add", { lists: [costco] });
+    expect(again.structuredContent).toEqual({
+      lists: [{ list_id: costco, name: "Costco #228", status: "asked" }],
+    });
+
+    const unknown = await callTool(emily, "cancel_ask_to_add", {
+      lists: ["Nope #228"],
+    });
+    expect(unknown.isError).toBe(true);
+  });
+
   it("makes a list private and shared again, for its creator only", async () => {
     const made = await callTool(emily, "create_list", { name: "Party #154" });
     const listId = made.structuredContent.list_id as string;
@@ -2541,6 +2610,13 @@ describe("idempotent retries (#178)", () => {
     ask_to_add: {
       setup: () => make("Ask"),
       args: { lists: [L("Ask")] },
+    },
+    cancel_ask_to_add: {
+      setup: async () => {
+        await make("Cancel ask");
+        await ok("ask_to_add", { lists: [L("Cancel ask")] });
+      },
+      args: { lists: [L("Cancel ask")] },
     },
     add_items: {
       setup: () => make("Add"),

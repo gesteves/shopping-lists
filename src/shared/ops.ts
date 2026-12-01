@@ -26,6 +26,13 @@ export const ASK_LISTS_MAX = 100;
  * A new request for the list in this time sends nothing.
  */
 export const ASK_COOLDOWN_MS = 10 * 60_000;
+/**
+ * A request to add items through MCP waits this long before the notifier
+ * sends it (#228). In this time, `cancelAsk` can stop it: the person or the
+ * model can ask about the wrong list, mostly in voice mode. A request from
+ * the app goes out at once: the dialog is the confirmation.
+ */
+export const ASK_HOLD_MS = 60_000;
 
 /** How a change got to the server. "mcp" is a change of an AI client (#216). */
 export const VIA = ["app", "mcp"] as const;
@@ -130,6 +137,17 @@ const itemArgs = z.strictObject({ itemId: id });
 
 // Each op type and the schema of its `args`. Keep this order: OP_TYPES and
 // the union use it.
+/** The lists of a request to add items, or of its cancel. */
+const askArgs = z.strictObject({
+  listIds: z
+    .array(id)
+    .min(1)
+    .max(ASK_LISTS_MAX)
+    .refine((ids) => new Set(ids).size === ids.length, {
+      message: "Give each list one time",
+    }),
+});
+
 const ARGS = {
   // `private` (#154): only the creator sees the list. Older clients do not
   // send it.
@@ -178,15 +196,10 @@ const ARGS = {
   setListPrivate: z.strictObject({ listId: id, private: z.boolean() }),
   // Ask the other people to add items to these lists (#224). It changes no
   // list data: it writes one activity row for each list.
-  askToAdd: z.strictObject({
-    listIds: z
-      .array(id)
-      .min(1)
-      .max(ASK_LISTS_MAX)
-      .refine((ids) => new Set(ids).size === ids.length, {
-        message: "Give each list one time",
-      }),
-  }),
+  askToAdd: askArgs,
+  // Cancel the requests of the actor about these lists that did not go out
+  // (#228). It writes no activity row.
+  cancelAsk: askArgs,
   // The store sections. They are for all lists and both people. The
   // client makes the key (newSectionKey in src/shared/sections.ts).
   addSection: z.strictObject({
@@ -212,8 +225,11 @@ export type OpType = keyof typeof ARGS;
 /** The ops on the store sections. They write no activity row. */
 export type SectionOpType =
   "addSection" | "updateSection" | "deleteSection" | "restoreSection";
-/** The ops that write activity rows: the ops on lists and items. */
-export type ListOpType = Exclude<OpType, SectionOpType>;
+/**
+ * The ops that write activity rows: the ops on lists and items. A cancel of
+ * a request to add items (#228) writes none.
+ */
+export type ListOpType = Exclude<OpType, SectionOpType | "cancelAsk">;
 export const OP_TYPES = Object.keys(ARGS) as OpType[];
 
 const envelope = {
@@ -253,6 +269,7 @@ export const opSchemas = {
   markInStock: opSchemaFor("markInStock"),
   setListPrivate: opSchemaFor("setListPrivate"),
   askToAdd: opSchemaFor("askToAdd"),
+  cancelAsk: opSchemaFor("cancelAsk"),
   addSection: opSchemaFor("addSection"),
   updateSection: opSchemaFor("updateSection"),
   deleteSection: opSchemaFor("deleteSection"),

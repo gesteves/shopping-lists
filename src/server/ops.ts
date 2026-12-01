@@ -533,6 +533,8 @@ function dispatch(ctx: Ctx, op: Op): Outcome {
       return setListPrivate(ctx, op);
     case "askToAdd":
       return askToAdd(ctx, op);
+    case "cancelAsk":
+      return cancelAsk(ctx, op);
     case "addItem":
       return addItem(ctx, op);
     case "updateItem":
@@ -897,6 +899,31 @@ function askToAdd(ctx: Ctx, op: OpOf<"askToAdd">): Outcome {
     result: applied(op, rows.length > 0, rows.length),
     activity: rows,
   };
+}
+
+/**
+ * Cancel the requests of the actor about the lists that did not go out
+ * (#228): delete their activity rows with no `notified_at`. The request is
+ * not in the history, and the cooldown does not apply: the person can ask
+ * again at once. The other lists of the request still go out. The notifier
+ * sends only the rows that it marks, thus a cancel during its tick is safe.
+ */
+function cancelAsk(ctx: Ctx, op: OpOf<"cancelAsk">): Outcome {
+  let count = 0;
+  for (const listId of op.args.listIds) {
+    count += ctx.tx
+      .delete(activity)
+      .where(
+        and(
+          eq(activity.listId, listId),
+          eq(activity.type, "askToAdd"),
+          eq(activity.actorId, ctx.actor.id),
+          isNull(activity.notifiedAt),
+        ),
+      )
+      .run().changes;
+  }
+  return { result: applied(op, count > 0, count) };
 }
 
 // Items
