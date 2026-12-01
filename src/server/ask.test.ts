@@ -1,4 +1,5 @@
-// A request to add items (#224): the op, the cooldown, and the notifier.
+// A request to add items (#224): the op, the cooldown, and the notifier. The
+// hold of a request through MCP, and its cancel (#228).
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "@/db/client";
@@ -6,6 +7,7 @@ import { activity, inboxEntries } from "@/db/schema";
 import { HlcClock, serialize } from "@/shared/hlc";
 import {
   ASK_COOLDOWN_MS,
+  ASK_HOLD_MS,
   opSchema,
   type Agent,
   type OpInput,
@@ -86,6 +88,10 @@ function seedLists() {
   db.update(activity)
     .set({ notifiedAt: new Date(now) })
     .run();
+}
+
+function cancel(listIds: string[], actor: { id: string } = SAM) {
+  return act(actor, { type: "cancelAsk", args: { listIds } });
 }
 
 function askRows() {
@@ -264,6 +270,7 @@ describe("askToAdd notifications", () => {
   it("names the MCP client only for the actor", async () => {
     seedLists();
     ask([COSTCO], SAM, { via: "mcp", agent: "claude" });
+    now += ASK_HOLD_MS;
     await notifier().tick();
     expect(sent).toEqual([
       {
@@ -314,5 +321,128 @@ describe("askToAdd notifications", () => {
     expect(logs.find("info [notify] ask")).toEqual([
       `info [notify] ask actor=${SAM.id} via=app lists=2 recipients=1 sent=1`,
     ]);
+  });
+});
+
+describe("cancelAsk (#228)", () => {
+  it("holds a request through MCP, and sends a request from the app at once", async () => {
+    seedLists();
+    ask([COSTCO], SAM, { via: "mcp", agent: "claude" });
+    ask([TARGET]);
+    const n = notifier();
+    await n.tick();
+    expect(sent.map((s) => s.payload.tag)).toEqual([`ask:${TARGET}`]);
+    now += ASK_HOLD_MS - 1;
+    await n.tick();
+    expect(sent).toHaveLength(1);
+    now += 1;
+    await n.tick();
+    expect(sent.map((s) => [s.userId, s.payload.tag])).toEqual([
+      [ALEX.id, `ask:${TARGET}`],
+      [ALEX.id, `ask:${COSTCO}`],
+      [SAM.id, `ask:${COSTCO}`],
+    ]);
+  });
+
+  it("deletes the rows that did not go out, and sends the other lists", async () => {
+    seedLists();
+    ask([COSTCO, TARGET], SAM, { via: "mcp", agent: "claude" });
+    expect(cancel([COSTCO, GIFTS])).toMatchObject({
+      status: "applied",
+      changed: true,
+      count: 1,
+    });
+    expect(askRows().map((r) => r.listId)).toEqual([TARGET]);
+    now += ASK_HOLD_MS;
+    await notifier().tick();
+    expect(sent.map((s) => s.payload.body)).toEqual([
+      "Sam would like you to add items to the “Target” list.",
+      "Claude asked Alex to add items to the “Target” list for you.",
+    ]);
+  });
+
+  it("sends nothing, and no inbox entry, when each list is canceled", async () => {
+    seedLists();
+    ask([COSTCO], SAM, { via: "mcp" });
+    cancel([COSTCO]);
+    now += ASK_HOLD_MS;
+    await notifier().tick();
+    expect(sent).toEqual([]);
+    expect(inbox(ALEX.id)).toEqual([]);
+    expect(inbox(SAM.id)).toEqual([]);
+    // Not in the history.
+    expect(
+      readHistory(
+        { userId: ALEX.id, actions: ["asked_to_add"], limit: 10 },
+        db,
+      ),
+    ).toEqual([]);
+  });
+
+  it("does not change a request that went out, or one of another person", async () => {
+    seedLists();
+    ask([COSTCO]);
+    await notifier().tick();
+    ask([TARGET], ALEX);
+    expect(cancel([COSTCO, TARGET])).toMatchObject({
+      changed: false,
+      count: 0,
+    });
+    expect(askRows().map((r) => [r.actorId, r.listId])).toEqual([
+      [SAM.id, COSTCO],
+      [ALEX.id, TARGET],
+    ]);
+  });
+
+  it("groups the requests through MCP of one hold in one push", async () => {
+    seedLists();
+    ask([COSTCO], SAM, { via: "mcp", agent: "claude" });
+    now += ASK_HOLD_MS - 1;
+    // A wrong list, canceled, and the correct list, in a new call.
+    ask([TARGET, GIFTS], SAM, { via: "mcp", agent: "claude" });
+    const n = notifier();
+    await n.tick();
+    expect(sent).toEqual([]);
+    // The hold starts again at the last request.
+    now += ASK_HOLD_MS;
+    await n.tick();
+    expect(sent.map((s) => [s.userId, s.payload.body])).toEqual([
+      [
+        ALEX.id,
+        "Sam would like you to add items to the “Costco” and “Target” lists.",
+      ],
+      [
+        SAM.id,
+        "Claude asked Alex to add items to the “Costco” and “Target” lists for you.",
+      ],
+    ]);
+    expect(inbox(ALEX.id)).toHaveLength(1);
+  });
+
+  it("lets the person ask about the list again at once", async () => {
+    seedLists();
+    ask([COSTCO], SAM, { via: "mcp" });
+    cancel([COSTCO]);
+    expect(ask([COSTCO], SAM, { via: "mcp" })).toMatchObject({ count: 1 });
+  });
+
+  it("stops a request that the notifier read before the cancel", async () => {
+    seedLists();
+    ask([COSTCO]);
+    ask([TARGET]);
+    const n = new Notifier({
+      db,
+      now: () => now,
+      allowlist: ALLOWED,
+      // The cancel comes while the first push goes out.
+      send: async (userId, payload) => {
+        sent.push({ userId, payload });
+        cancel([TARGET]);
+      },
+      canPush: () => true,
+    });
+    await n.tick();
+    expect(sent.map((s) => s.payload.tag)).toEqual([`ask:${COSTCO}`]);
+    expect(inbox(ALEX.id)).toHaveLength(1);
   });
 });

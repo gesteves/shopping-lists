@@ -51,6 +51,7 @@ const VALID: Record<OpType, unknown> = {
   markInStock: { itemId: ITEM },
   setListPrivate: { listId: LIST, private: true },
   askToAdd: { listIds: [LIST, LIST_2] },
+  cancelAsk: { listIds: [LIST] },
   addSection: { key: "baby", label: "Baby", hints: ["Diapers"] },
   updateSection: { key: "baby", fields: { hints: [] } },
   deleteSection: { key: "baby" },
@@ -120,6 +121,7 @@ const INVALID: Record<OpType, unknown[]> = {
       ),
     },
   ],
+  cancelAsk: [{}, { listIds: [] }, { listIds: [LIST, LIST] }, { listId: LIST }],
   addSection: [
     { key: "baby" },
     { key: "Baby", label: "Baby" },
@@ -137,7 +139,7 @@ describe("op schemas", () => {
   it("cover every op type", () => {
     expect(Object.keys(VALID).sort()).toEqual([...OP_TYPES].sort());
     expect(Object.keys(opSchemas).sort()).toEqual([...OP_TYPES].sort());
-    expect(OP_TYPES).toHaveLength(22);
+    expect(OP_TYPES).toHaveLength(23);
   });
 
   for (const type of OP_TYPES) {

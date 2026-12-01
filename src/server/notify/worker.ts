@@ -4,7 +4,8 @@
 // also gets an inbox entry (#214), also with no device and for a muted list.
 // A change through MCP also goes to the actor (#222): "Claude added eggs to
 // the “Costco” list for you." A request to add items (#224) goes out at
-// once, apart from the bursts, with a template and no list mutes. See
+// once, apart from the bursts, with a template and no list mutes. A request
+// through MCP waits ASK_HOLD_MS first, thus a cancel can stop it (#228). See
 // "Notifications" in docs/PLAN.md.
 import "server-only";
 import { and, eq, inArray, isNull } from "drizzle-orm";
@@ -12,6 +13,7 @@ import { copy } from "@/copy";
 import { getDb, type Db } from "@/db/client";
 import { activity, inboxEntries, listMutes, lists, users } from "@/db/schema";
 import { isAllowedEmail } from "@/lib/allowlist";
+import { ASK_HOLD_MS } from "@/shared/ops";
 import type { PushPayload } from "@/shared/push";
 import { bus } from "../bus";
 import { log, type Fields } from "../log";
@@ -177,11 +179,13 @@ export class Notifier {
       if (row.type === "expireItem") continue;
       // One group for each person, channel, and MCP client: each inbox
       // entry keeps its `via` and its agent (#222). A request to add items
-      // (#224) is one group for each op: the dialog groups its lists.
+      // from the app (#224) is one group for each op: the dialog groups its
+      // lists. The requests through MCP in the hold are one group for each
+      // person and MCP client (#228): many calls give one push.
       const ask = row.type === "askToAdd";
-      const key = ask
-        ? (row.opId ?? `row:${row.id}`)
-        : `${row.actorId}:${row.via}:${row.agent ?? ""}`;
+      const burstKey = `${row.actorId}:${row.via}:${row.agent ?? ""}`;
+      const key =
+        ask && row.via !== "mcp" ? (row.opId ?? `row:${row.id}`) : burstKey;
       const map = ask ? asks : groups;
       const group = map.get(key) ?? [];
       group.push({
@@ -199,9 +203,13 @@ export class Notifier {
       map.set(key, group);
     }
     const now = this.#now();
-    // A request has no quiet time.
+    // A request from the app has no quiet time. A request through MCP
+    // waits for the hold after the last request of the group (#228): in
+    // this time, the person can cancel each one.
     return [
-      ...asks.values(),
+      ...[...asks.values()].filter(
+        (g) => g[0].via !== "mcp" || now - g.at(-1)!.at >= ASK_HOLD_MS,
+      ),
       ...[...groups.values()].filter(
         (g) =>
           now - g.at(-1)!.at >= this.#quietMs ||
@@ -212,13 +220,16 @@ export class Notifier {
 
   /**
    * Mark the rows as sent. A crash after this loses one push; it never
-   * sends the same push two times.
+   * sends the same push two times. It gives the IDs that it marked: a row
+   * that a cancel deleted after the read is not in them (#228).
    */
-  #markNotified(ids: number[]): void {
+  #markNotified(ids: number[]): Set<number> {
     const at = new Date(this.#now());
+    const marked = new Set<number>();
     this.#db.transaction((tx) => {
       for (let i = 0; i < ids.length; i += ID_CHUNK) {
-        tx.update(activity)
+        const rows = tx
+          .update(activity)
           .set({ notifiedAt: at })
           .where(
             and(
@@ -226,9 +237,12 @@ export class Notifier {
               isNull(activity.notifiedAt),
             ),
           )
-          .run();
+          .returning({ id: activity.id })
+          .all();
+        for (const row of rows) marked.add(row.id);
       }
     });
+    return marked;
   }
 
   /** The users in ALLOWED_EMAILS. A user who is not in it gets nothing. */
@@ -376,22 +390,29 @@ export class Notifier {
   }
 
   /**
-   * A request to add items (#224): the rows of one op. Each other person
-   * gets one entry and one push for all the lists, also for a muted list:
-   * it is a question to them, not a change. A request through MCP also
+   * A request to add items (#224): the rows of one op, or the requests
+   * through MCP of one hold (#228). Each other person gets one entry and one
+   * push for all the lists, also for a muted list: it is a question to
+   * them, not a change. A request through MCP also
    * goes to the actor, as a burst does (#222); the other people get no
    * "using Claude". The text is a template, with no Claude call.
    */
-  async #flushAsk(group: ActivityEvent[]): Promise<void> {
+  async #flushAsk(rows: ActivityEvent[]): Promise<void> {
     const db = this.#db;
-    const first = group[0];
+    const first = rows[0];
     const actorId = first.actorId;
-    this.#markNotified(group.map((e) => e.id));
     const fields = {
       actor: actorId,
       via: first.via,
       agent: first.agent ?? undefined,
     };
+    // Only the rows that are still there: a cancel deletes them (#228).
+    const marked = this.#markNotified(rows.map((e) => e.id));
+    const group = rows.filter((e) => marked.has(e.id));
+    if (group.length === 0) {
+      log.debug("notify", "skipped", { ...fields, reason: "ask_cancelled" });
+      return;
+    }
 
     // Only the lists that are still shared and live.
     const live = new Set(
@@ -408,7 +429,11 @@ export class Notifier {
         .all()
         .map((l) => l.id),
     );
-    const events = group.filter((e) => live.has(e.listId));
+    // One list one time: two requests of one hold can name the same list.
+    const seen = new Set<string>();
+    const events = group.filter(
+      (e) => live.has(e.listId) && !seen.has(e.listId) && seen.add(e.listId),
+    );
     const allowed = this.#allowedUsers();
     const others = allowed.filter((user) => user.id !== actorId);
     if (events.length === 0 || others.length === 0) {

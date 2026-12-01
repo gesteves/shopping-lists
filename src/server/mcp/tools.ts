@@ -25,6 +25,7 @@ import type { HlcClock } from "@/shared/hlc";
 import { nameKey } from "@/shared/names";
 import {
   ASK_COOLDOWN_MS,
+  ASK_HOLD_MS,
   ITEM_NAME_MAX,
   LIST_NAME_MAX,
   SECTION_NONE,
@@ -78,6 +79,7 @@ import {
 } from "../sections/catalog";
 import {
   readAskedLists,
+  readAskStates,
   readDeletedItems,
   readDeletedLists,
   readListById,
@@ -1324,7 +1326,7 @@ const MODEL_TOOLS = [
   defineTool({
     name: "ask_to_add",
     title: "Ask to add items",
-    description: `Ask the other person to add what they need to one or more shared lists, for example before the user goes shopping. They get one notification for all the lists: "Sam would like you to add items to the “Costco” list." Private lists cannot be asked about. Each list can be asked about one time in ${ASK_COOLDOWN_MS / 60_000} minutes: a list asked about in that time is "already_asked", and sends nothing again.`,
+    description: `Ask the other person to add what they need to one or more shared lists, for example before the user goes shopping. They get one notification for all the lists: "Sam would like you to add items to the “Costco” list." The notification goes out ${ASK_HOLD_MS / 1000} seconds after the last call, with the lists of all the calls in that time: until then, cancel_ask_to_add can cancel it. Private lists cannot be asked about. Each list can be asked about one time in ${ASK_COOLDOWN_MS / 60_000} minutes: a list asked about in that time is "already_asked", and sends nothing again.`,
     scope: "lists:write",
     annotations: write(false, false),
     input: z.object({
@@ -1372,6 +1374,69 @@ const MODEL_TOOLS = [
             : asked.has(l.id)
               ? ("asked" as const)
               : ("already_asked" as const),
+        })),
+      };
+    },
+  }),
+
+  defineTool({
+    name: "cancel_ask_to_add",
+    title: "Cancel a request to add items",
+    description: `Cancel a request of ask_to_add that did not go out, for example when the user or you asked about the wrong list. The notification of ask_to_add goes out ${ASK_HOLD_MS / 1000} seconds after the last call; after that, it cannot be canceled. Give only the lists to cancel: the other lists of the request still go out. A canceled list can be asked about again at once.`,
+    scope: "lists:write",
+    annotations: write(false, true),
+    input: z.object({
+      lists: z
+        .array(listRef)
+        .min(1)
+        .max(20)
+        .describe("The lists of the request to cancel"),
+      idempotency_key: idempotencyKey,
+    }),
+    output: z.object({
+      lists: z.array(
+        listOut.extend({
+          status: z
+            .enum(["canceled", "already_sent", "not_asked"])
+            .describe(
+              `canceled: the request did not go out, and now it never goes out. already_sent: the other person got the notification; it cannot be canceled. not_asked: the user did not ask about this list in the last ${ASK_COOLDOWN_MS / 60_000} minutes`,
+            ),
+        }),
+      ),
+    }),
+    run: (ctx, input) => {
+      const found = new Map<string, ListRecord>();
+      for (const ref of input.lists) {
+        const list = resolveList(ctx, ref);
+        found.set(list.id, list);
+      }
+      const all = [...found.values()];
+      // Read before the op: the op deletes the pending rows. No await comes
+      // between the read and the op, thus the notifier cannot send between
+      // them.
+      const since = new Date((ctx.now ?? Date.now)() - ASK_COOLDOWN_MS);
+      const states = readAskStates(
+        ctx.userId,
+        all.map((l) => l.id),
+        since,
+        ctx.db,
+      );
+      const pending = all.filter((l) => states.get(l.id) === "pending");
+      if (pending.length > 0) {
+        apply(ctx, idMaker(ctx, "cancel_ask_to_add", input), [
+          { type: "cancelAsk", args: { listIds: pending.map((l) => l.id) } },
+        ]);
+      }
+      return {
+        lists: all.map((l) => ({
+          list_id: l.id,
+          name: l.name,
+          status:
+            states.get(l.id) === "pending"
+              ? ("canceled" as const)
+              : states.get(l.id) === "sent"
+                ? ("already_sent" as const)
+                : ("not_asked" as const),
         })),
       };
     },

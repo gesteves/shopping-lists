@@ -400,7 +400,9 @@ export function applyLocal(
       break;
     }
     case "askToAdd":
-      // A request to add items (#224) changes no list data.
+    case "cancelAsk":
+      // A request to add items (#224) and its cancel (#228) change no list
+      // data.
       break;
   }
   return changed;
