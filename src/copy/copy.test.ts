@@ -100,6 +100,21 @@ describe("the dictionary", () => {
     );
   });
 
+  it("names the host of the list view only when it is known (#230)", () => {
+    expect(copy.mcpApp.noLists(copy.agents.claude)).toBe(
+      "No lists yet. Ask Claude to make one.",
+    );
+    expect(copy.mcpApp.noLists(null)).toBe(
+      "No lists yet. Ask your assistant to make one.",
+    );
+    expect(copy.mcpApp.messageFailed(copy.agents.chatgpt)).toBe(
+      "ChatGPT didn’t get the message. Try again.",
+    );
+    expect(copy.mcpApp.messageFailed(null)).toBe(
+      "Couldn’t send the message. Try again.",
+    );
+  });
+
   it("shows the last-used time of an app only when there is one", () => {
     expect(copy.settings.appUsage("app.example", "just now", null)).toBe(
       "app.example · Connected just now",

@@ -8,6 +8,7 @@ import { useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react";
 import { StrictMode, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { copy } from "@/copy";
+import { agentOfName } from "@/shared/agent";
 import { IndexView } from "./IndexView";
 import { ListView } from "./ListView";
 import { ReceiptView } from "./ReceiptView";
@@ -89,6 +90,10 @@ function View() {
   useHostStyles(app, app?.getHostContext());
   // The context of the connect, with the changes after it.
   const context = host ?? app?.getHostContext();
+  // The assistant that shows the view (#230), from the host name. Null for
+  // a host that we do not know: the copy then names no assistant.
+  const agent = agentOfName(app?.getHostVersion()?.name);
+  const agentName = agent === null ? null : copy.agents[agent];
 
   const load = useCallback(
     async (call: ToolCall, quiet = false) => {
@@ -204,7 +209,7 @@ function View() {
           content: [{ type: "text", text: t.showList(name) }],
         })
         .then((result) => {
-          if (result.isError) setError(t.messageFailed);
+          if (result.isError) setError(t.messageFailed(agentName));
         })
         // A timeout: Claude can still get the message. Say nothing.
         .catch(() => {});
@@ -255,7 +260,7 @@ function View() {
       ) : data.mode === "receipt" ? (
         <ReceiptView receipt={data.receipt} actions={actions} />
       ) : (
-        <IndexView lists={data.lists} actions={actions} />
+        <IndexView lists={data.lists} actions={actions} agent={agentName} />
       )}
     </main>
   );
