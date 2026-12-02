@@ -298,7 +298,6 @@ export const en = {
     back: "Lists",
     notFound: "This list doesn’t exist or was deleted.",
     empty: "Nothing on this list yet. Add the first item below.",
-    allChecked: "Everything is checked off.",
     items: "Items",
     /** The checked items, below the divider. Screen reader text. */
     checkedItems: "Checked items",

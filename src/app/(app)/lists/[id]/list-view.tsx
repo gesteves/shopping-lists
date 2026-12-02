@@ -66,7 +66,6 @@ export function ListView() {
     if (goneName !== null)
       showToast({ message: copy.itemSheet.gone(goneName) });
   }, [goneName]);
-  const remaining = view?.items.filter((i) => !i.checked).length ?? 0;
   // The checked items that the server deletes soon go in "Older items"
   // (#112), at the bottom.
   const now = useNow();
@@ -131,20 +130,6 @@ export function ListView() {
                   name="cart-shopping"
                 ></wa-icon>
                 {copy.list.empty}
-              </wa-callout>
-            ) : remaining === 0 ? (
-              <wa-callout
-                suppressHydrationWarning
-                variant="brand"
-                size="small"
-                className="mt-4"
-              >
-                <wa-icon
-                  suppressHydrationWarning
-                  slot="icon"
-                  name="circle-check"
-                ></wa-icon>
-                {copy.list.allChecked}
               </wa-callout>
             ) : null}
           </div>
