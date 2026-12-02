@@ -249,7 +249,7 @@ export function ItemRow({
                 slot="icon"
                 name="cart-circle-check"
               ></wa-icon>
-              {copy.item.inStock}
+              {copy.item.markInStock}
             </wa-dropdown-item>
           ) : (
             <wa-dropdown-item suppressHydrationWarning value="out-of-stock">
@@ -258,7 +258,7 @@ export function ItemRow({
                 slot="icon"
                 name="cart-circle-xmark"
               ></wa-icon>
-              {copy.item.outOfStock}
+              {copy.item.markOutOfStock}
             </wa-dropdown-item>
           ))}
         <wa-divider suppressHydrationWarning></wa-divider>

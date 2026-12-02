@@ -36,7 +36,10 @@ describe("the dictionary", () => {
     expect(copy.item.moved("Milk", "Oasis")).toBe(
       "Moved “Milk” to the “Oasis” list.",
     );
-    expect(copy.item.editing(["Sam", "Alex"])).toBe("Sam, Alex is editing…");
+    expect(copy.item.editing(["Sam"])).toBe("Sam is editing…");
+    expect(copy.item.editing(["Sam", "Alex"])).toBe(
+      "Sam and Alex are editing…",
+    );
     expect(copy.app.pageTitle("Settings")).toBe("Settings – Shopping Lists");
     expect(copy.people.using("Sam", copy.agents.claude)).toBe(
       "Sam using Claude",
@@ -67,21 +70,28 @@ describe("the dictionary", () => {
       "Sent a test notification to 2 devices.",
     );
     expect(copy.lists.deleteBody(0, ["Sam"])).toBe(
-      "It’ll be deleted for Sam too.",
+      "This deletes the list for you and Sam.",
     );
     expect(copy.lists.deleteBody(1, ["Sam"])).toBe(
-      "It has 1 item. It’ll be deleted for Sam too.",
-    );
-    expect(copy.lists.deleteBody(3, ["Sam", "Alex"])).toBe(
-      "It has 3 items. They’ll be deleted for Sam and Alex too.",
+      "This deletes the list and its 1 item for you and Sam.",
     );
     expect(copy.lists.deleteBody(3, ["Sam", "Alex", "Jodi"])).toBe(
-      "It has 3 items. They’ll be deleted for Sam, Alex, and Jodi too.",
+      "This deletes the list and its 3 items for you, Sam, Alex, and Jodi.",
     );
     expect(copy.lists.deleteBody(3, ["Sam", "Alex", "Jodi", "Kent"])).toBe(
-      "It has 3 items. They’ll be deleted for everyone.",
+      "This deletes the list and its 3 items for everyone.",
     );
-    expect(copy.lists.deleteBody(0, [])).toBe("It’ll be deleted.");
+    expect(copy.lists.deleteBody(0, [])).toBe("This deletes the list.");
+    // A private list has no other users.
+    expect(copy.list.deleteCheckedBody(1, [])).toBe(
+      "It’ll be removed from the list.",
+    );
+    expect(copy.list.deleteCheckedBody(2, ["Sam"])).toBe(
+      "They’ll be removed for you and Sam.",
+    );
+    expect(
+      copy.list.deleteCheckedBody(2, ["Sam", "Alex", "Jodi", "Kent"]),
+    ).toBe("They’ll be removed for everyone.");
     expect(copy.push.burst("Sam", 2, 1, "JojaMart")).toBe(
       "Sam made 2 changes to the “JojaMart” list.",
     );

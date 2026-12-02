@@ -77,7 +77,7 @@ test("the menu edits an item; out of stock, delete, and undo show for both peopl
     copy.item.edit,
     copy.item.move,
     copy.item.copy,
-    copy.item.outOfStock,
+    copy.item.markOutOfStock,
     copy.common.delete,
   ]);
 
@@ -97,7 +97,7 @@ test("the menu edits an item; out of stock, delete, and undo show for both peopl
   await expect(item(page, "Milk")).toContainText("2%");
 
   // The other person sees the badge.
-  await itemAction(page, "Milk", copy.item.outOfStock);
+  await itemAction(page, "Milk", copy.item.markOutOfStock);
   await expect(badge(page, "Milk")).toBeVisible();
   await expect(badge(haley, "Milk")).toBeVisible();
 
@@ -187,7 +187,7 @@ test("out of stock: the badge, the offer, in stock, and a check", async ({
   await twoLists(page, ["Milk"]);
 
   // Mark it: a badge, and a toast that offers Move and Copy.
-  await itemAction(page, "Milk", copy.item.outOfStock);
+  await itemAction(page, "Milk", copy.item.markOutOfStock);
   await expect(badge(page, "Milk")).toBeVisible();
   const offer = toast(page, copy.item.markedOutOfStock("Milk"));
   await expect(
@@ -201,20 +201,20 @@ test("out of stock: the badge, the offer, in stock, and a check", async ({
   await reloadReady(page);
   await expect(badge(page, "Milk")).toBeVisible();
 
-  // The menu now has In stock.
-  expect(await menuItems(page, "Milk")).toContain(copy.item.inStock);
-  await itemAction(page, "Milk", copy.item.inStock);
+  // The menu now has Mark in stock.
+  expect(await menuItems(page, "Milk")).toContain(copy.item.markInStock);
+  await itemAction(page, "Milk", copy.item.markInStock);
   await expect(badge(page, "Milk")).toHaveCount(0);
 
   // A check marks it in stock, and a checked item has no stock item.
-  await itemAction(page, "Milk", copy.item.outOfStock);
+  await itemAction(page, "Milk", copy.item.markOutOfStock);
   await expect(badge(page, "Milk")).toBeVisible();
   await item(page, "Milk").click();
   await expect(item(page, "Milk")).toHaveAttribute("aria-checked", "true");
   await expect(badge(page, "Milk")).toHaveCount(0);
   const checkedMenu = await menuItems(page, "Milk");
-  expect(checkedMenu).not.toContain(copy.item.outOfStock);
-  expect(checkedMenu).not.toContain(copy.item.inStock);
+  expect(checkedMenu).not.toContain(copy.item.markOutOfStock);
+  expect(checkedMenu).not.toContain(copy.item.markInStock);
   expect(checkedMenu).toContain(copy.item.move);
 
   // The server has the same state.
@@ -230,7 +230,7 @@ test("out of stock, then Move or Copy from the offer: the other list has no badg
   const { to, fromId, toId } = await twoLists(page, ["Basil", "Limes"]);
 
   // Move from the offer.
-  await itemAction(page, "Basil", copy.item.outOfStock);
+  await itemAction(page, "Basil", copy.item.markOutOfStock);
   await expect(badge(page, "Basil")).toBeVisible();
   await toast(page, copy.item.markedOutOfStock("Basil"))
     .getByRole("button", { name: copy.item.move })
@@ -239,7 +239,7 @@ test("out of stock, then Move or Copy from the offer: the other list has no badg
   await expect(item(page, "Basil")).toHaveCount(0);
 
   // Copy from the offer: the item stays out of stock on this list.
-  await itemAction(page, "Limes", copy.item.outOfStock);
+  await itemAction(page, "Limes", copy.item.markOutOfStock);
   await toast(page, copy.item.markedOutOfStock("Limes"))
     .getByRole("button", { name: copy.item.copy })
     .click();

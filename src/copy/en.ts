@@ -38,6 +38,17 @@ const whoAsked = (others: string[], start = false) =>
       : "everyone"
     : andList.format(others);
 
+/**
+ * Who a delete affects: "", " for you and Sam", or " for everyone" (more
+ * than three other users). `others` are the names of the other users.
+ */
+const forWho = (others: string[]) =>
+  others.length === 0
+    ? ""
+    : others.length > 3
+      ? " for everyone"
+      : ` for ${andList.format(["you", ...others])}`;
+
 /** "“Costco” list", or "“Costco” and “Target” lists". */
 const listNames = (lists: string[]) =>
   `${andList.format(lists.map(q))} ${plural(lists.length, { one: "list", other: "lists" })}`;
@@ -110,14 +121,14 @@ export const en = {
     intro: "Sign in to see the lists you share.",
     button: "Sign in with Google",
     opening: "Opening Google…",
-    emailNotAllowed: `This Google account can’t use ${APP_NAME}. Sign in with the account you use for the lists.`,
-    failed: "Sign-in didn’t finish. Try again.",
+    emailNotAllowed: `This Google account doesn’t have access to ${APP_NAME}. Try a different account.`,
+    failed: "Couldn’t sign you in. Try again.",
   },
 
   offline: {
     title: "Offline",
     heading: "You’re offline",
-    body: "This page isn’t saved on this device yet. Your lists are, and changes you make sync when you’re back online.",
+    body: "This page isn’t available offline yet. Your lists are, and any changes you make will sync when you’re back online.",
     goToLists: "Go to your lists",
   },
 
@@ -138,7 +149,7 @@ export const en = {
 
   header: {
     /** The avatar button that opens the menu of the user. */
-    menu: (name: string) => `Menu of ${name}`,
+    menu: (name: string) => `Account menu for ${name}`,
     settings: "Settings",
     /**
      * The top of the menu of the user: one at random, a new one at each
@@ -161,9 +172,9 @@ export const en = {
     signedInAs: "Signed in as",
     signOut: "Sign out",
     /** Sign-out with ops that did not sync (#115). */
-    signOutPendingTitle: "Sign out with changes that didn’t sync?",
+    signOutPendingTitle: "Sign out with unsynced changes?",
     signOutPendingBody: (n: number) =>
-      `${plural(n, { one: `${n} change`, other: `${n} changes` })} on this device didn’t sync. If you sign out now, ${plural(n, { one: "it’s", other: "they’re" })} lost.`,
+      `${plural(n, { one: `${n} change`, other: `${n} changes` })} on this device ${plural(n, { one: "hasn’t", other: "haven’t" })} synced yet. If you sign out now, ${plural(n, { one: "it’ll", other: "they’ll" })} be lost.`,
     /** The server did not end the session: nothing was deleted (#181). */
     signOutFailed:
       "You’re still signed in. Connect to the internet and try again.",
@@ -187,16 +198,16 @@ export const en = {
     message: "A new version of the app is ready.",
   },
 
-  /** The error boundary of the app (#147). */
   /** The page of a path that is not there, or not for this user (#201). */
   notFound: {
     message: "This page isn’t available.",
     home: "Go to your lists",
   },
 
+  /** The error boundary of the app (#147). */
   pageError: {
     message:
-      "This page stopped working. Your lists and changes are still on this device.",
+      "Something went wrong on this page. Your lists and changes are safe on this device.",
     retry: "Try again",
   },
 
@@ -204,11 +215,11 @@ export const en = {
     heading: "Lists",
     /** The label of the sidebar on a large screen. */
     sidebar: "All lists",
-    empty: "No lists yet. Make one for each store you go to.",
-    pickOne: "Select a list, or make a new one.",
+    empty: "No lists yet. Create one for each store you go to.",
+    pickOne: "Select a list, or create a new one.",
     /** A write on this device failed (#184). The form is clear already. */
     createFailed: (name: string) =>
-      `The ${q(name)} list wasn’t saved on this device. Make it again.`,
+      `Couldn’t create the ${q(name)} list. Try again.`,
     /** The unchecked items of a list. */
     remaining: (n: number) => items(n),
     nothingToGet: "Nothing to get",
@@ -216,7 +227,7 @@ export const en = {
     summaryPending: "Summary is updating",
     /** The unchecked items of a short list, for example "Milk and Eggs". */
     names: (names: string[]) => andList.format(names),
-    more: (name: string) => `More for ${name}`,
+    more: (name: string) => `More options for ${name}`,
     newName: "New list name",
     newPlaceholder: "New list",
     create: "Create",
@@ -231,17 +242,10 @@ export const en = {
      * `total` counts all the items of the list, checked or not. `others` are
      * the names of the other users. More than three become "everyone".
      */
-    deleteBody: (total: number, others: string[]) => {
-      const who =
-        others.length === 0
-          ? ""
-          : others.length > 3
-            ? " for everyone"
-            : ` for ${andList.format(others)} too`;
-      return total > 0
-        ? `It has ${items(total)}. ${plural(total, { one: "It’ll", other: "They’ll" })} be deleted${who}.`
-        : `It’ll be deleted${who}.`;
-    },
+    deleteBody: (total: number, others: string[]) =>
+      total > 0
+        ? `This deletes the list and its ${items(total)}${forWho(others)}.`
+        : `This deletes the list${forWho(others)}.`,
     deleted: (name: string) => `Deleted the ${q(name)} list.`,
   },
 
@@ -256,11 +260,9 @@ export const en = {
       const only = "Only you will see it, and it won’t send notifications.";
       if (others.length === 0) return only;
       const who = andList.format(others);
-      const theirs =
-        added > 0
-          ? ` That includes the ${items(added)} that ${who} added.`
-          : "";
-      return `${only} ${who} won’t see it anymore.${theirs}`;
+      return added > 0
+        ? `${only} ${who} won’t see it anymore, including the ${items(added)} they added.`
+        : `${only} ${who} won’t see it anymore.`;
     },
     makePrivateConfirm: "Make private",
     shareTitle: (name: string) => `Share the ${q(name)} list?`,
@@ -280,8 +282,7 @@ export const en = {
   ask: {
     /** The menu item names nobody: there can be many people. */
     menu: "Ask to add items",
-    title: (others: string[]) =>
-      `Ask ${whoAsked(others)} to add items to these lists`,
+    title: (others: string[]) => `Ask ${whoAsked(others)} to add items`,
     lists: "Lists",
     placeholder: "Select lists",
     /** A list that this device asked about in the cooldown. */
@@ -305,7 +306,7 @@ export const en = {
     olderItems: "Older items",
     actions: "List actions",
     notificationsFailed:
-      "Notifications for this list didn’t change. Try again.",
+      "Couldn’t update notifications for this list. Try again.",
     checkAll: "Check all",
     uncheckAll: "Uncheck all",
     deleteChecked: "Delete checked items",
@@ -314,20 +315,26 @@ export const en = {
     unchecked: (n: number) => `Unchecked ${items(n)}.`,
     deletedChecked: (n: number) => `Deleted ${items(n)}.`,
     deleteCheckedTitle: (n: number, list: string) =>
-      `Delete ${items(n)} checked off ${q(list)}?`,
+      `Delete ${plural(n, { one: `${n} checked item`, other: `${n} checked items` })} from ${q(list)}?`,
     deleteCheckedConfirm: "Delete",
-    deleteCheckedBody: "They go from the list for both of you.",
+    /** `others`: the other users who see the list. None for a private list. */
+    deleteCheckedBody: (n: number, others: string[]) =>
+      others.length === 0
+        ? `${plural(n, { one: "It’ll", other: "They’ll" })} be removed from the list.`
+        : `${plural(n, { one: "It’ll", other: "They’ll" })} be removed${forWho(others)}.`,
   },
 
   item: {
     /** The "…" menu of an item row (#131). */
-    more: (name: string) => `More for ${name}`,
+    more: (name: string) => `More options for ${name}`,
     edit: "Edit",
     move: "Move",
     copy: "Copy",
-    /** The menu item, and the badge on the row. */
+    /** The badge on the row. */
     outOfStock: "Out of stock",
-    inStock: "In stock",
+    /** The menu items. */
+    markOutOfStock: "Mark out of stock",
+    markInStock: "Mark in stock",
     /** The menu item of an item with a URL (#140). It opens a new tab. */
     visitPage: "Visit page",
     /** Screen reader text before the host of the URL on the row. */
@@ -341,7 +348,7 @@ export const en = {
     copyOnList: (name: string, list: string) =>
       `${q(name)} is already on the ${q(list)} list.`,
     copyUnchecked: (name: string, list: string) =>
-      `${q(name)} was already on the ${q(list)} list. It’s unchecked now.`,
+      `${q(name)} was already on the ${q(list)} list, so it’s unchecked now.`,
     /** After "Out of stock": the toast offers Move and Copy. */
     markedOutOfStock: (name: string) =>
       `${q(name)} is out of stock. Get it at another store?`,
@@ -353,7 +360,8 @@ export const en = {
     /** Screen reader text before the quantity badge. */
     quantityPrefix: "quantity ",
     quantity: (n: number) => `×${n}`,
-    editing: (names: string[]) => `${names.join(", ")} is editing…`,
+    editing: (names: string[]) =>
+      `${andList.format(names)} ${plural(names.length, { one: "is", other: "are" })} editing…`,
     added: (who: string, when: string) => `Added by ${who} · ${when}`,
     updated: (who: string, when: string) => `Updated by ${who} · ${when}`,
     /** The automatic delete of an old checked item (#112). Local calendar days. */
@@ -374,13 +382,12 @@ export const en = {
     add: "Add",
     quantity: "Quantity",
     url: "URL",
-    urlPlaceholder: "For example, a link to the product page",
+    urlPlaceholder: "Link to the product page",
     notes: "Notes",
-    notesPlaceholder:
-      "For example, brand, size, acceptable substitutions, etc.",
-    checkedTitle: (name: string) => `Already on the list. Uncheck ${q(name)}?`,
+    notesPlaceholder: "Brand, size, substitutes…",
+    checkedTitle: (name: string) => `${q(name)} is already checked off`,
     checkedConfirm: "Uncheck",
-    checkedBody: "It’s checked off. Uncheck it to get it again.",
+    checkedBody: "Uncheck it to add it back to your list.",
     /** The user typed a new quantity, new notes, a new URL, or more. */
     checkedBodyChanges: (
       quantity: number | undefined,
@@ -388,19 +395,23 @@ export const en = {
     ) => {
       const yours =
         notes && url
-          ? ", with your notes and URL"
+          ? "your notes and URL"
           : notes
-            ? ", with your notes"
+            ? "your notes"
             : url
-              ? ", with your URL"
+              ? "your URL"
               : "";
-      return quantity === undefined
-        ? `It’s checked off. Uncheck it to get it again${yours}.`
-        : `It’s checked off. Uncheck it to get ×${quantity}${yours}.`;
+      if (quantity === undefined) {
+        return yours === ""
+          ? "Uncheck it to add it back to your list."
+          : `Uncheck it to add it back to your list, with ${yours}.`;
+      }
+      return yours === ""
+        ? `Uncheck it and change the quantity to ×${quantity}.`
+        : `Uncheck it and change the quantity to ×${quantity}, with ${yours}.`;
     },
     /** A write on this device failed. The form is clear already. */
-    failed: (name: string) =>
-      `${q(name)} wasn’t saved on this device. Add it again.`,
+    failed: (name: string) => `Couldn’t add ${q(name)}. Try again.`,
     /** A paste of many lines (#184): one item for each line. */
     pasted: (added: number, unchecked: number, onList: number) =>
       [
@@ -419,11 +430,11 @@ export const en = {
         .filter(Boolean)
         .join(" "),
     /** A write of a paste failed. Some items can be on the list. */
-    pasteFailed: "Some items weren’t saved on this device. Paste them again.",
+    pasteFailed: "Some items couldn’t be added. Try pasting them again.",
     duplicateTitle: (name: string) => `${q(name)} is already on the list.`,
     duplicateConfirm: "Add more",
     duplicateBody: (add: number, total: number) =>
-      `Add ${add} more? Then it’s ×${total}.`,
+      `Add ${add} more, for a total of ×${total}?`,
   },
 
   itemSheet: {
@@ -431,10 +442,11 @@ export const en = {
     name: "Name",
     quantity: "Quantity",
     url: "URL",
-    urlPlaceholder: "For example, a link to the product page",
+    urlPlaceholder: "Link to the product page",
     notes: "Notes",
     /** The item went from the list (a delete or a move on another device). */
-    gone: (name: string) => `${q(name)} isn’t on this list anymore.`,
+    gone: (name: string) =>
+      `${q(name)} isn’t on this list anymore. Someone moved or deleted it.`,
   },
 
   /**
@@ -457,11 +469,11 @@ export const en = {
     title: "Store sections",
     count: (n: number) =>
       plural(n, { one: `${n} section`, other: `${n} sections` }),
-    settingsHint: "Used to group grocery items together in a list.",
+    settingsHint: "Group grocery items on your lists by store section.",
     manage: "Edit sections",
     back: "Settings",
     intro:
-      "Sections are used to group grocery items together in a list. Adding, editing, or deleting a section will categorize the items again.",
+      "Sections group grocery items on your lists by where they are in the store. When you add, edit, or delete a section, AI sorts the items again.",
     add: "Add section",
     addTitle: "Add section",
     editTitle: (label: string) => `Edit ${q(label)}`,
@@ -470,17 +482,16 @@ export const en = {
     nameTaken: (label: string) =>
       `There’s already a section named ${q(label)}.`,
     hints: "Example products",
-    hintsHint:
-      "This helps the AI identify which products belong in this section.",
+    hintsHint: "These help AI sort items into this section.",
     hintsPlaceholder: "Add one or more products",
     /** The badge of a row: the items in the section now. */
     items: (n: number) => plural(n, { one: `${n} item`, other: `${n} items` }),
-    empty: "There are no sections. Items aren’t grouped until you add one.",
+    empty: "No sections yet. Add one to group items on your lists.",
     delete: "Delete section",
     deleted: (label: string, n: number) =>
       n === 0
         ? `Deleted ${q(label)}.`
-        : `Deleted ${q(label)}. Claude will sort its ${plural(n, { one: "item", other: `${n} items` })} again.`,
+        : `Deleted ${q(label)}. AI will sort its ${plural(n, { one: "item", other: `${n} items` })} again.`,
   },
 
   presence: {
@@ -497,7 +508,7 @@ export const en = {
     loading: "Loading the list",
     heading: "Lists",
     private: "Private",
-    noLists: "No lists yet. Ask Claude to make one.",
+    noLists: "No lists yet. Ask your assistant to make one.",
     empty: "Nothing on this list yet. Add the first item below.",
     allChecked: "Everything is checked off.",
     /** The unchecked items of a list, in the index (an old output). */
@@ -505,7 +516,7 @@ export const en = {
       n === 0 ? "Nothing to get" : `${items(n)} to get`,
     /** A tap on a list in the index: a message in the chat (#204). */
     showList: (name: string) => `Show the ${q(name)} shopping list.`,
-    messageFailed: "Claude didn’t get the message. Try again.",
+    messageFailed: "Couldn’t send the message. Try again.",
     /** The undo card after a delete through Claude (#207). */
     receipt: {
       deletedItems: (n: number, list: string) =>
@@ -537,8 +548,8 @@ export const en = {
     /** The fold of the checked items. */
     checked: (n: number) => `Checked (${n})`,
     quantity: (name: string) => `Quantity of ${name}`,
-    fewer: (name: string) => `Fewer ${name}`,
-    more: (name: string) => `More ${name}`,
+    fewer: (name: string) => `Decrease quantity of ${name}`,
+    more: (name: string) => `Increase quantity of ${name}`,
     edit: (name: string) => `Edit ${name}`,
     /** Screen reader text before the host of the link of an item. */
     linkFor: (name: string) => `Page for ${name}: `,
@@ -577,16 +588,17 @@ export const en = {
 
   stepper: {
     /** The − and + buttons of a number input. */
-    decrement: "Fewer",
-    increment: "More",
+    decrement: "Decrease",
+    increment: "Increase",
   },
 
   toasts: {
-    rejected: (reason: string) => `A change didn’t save: ${reason}.`,
+    rejected: (reason: string) =>
+      `A change couldn’t be saved because ${reason}.`,
     /** A reason that this version of the app does not know. */
-    rejectedGeneral: "A change didn’t save.",
+    rejectedGeneral: "A change couldn’t be saved.",
     /** A write on this device failed (#184), for example a full disk. */
-    writeFailed: "The change wasn’t saved on this device. Try again.",
+    writeFailed: "Couldn’t save your change. Try again.",
     /** An add or a move to a list that someone deleted while you were offline. */
     listDeletedAdd: (list: string, item: string) =>
       `The ${q(list)} list was deleted, so ${q(item)} wasn’t added.`,
@@ -613,16 +625,16 @@ export const en = {
       item_not_found: "the item doesn’t exist anymore",
       item_exists: "that item already exists",
       clock_ahead: "this device’s clock is wrong",
-      op_conflict: "it conflicts with a change from another person",
+      op_conflict: "someone else changed it at the same time",
       not_owner: "only the person who made the list can change that",
       privacy_mismatch: "items can’t move between private and shared lists",
       section_not_found: "the section doesn’t exist anymore",
       section_exists: "there’s already a section with that name",
       not_admin: "only an admin can change the store sections",
-      invalid: "the change wasn’t valid",
+      invalid: "something about it wasn’t valid",
     },
     mergedUnchecked: (name: string) =>
-      `${q(name)} was already on the list. It’s unchecked now.`,
+      `${q(name)} was already on the list, so it’s unchecked now.`,
     merged: (name: string) => `${q(name)} was already on the list.`,
   },
 
@@ -638,25 +650,25 @@ export const en = {
     thisDevice: "This device",
     pushNotConfigured: "Notifications aren’t set up on the server yet.",
     pushNeedsInstall:
-      "On iPhone and iPad, notifications work only in the app on your Home Screen. In Safari, tap Share, then Add to Home Screen. Open the app from there and come back to this page.",
+      "On iPhone and iPad, notifications only work when you open the app from your Home Screen. In Safari, tap Share, then Add to Home Screen. Then open the app from there and come back here.",
     pushUnsupported: "This browser can’t get notifications.",
     pushBlocked:
       "Notifications are blocked for this app. Allow them in your browser or system settings, then come back.",
-    pushOn:
-      "This device gets a notification when the other person changes a list.",
-    pushOffer: "Get a notification when the other person changes a list.",
+    pushOn: "This device gets a notification when someone else changes a list.",
+    pushOffer:
+      "Get a notification on this device when someone else changes a list.",
     enablePush: "Enable notifications",
-    enableFailed: "Notifications couldn’t be turned on. Try again.",
-    deviceFailed: "The device didn’t change. Try again.",
-    removeFailed: "The device wasn’t removed. Try again.",
+    enableFailed: "Couldn’t turn on notifications. Try again.",
+    deviceFailed: "Couldn’t update this device. Try again.",
+    removeFailed: "Couldn’t remove the device. Try again.",
     devices: "Your devices",
-    noDevices: "No device gets notifications yet.",
+    noDevices: "None of your devices get notifications yet.",
     unnamedDevice: "Unnamed device",
     currentDevice: "This device",
     deviceSwitch: (device: string) => `Notifications on ${device}`,
     /** The server turned the device off after 7 days of failed pushes. */
     notDelivering:
-      "Not delivering. Notifications failed for 7 days. Turn it on to try again.",
+      "Paused after 7 days of failed notifications. Turn it back on to try again.",
     on: "On",
     off: "Off",
     removeDevice: (device: string) => `Remove ${device}`,
@@ -665,45 +677,44 @@ export const en = {
       `Sent a test notification to ${plural(n, { one: `${n} device`, other: `${n} devices` })}.`,
     testUndelivered:
       "The test notification didn’t reach your devices. Try again later.",
-    testNoDevices: "No device has notifications on.",
-    testFailed: "The test notification didn’t send.",
+    testNoDevices: "None of your devices have notifications turned on.",
+    testFailed: "Couldn’t send the test notification. Try again.",
     lists: "List notifications",
     listsHint:
       "Turn off a list to mute its push notifications on all your devices.",
-    listSwitch: (list: string) => `Notifications about ${list}`,
+    listSwitch: (list: string) => `Notifications for ${list}`,
     /** The display name (#212). */
     profile: "Profile",
     displayName: "Display name",
-    displayNameHint:
-      "This is the name the other people in this app will see, including in notifications.",
-    displayNameSaved: "Your name is saved.",
-    displayNameFailed: "Your name didn’t change. Try again.",
+    displayNameHint: "The name other people see, including in notifications.",
+    displayNameSaved: "Name saved.",
+    displayNameFailed: "Couldn’t save your name. Try again.",
     screen: "Screen",
     keepScreenOn: "Keep screen on",
     keepScreenOnHint:
-      "While the app is open, so you can see your list in the store. Only on this device.",
+      "Keeps the screen awake while the app is open, so your list stays visible in the store. Only on this device.",
     keepScreenOnUnsupported: "This browser can’t keep the screen on.",
-    keepScreenOnFailed: "The screen can’t stay on right now.",
+    keepScreenOnFailed: "Couldn’t keep the screen on right now.",
     connectedApps: "Connected apps",
     noApps:
-      "No apps are connected. Connect Claude to add and check off items for you.",
+      "No apps are connected. Connect an AI assistant to add and check off items for you.",
     appUsage: (host: string, connected: string, lastUsed: string | null) =>
       lastUsed === null
         ? `${host} · Connected ${connected}`
         : `${host} · Connected ${connected} · Last used ${lastUsed}`,
     connectorUrl: "Connector URL",
     connectorUrlHint:
-      "To connect Claude, add a custom connector in Claude’s settings with this URL.",
+      "To connect an AI assistant, like Claude or ChatGPT, add a custom connector with this URL in its settings.",
     copyUrl: "Copy URL",
     copied: "Copied the URL.",
-    copyFailed: "Can’t copy the URL. Select it and copy it.",
+    copyFailed: "Couldn’t copy. Select the URL and copy it manually.",
     disconnect: "Disconnect",
     disconnectApp: (app: string) => `Disconnect ${app}`,
     disconnectTitle: (app: string) => `Disconnect ${app}?`,
     disconnectBody:
-      "It can’t see or change your lists until you connect it again.",
+      "It won’t be able to see or change your lists until you reconnect it.",
     disconnected: (app: string) => `Disconnected ${app}.`,
-    disconnectFailed: "The app didn’t disconnect. Try again.",
+    disconnectFailed: "Couldn’t disconnect the app. Try again.",
   },
 
   devices: {
@@ -743,7 +754,7 @@ export const en = {
       offline: "Stay connected when you aren’t using it",
     },
     attribution:
-      "Its changes show as yours, with the name of the AI assistant. You can disconnect it at any time in Settings.",
+      "Its changes show under your name, labeled with the assistant (for example, “Sam using Claude”). You can disconnect it anytime in Settings.",
     connect: "Connect",
     dontConnect: "Don’t connect",
     failed:
@@ -770,7 +781,7 @@ export const en = {
       addItem: (e: PushEvent) =>
         `${e.who} added ${q(e.item)} to the ${q(e.list)} list.`,
       updateItem: (e: PushEvent) =>
-        `${e.who} updated ${q(e.item)} in the ${q(e.list)} list.`,
+        `${e.who} updated ${q(e.item)} on the ${q(e.list)} list.`,
       deleteItem: (e: PushEvent) =>
         `${e.who} removed ${q(e.item)} from the ${q(e.list)} list.`,
       restoreItem: (e: PushEvent) =>
@@ -778,19 +789,19 @@ export const en = {
       check: (e: PushEvent) =>
         `${e.who} checked ${q(e.item)} off the ${q(e.list)} list.`,
       uncheck: (e: PushEvent) =>
-        `${e.who} unchecked ${q(e.item)} in the ${q(e.list)} list.`,
+        `${e.who} unchecked ${q(e.item)} on the ${q(e.list)} list.`,
       moveItem: (e: PushEvent) =>
         `${e.who} moved ${q(e.item)} from the ${q(e.fromList)} list to the ${q(e.list)} list.`,
       clearChecked: (e: PushEvent) =>
         `${e.who} deleted the checked items from the ${q(e.list)} list.`,
       uncheckAll: (e: PushEvent) =>
-        `${e.who} unchecked everything in the ${q(e.list)} list.`,
+        `${e.who} unchecked everything on the ${q(e.list)} list.`,
       checkAll: (e: PushEvent) =>
         `${e.who} checked everything off the ${q(e.list)} list.`,
       markOutOfStock: (e: PushEvent) =>
-        `${e.who} marked ${q(e.item)} as out of stock in the ${q(e.list)} list.`,
+        `${e.who} marked ${q(e.item)} as out of stock on the ${q(e.list)} list.`,
       markInStock: (e: PushEvent) =>
-        `${e.who} marked ${q(e.item)} as in stock in the ${q(e.list)} list.`,
+        `${e.who} marked ${q(e.item)} as in stock on the ${q(e.list)} list.`,
       // Only a share sends a push: a private list sends none (#154).
       setListPrivate: (e: PushEvent) =>
         `${e.who} shared the ${q(e.list)} list.`,
