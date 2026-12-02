@@ -60,7 +60,7 @@ export function InboxMenu() {
         id="inbox-trigger"
         appearance="plain"
         variant="neutral"
-        size="s"
+        size="m"
         className="inbox-trigger"
       >
         <wa-icon
