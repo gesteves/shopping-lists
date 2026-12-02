@@ -83,7 +83,12 @@ async function showTool(
   token: string,
   name: string,
   args: Record<string, unknown>,
-  options: { fullscreen?: boolean; sameOrigin?: boolean } = {},
+  options: {
+    fullscreen?: boolean;
+    sameOrigin?: boolean;
+    hostName?: string;
+    refuseMessages?: boolean;
+  } = {},
 ) {
   const res = await mcpCall(page.request, token, "tools/call", {
     name,
@@ -224,6 +229,35 @@ test("a tap on a list in the index asks Claude for it (#204)", async ({
   await expect(
     view.getByRole("heading", { level: 1, name: t.heading }),
   ).toBeVisible();
+});
+
+test("the view names a known host, and no assistant for another host (#230)", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const name = `Host ${randomUUID().slice(0, 8)}`;
+  await pushLists(page.request, [{ name, items: ["Apples"] }]);
+  const { accessToken } = await connectClient(page, request, baseURL!);
+  await openHost(page, accessToken);
+
+  for (const [hostName, agent] of [
+    ["Claude", copy.agents.claude],
+    ["e2e-host", null],
+  ] as const) {
+    const view = await showTool(
+      page,
+      accessToken,
+      "list_lists",
+      {},
+      {
+        hostName,
+        refuseMessages: true,
+      },
+    );
+    await view.getByRole("button", { name: `${name} Apples` }).click();
+    await expect(view.getByRole("alert")).toContainText(t.messageFailed(agent));
+  }
 });
 
 /** The names of 10 items, in the order that the view shows them. */

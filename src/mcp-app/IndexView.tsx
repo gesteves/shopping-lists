@@ -8,15 +8,18 @@ const t = copy.mcpApp;
 export function IndexView({
   lists,
   actions,
+  agent,
 }: {
   lists: ViewListRow[];
   actions: ViewActions;
+  /** The name of the host assistant (#230), or null. */
+  agent: string | null;
 }) {
   return (
     <section aria-labelledby="index-heading">
       <h1 id="index-heading">{t.heading}</h1>
       {lists.length === 0 ? (
-        <p className="quiet">{t.noLists}</p>
+        <p className="quiet">{t.noLists(agent)}</p>
       ) : (
         <ul className="lists">
           {lists.map((list) => (

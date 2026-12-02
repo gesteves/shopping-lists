@@ -27,12 +27,20 @@ declare global {
     sentMessages: string[];
     /**
      * Shows the view. With `fullscreen`, the host offers full screen and
-     * gives it when the view asks (#204).
+     * gives it when the view asks (#204). `hostName` is the name of the
+     * host (default "e2e-host", #230). With `refuseMessages`, the host
+     * refuses each chat message.
      */
     startView: (
       html: string,
       result: ToolResult,
-      options?: { fullscreen?: boolean; tool?: string; sameOrigin?: boolean },
+      options?: {
+        fullscreen?: boolean;
+        tool?: string;
+        sameOrigin?: boolean;
+        hostName?: string;
+        refuseMessages?: boolean;
+      },
     ) => Promise<void>;
   }
 }
@@ -55,7 +63,7 @@ window.startView = async (html, result, options = {}) => {
 
   const bridge = new AppBridge(
     null,
-    { name: "e2e-host", version: "1.0.0" },
+    { name: options.hostName ?? "e2e-host", version: "1.0.0" },
     { serverTools: {}, openLinks: {}, updateModelContext: { text: {} } },
     {
       hostContext: {
@@ -79,6 +87,7 @@ window.startView = async (html, result, options = {}) => {
     return { mode };
   };
   bridge.onmessage = async (params) => {
+    if (options.refuseMessages) return { isError: true };
     for (const block of params.content) {
       if (block.type === "text") window.sentMessages.push(block.text);
     }

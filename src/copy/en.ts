@@ -508,7 +508,11 @@ export const en = {
     loading: "Loading the list",
     heading: "Lists",
     private: "Private",
-    noLists: "No lists yet. Ask your assistant to make one.",
+    /** `agent`: the name of the host (#230), or null if it is not known. */
+    noLists: (agent: string | null) =>
+      agent === null
+        ? "No lists yet. Ask your assistant to make one."
+        : `No lists yet. Ask ${agent} to make one.`,
     empty: "Nothing on this list yet. Add the first item below.",
     allChecked: "Everything is checked off.",
     /** The unchecked items of a list, in the index (an old output). */
@@ -516,7 +520,10 @@ export const en = {
       n === 0 ? "Nothing to get" : `${items(n)} to get`,
     /** A tap on a list in the index: a message in the chat (#204). */
     showList: (name: string) => `Show the ${q(name)} shopping list.`,
-    messageFailed: "Couldn’t send the message. Try again.",
+    messageFailed: (agent: string | null) =>
+      agent === null
+        ? "Couldn’t send the message. Try again."
+        : `${agent} didn’t get the message. Try again.`,
     /** The undo card after a delete through Claude (#207). */
     receipt: {
       deletedItems: (n: number, list: string) =>

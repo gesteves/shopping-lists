@@ -10,18 +10,13 @@
 // 3. The name that the client gives: the OAuth client name, else the MCP
 //    clientInfo name. Any client can give any name, thus it is a label
 //    only. Never use the agent for a security decision.
+import { agentOfName } from "@/shared/agent";
 import type { Agent } from "@/shared/ops";
 
 /** The hosts of each agent. A subdomain matches too. */
 const HOSTS: Record<Exclude<Agent, "ai">, readonly string[]> = {
   claude: ["claude.ai", "claude.com", "anthropic.com"],
   chatgpt: ["chatgpt.com", "openai.com"],
-};
-
-/** The names of each agent. Codex is an OpenAI app. */
-const NAMES: Record<Exclude<Agent, "ai">, RegExp> = {
-  claude: /claude|anthropic/i,
-  chatgpt: /chatgpt|openai|codex/i,
 };
 
 const KNOWN = Object.keys(HOSTS) as Exclude<Agent, "ai">[];
@@ -41,12 +36,6 @@ function agentOfUrl(value: string): Agent | null {
       HOSTS[agent].some((h) => host === h || host.endsWith(`.${h}`)),
     ) ?? null
   );
-}
-
-/** The agent of a name, or null. */
-function agentOfName(name: string | null | undefined): Agent | null {
-  if (!name) return null;
-  return KNOWN.find((agent) => NAMES[agent].test(name)) ?? null;
 }
 
 /** The OAuth client of a token, as the `oauth_clients` row has it. */
