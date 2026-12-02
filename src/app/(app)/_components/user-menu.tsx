@@ -115,8 +115,8 @@ export function UserMenu({
               ref={greeting as never}
               mode="unique"
             >
-              {copy.header.greetings(name).map((text) => (
-                <span key={text} suppressHydrationWarning>
+              {copy.header.greetings(name).map(({ lang, dir, text }) => (
+                <span key={lang} lang={lang} dir={dir} suppressHydrationWarning>
                   {text}
                 </span>
               ))}
