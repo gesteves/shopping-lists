@@ -42,7 +42,12 @@ export interface NotifierOptions {
    * The text for the events. #17 and #89 give a Claude summary. The default
    * is the fixed fallback.
    */
-  summarize?: (events: ActivityEvent[], actorName: string) => Promise<string>;
+  summarize?: (
+    events: ActivityEvent[],
+    actorName: string,
+    /** The end that `withSuffix` adds after the text (#232). */
+    suffix?: string | null,
+  ) => Promise<string>;
   /** `ALLOWED_EMAILS`. Only these users get pushes. */
   allowlist?: string;
 }
@@ -510,7 +515,10 @@ export class Notifier {
       return false;
     }
     const text = async (evs: ActivityEvent[]) =>
-      withSuffix(await this.#summarize(evs, reader.who), reader.suffix);
+      withSuffix(
+        await this.#summarize(evs, reader.who, reader.suffix),
+        reader.suffix,
+      );
 
     const muted = new Set(
       db

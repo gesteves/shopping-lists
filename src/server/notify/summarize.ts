@@ -32,8 +32,16 @@ const Summary = z.object({ body: z.string() });
  */
 export const MAX_INPUT_CHANGES = 50;
 
-/** The model input: names only, never emails or IDs. */
-export function summaryInput(events: ActivityEvent[], actorName: string) {
+/**
+ * The model input: names only, never emails or IDs. `suffix` is the end
+ * that `withSuffix` adds after the sentence (#222, #232), thus the model
+ * can write a sentence that the end fits.
+ */
+export function summaryInput(
+  events: ActivityEvent[],
+  actorName: string,
+  suffix: string | null = null,
+) {
   const shown = events.slice(0, MAX_INPUT_CHANGES);
   const rest = events.slice(MAX_INPUT_CHANGES);
   const types: Record<string, number> = {};
@@ -43,6 +51,7 @@ export function summaryInput(events: ActivityEvent[], actorName: string) {
   }
   return {
     actor: actorName,
+    ...(suffix && { suffix }),
     ...(rest.length > 0 && { more: { count: rest.length, types } }),
     changes: shown.map((e) => {
       // Only the keys of the type: an add never says "renamed" or "moved".
@@ -93,7 +102,11 @@ export function cleanBody(text: string): string | null {
 export function createSummarizer(options: ClientOptions = {}) {
   const client = claudeClient(options, 10_000);
 
-  return async (events: ActivityEvent[], actorName: string) => {
+  return async (
+    events: ActivityEvent[],
+    actorName: string,
+    suffix: string | null = null,
+  ) => {
     const fallback = renderFallback(events, actorName);
     if (!client) return fallback;
     const result = await requestStructured(client, "push-text", {
@@ -110,7 +123,7 @@ export function createSummarizer(options: ClientOptions = {}) {
       messages: [
         {
           role: "user",
-          content: JSON.stringify(summaryInput(events, actorName)),
+          content: JSON.stringify(summaryInput(events, actorName, suffix)),
         },
       ],
     });

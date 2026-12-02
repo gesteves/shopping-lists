@@ -154,6 +154,14 @@ describe("summaryInput", () => {
     });
   });
 
+  it("sends the end of the sentence, only when there is one (#232)", () => {
+    const events = [ev("addItem", { itemName: "Eggs" })];
+    expect(summaryInput(events, "Sam", "using Claude").suffix).toBe(
+      "using Claude",
+    );
+    expect(summaryInput(events, "Sam")).not.toHaveProperty("suffix");
+  });
+
   it("sends the fields that an update changed", () => {
     const input = summaryInput(
       [ev("updateItem", { itemName: "Eggs", fields: ["notes"] })],
