@@ -33,7 +33,7 @@ describe("renderEvent", () => {
       ],
       [
         ev("updateItem", { itemName: "Milk" }),
-        "Sam updated “Milk” in the “Pierre’s General Store” list.",
+        "Sam updated “Milk” on the “Pierre’s General Store” list.",
       ],
       [
         ev("deleteItem", { itemName: "Milk" }),
@@ -49,7 +49,7 @@ describe("renderEvent", () => {
       ],
       [
         ev("uncheck", { itemName: "Milk" }),
-        "Sam unchecked “Milk” in the “Pierre’s General Store” list.",
+        "Sam unchecked “Milk” on the “Pierre’s General Store” list.",
       ],
       [
         ev("moveItem", {
@@ -65,7 +65,7 @@ describe("renderEvent", () => {
       ],
       [
         ev("uncheckAll", { count: 3 }, list),
-        "Sam unchecked everything in the “Pierre’s General Store” list.",
+        "Sam unchecked everything on the “Pierre’s General Store” list.",
       ],
       [
         ev("checkAll", { count: 3 }, list),
@@ -73,11 +73,11 @@ describe("renderEvent", () => {
       ],
       [
         ev("markOutOfStock", { itemName: "Milk" }),
-        "Sam marked “Milk” as out of stock in the “Pierre’s General Store” list.",
+        "Sam marked “Milk” as out of stock on the “Pierre’s General Store” list.",
       ],
       [
         ev("markInStock", { itemName: "Milk" }),
-        "Sam marked “Milk” as in stock in the “Pierre’s General Store” list.",
+        "Sam marked “Milk” as in stock on the “Pierre’s General Store” list.",
       ],
     ];
     for (const [event, text] of cases)

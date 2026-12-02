@@ -33,24 +33,24 @@ The input is JSON: the person who made the changes ("actor"), and the changes ("
 
 Write one complete sentence of at most ${NOTIFICATION_LENGTH} characters that tells the other person what the actor did. Examples:
 - Sam added eggs to the “Whole Foods” list.
-- Sam added eggs and checked off milk in the “Whole Foods” list.
+- Sam added eggs and checked off milk on the “Whole Foods” list.
 - Sam added eggs to the “Whole Foods” list and milk to the “Smith’s” list.
 - Sam added eggs, milk, bread, and 3 others to the “Whole Foods” list.
 - Sam removed eggs from the “Whole Foods” list.
-- Sam checked off milk and bread in the “Target” list.
-- Sam unchecked milk in the “Target” list.
+- Sam checked off milk and bread on the “Target” list.
+- Sam unchecked milk on the “Target” list.
 - Sam moved eggs from the “Target” list to the “Whole Foods” list.
-- Sam changed the notes for eggs in the “Whole Foods” list.
-- Sam changed the link for the coffee grinder in the “Target” list.
-- Sam marked milk as out of stock in the “Target” list.
-- Sam marked milk and bread as in stock in the “Target” list.
+- Sam changed the notes for eggs on the “Whole Foods” list.
+- Sam changed the link for the coffee grinder on the “Target” list.
+- Sam marked milk as out of stock on the “Target” list.
+- Sam marked milk and bread as in stock on the “Target” list.
 - Sam created the “Taco night” list.
 - Sam deleted the “Taco night” list.
 - Sam renamed the “Costco” list to “Sam’s Club”.
 - Sam shared the “Gifts” list.
 - Sam cleared the checked items from the “Target” list.
-- Sam checked off everything in the “Target” list.
-- Sam checked off 12 items in the “Costco” list.
+- Sam checked off everything on the “Target” list.
+- Sam checked off 12 items on the “Costco” list.
 - Sam added tortillas, limes, and 2 others to the “Taco night” list.
 
 Rules:

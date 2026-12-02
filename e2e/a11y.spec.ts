@@ -66,10 +66,10 @@ test("the main screens pass axe in light and dark", async ({ page }) => {
     .getByRole("button", { name: copy.item.more("Milk"), exact: true })
     .click();
   await expect(
-    page.getByRole("menuitem", { name: copy.item.outOfStock }),
+    page.getByRole("menuitem", { name: copy.item.markOutOfStock }),
   ).toBeVisible();
   await scanSchemes(page, "item menu");
-  await page.getByRole("menuitem", { name: copy.item.outOfStock }).click();
+  await page.getByRole("menuitem", { name: copy.item.markOutOfStock }).click();
   await expect(page.getByRole("checkbox", { name: /^Milk\b/ })).toContainText(
     copy.item.outOfStock,
   );

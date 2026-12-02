@@ -30,15 +30,15 @@ The fallback text, when Claude gives none (#89). Each sentence ends with a perio
 - “[Name] deleted the “[list]” list”
 - “[Name] renamed the “[old]” list to “[new]””
 - “[Name] added “[item]” to the “[list]” list”
-- “[Name] updated “[item]” in the “[list]” list”
+- “[Name] updated “[item]” on the “[list]” list”
 - “[Name] removed “[item]” from the “[list]” list”
 - “[Name] checked “[item]” off the “[list]” list”
-- “[Name] unchecked “[item]” in the “[list]” list”
+- “[Name] unchecked “[item]” on the “[list]” list”
 - “[Name] moved “[item]” from the “[A]” list to the “[B]” list”
 - “[Name] cleared checked items from the “[list]” list”
-- “[Name] unchecked everything in the “[list]” list”
-- “[Name] marked “[item]” as out of stock in the “[list]” list” (#131)
-- “[Name] marked “[item]” as in stock in the “[list]” list” (#131)
+- “[Name] unchecked everything on the “[list]” list”
+- “[Name] marked “[item]” as out of stock on the “[list]” list” (#131)
+- “[Name] marked “[item]” as in stock on the “[list]” list” (#131)
 - “[Name] shared the “[list]” list” (#154: only a share of a private list sends a push)
 - “[Name] would like you to add items to the “[list]” list”, or “… to the “[A]” and “[B]” lists” (#224: a request to add items; always this template, never Claude). Through MCP, the other person gets the same sentence, with no " using [Client]" (owner's choice: it does not fit a request), and the actor gets “[Client] asked [Other] to add items to the “[list]” list for you”. See Requests to add items.
 

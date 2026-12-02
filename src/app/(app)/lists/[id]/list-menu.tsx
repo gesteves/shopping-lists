@@ -211,7 +211,7 @@ export function ListHeader({ view }: { view: ListView }) {
         onConfirm={deleteChecked}
         onClose={() => setClearing(false)}
       >
-        {copy.list.deleteCheckedBody}
+        {copy.list.deleteCheckedBody(checked.length, isPrivate ? [] : others)}
       </ConfirmDialog>
       {!isPrivate && (
         <AskDialog
