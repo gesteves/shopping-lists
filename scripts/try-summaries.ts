@@ -2,8 +2,10 @@
 // summary for two sample lists, for a manual check. A burst through MCP
 // gives two texts (#222): for the other person ("… using Claude.") and for
 // the actor ("Claude … for you."). Needs ANTHROPIC_API_KEY. Each run makes
-// twelve small API calls.
-//   ANTHROPIC_API_KEY=… npm run try:summaries
+// twelve small API calls. It reads .env.local if it exists (#231), and
+// stops if there is no key: without a key, the summarizers give their
+// fallback text, which can look like a bad prompt.
+//   npm run try:summaries
 import { copy } from "../src/copy";
 import { createSummarizer } from "../src/server/notify/summarize";
 import { withSuffix } from "../src/server/notify/templates";
@@ -119,6 +121,13 @@ const lists: { name: string; items: SummaryItem[] }[] = [
 ];
 
 async function main() {
+  if (!process.env.ANTHROPIC_API_KEY) {
+    console.error(
+      "ANTHROPIC_API_KEY is not set. Add it to .env.local or to the environment.",
+    );
+    process.exitCode = 1;
+    return;
+  }
   const summarize = createSummarizer();
   const claude = copy.agents.claude;
   for (const burst of bursts) {
