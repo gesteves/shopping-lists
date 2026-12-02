@@ -1153,7 +1153,7 @@ const MODEL_TOOLS = [
     name: "create_list",
     title: "Create a list",
     description:
-      "Make a new shopping list. Returns its list_id. Fails if a list with the same name exists. A private list is only for the user: the other person does not see it, and it sends no notifications. Use it for a surprise, such as gifts.",
+      "Make a new shopping list. Returns its list_id. Fails if a list with the same name exists. A private list is only for the user: the other people do not see it, and it sends no notifications. Use it for a surprise, such as gifts.",
     scope: "lists:write",
     // A host that supports MCP Apps shows the list (#206).
     view: true,
@@ -1224,7 +1224,7 @@ const MODEL_TOOLS = [
     name: "set_list_private",
     title: "Make a list private or shared",
     description:
-      "Make a list private (only the user sees it and its items, and it sends no notifications), or share it again. Only the person who made the list can. When a list becomes private, it goes away at once for the other person, also the items that they added: confirm with the user first. When it is shared again, the other person sees it with all its items and its history, and gets a notification.",
+      "Make a list private (only the user sees it and its items, and it sends no notifications), or share it again. Only the person who made the list can. When a list becomes private, it goes away at once for the other people, also the items that they added: confirm with the user first. When it is shared again, the other people see it with all its items and its history, and get a notification.",
     scope: "lists:write",
     annotations: write(false, true),
     input: z.object({
@@ -1250,7 +1250,7 @@ const MODEL_TOOLS = [
     name: "delete_list",
     title: "Delete a list",
     description:
-      "Delete a list and all its items, for both people (only for the user, if the list is private). Confirm with the user first.",
+      "Delete a list and all its items, for everyone (only for the user, if the list is private). Confirm with the user first.",
     scope: "lists:write",
     // An undo card in a host that supports MCP Apps (#207).
     view: true,
@@ -1278,7 +1278,7 @@ const MODEL_TOOLS = [
     name: "restore_list",
     title: "Restore a deleted list",
     description:
-      "Bring back a deleted list with all its items, for both people (only for the user, if the list is private): for example, to undo delete_list. A deleted list stays for 30 days, then it is gone. If a list on the lists now has the same name, rename that list first.",
+      "Bring back a deleted list with all its items, for everyone (only for the user, if the list is private): for example, to undo delete_list. A deleted list stays for 30 days, then it is gone. If a list on the lists now has the same name, rename that list first.",
     scope: "lists:write",
     annotations: write(false, true),
     input: z.object({
@@ -1326,7 +1326,7 @@ const MODEL_TOOLS = [
   defineTool({
     name: "ask_to_add",
     title: "Ask to add items",
-    description: `Ask the other person to add what they need to one or more shared lists, for example before the user goes shopping. They get one notification for all the lists: "Sam would like you to add items to the “Costco” list." The notification goes out ${ASK_HOLD_MS / 1000} seconds after the last call, with the lists of all the calls in that time: until then, cancel_ask_to_add can cancel it. Private lists cannot be asked about. Each list can be asked about one time in ${ASK_COOLDOWN_MS / 60_000} minutes: a list asked about in that time is "already_asked", and sends nothing again.`,
+    description: `Ask the other people to add what they need to one or more shared lists, for example before the user goes shopping. They get one notification for all the lists: "Sam would like you to add items to the “Costco” list." The notification goes out ${ASK_HOLD_MS / 1000} seconds after the last call, with the lists of all the calls in that time: until then, cancel_ask_to_add can cancel it. Private lists cannot be asked about. Each list can be asked about one time in ${ASK_COOLDOWN_MS / 60_000} minutes: a list asked about in that time is "already_asked", and sends nothing again.`,
     scope: "lists:write",
     annotations: write(false, false),
     input: z.object({
@@ -1343,7 +1343,7 @@ const MODEL_TOOLS = [
           status: z
             .enum(["asked", "already_asked", "private"])
             .describe(
-              "asked: the other person gets the notification. already_asked: the user asked about this list in the last minutes, thus no new notification. private: a private list, not asked about",
+              "asked: the other people get the notification. already_asked: the user asked about this list in the last minutes, thus no new notification. private: a private list, not asked about",
             ),
         }),
       ),
@@ -1399,7 +1399,7 @@ const MODEL_TOOLS = [
           status: z
             .enum(["canceled", "already_sent", "not_asked"])
             .describe(
-              `canceled: the request did not go out, and now it never goes out. already_sent: the other person got the notification; it cannot be canceled. not_asked: the user did not ask about this list in the last ${ASK_COOLDOWN_MS / 60_000} minutes`,
+              `canceled: the request did not go out, and now it never goes out. already_sent: the other people got the notification; it cannot be canceled. not_asked: the user did not ask about this list in the last ${ASK_COOLDOWN_MS / 60_000} minutes`,
             ),
         }),
       ),
@@ -1626,7 +1626,7 @@ const MODEL_TOOLS = [
     name: "delete_items",
     title: "Delete items",
     description:
-      "Remove items from a list, for both people. Confirm with the user first.",
+      "Remove items from a list, for everyone. Confirm with the user first.",
     scope: "lists:write",
     // An undo card in a host that supports MCP Apps (#207).
     view: true,
@@ -1664,7 +1664,7 @@ const MODEL_TOOLS = [
     name: "restore_items",
     title: "Restore deleted items",
     description:
-      'Bring back deleted items of a list, for both people (only for the user, on a private list): for example, to undo delete_items or clear_checked, or to get back an item that expired. A deleted item stays for 30 days, then it is gone: add it again with add_items. A restored item keeps its checked state, but an item that was checked off 29 days ago or more comes back unchecked: else it expires again. An item whose name is on the list now does not come back. Call get_history with the list and actions ["deleted", "expired"] to find the deleted items.',
+      'Bring back deleted items of a list, for everyone (only for the user, on a private list): for example, to undo delete_items or clear_checked, or to get back an item that expired. A deleted item stays for 30 days, then it is gone: add it again with add_items. A restored item keeps its checked state, but an item that was checked off 29 days ago or more comes back unchecked: else it expires again. An item whose name is on the list now does not come back. Call get_history with the list and actions ["deleted", "expired"] to find the deleted items.',
     scope: "lists:write",
     annotations: write(false, true),
     input: z.object({
@@ -1907,7 +1907,7 @@ const MODEL_TOOLS = [
     name: "clear_checked",
     title: "Delete checked items",
     description:
-      "Delete all checked items from a list, for both people. Confirm with the user first.",
+      "Delete all checked items from a list, for everyone. Confirm with the user first.",
     scope: "lists:write",
     // An undo card in a host that supports MCP Apps (#207).
     view: true,
@@ -1981,7 +1981,7 @@ const MODEL_TOOLS = [
     name: "list_sections",
     title: "List the store sections",
     description:
-      "The store sections, by label, for all lists and both people. Each section has a key, a label, hints (what it has), and the number of items in it now. The app uses the labels and the hints to sort the items. A key does not change when a section is renamed, thus its words can be old: go by the label and the hints.",
+      "The store sections, by label, for all lists and all people. Each section has a key, a label, hints (what it has), and the number of items in it now. The app uses the labels and the hints to sort the items. A key does not change when a section is renamed, thus its words can be old: go by the label and the hints.",
     scope: "lists:read",
     annotations: READ,
     input: z.object({
@@ -2183,7 +2183,7 @@ const MODEL_TOOLS = [
     name: "delete_sections",
     title: "Delete store sections",
     description:
-      "Delete store sections, for all lists and both people. Each item in a deleted section goes back to the section that the app selects, also an item where a person selected that section. restore_sections brings a section back, but not the selections. Confirm with the user first.",
+      "Delete store sections, for all lists and all people. Each item in a deleted section goes back to the section that the app selects, also an item where a person selected that section. restore_sections brings a section back, but not the selections. Confirm with the user first.",
     scope: "lists:write",
     adminOnly: true,
     annotations: write(true, true),
