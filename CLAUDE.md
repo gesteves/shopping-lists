@@ -35,7 +35,7 @@ Use npm. Node 26 or later (`.nvmrc`).
 - `npm run db:generate`: make a migration in `drizzle/` from `src/db/schema.ts`.
 - `npm run db:migrate`: apply the migrations to `DATABASE_PATH` (default `./data/dev.db`). It reads `.env.local` if it exists.
 - `npm run admin -- grant <email>`, `revoke <email>`, or `list`: add or remove an admin, or show the admins (`scripts/admin.mjs`, #200). It opens `DATABASE_PATH` and reads `.env.local` if it exists. The person must sign in one time first. On Fly: `fly ssh console -a <app> -C "node /usr/local/lib/admin.mjs grant <email>"`.
-- `npm run try:summaries`: print the Claude notification text for eight sample bursts (for a burst through MCP, the text of the other person and of the actor, #222), and the list summary for two sample lists. It needs `ANTHROPIC_API_KEY` and makes twelve small API calls.
+- `npm run try:summaries`: print the Claude notification text for eight sample bursts (for a burst through MCP, the text of the other person and of the actor, #222), and the list summary for two sample lists. It reads `ANTHROPIC_API_KEY` from `.env.local` (or the env), stops if there is no key, and makes twelve small API calls.
 
 Copy `.env.example` to `.env.local` and add the values.
 

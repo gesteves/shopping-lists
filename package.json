@@ -18,7 +18,7 @@
     "admin": "node --env-file-if-exists=.env.local scripts/admin.mjs",
     "predev": "npm run assets",
     "assets": "node scripts/build-icons.mjs && node scripts/build-wa-dark.mjs && node scripts/build-base-css.mjs && node scripts/build-mcp-app.mjs",
-    "try:summaries": "tsx --conditions=react-server scripts/try-summaries.ts"
+    "try:summaries": "tsx --env-file-if-exists=.env.local --conditions=react-server scripts/try-summaries.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
