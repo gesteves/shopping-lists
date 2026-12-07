@@ -70,13 +70,13 @@ This project uses Next.js 16, with Cache Components on. Your training data can b
 
 ## Workflow
 
-1. Do one ticket in each session. The tickets are the GitHub Issues. Milestone `v1` is complete. For new work with no issue, open one first.
-2. Find the next ticket: `gh issue list --state open`. Select the lowest number whose dependencies are closed. A ticket with the `priority` label goes first, if its dependencies are closed.
-3. Read the issue, `docs/PLAN.md`, and the comments on the issues it depends on.
-4. Make a branch `NN-slug` (for example, `05-apply-ops`).
-5. Make all acceptance criteria pass. Add tests for each criterion that you can test.
-6. Open a pull request with `Closes #N` in the body.
-7. If your work is different from the plan, write a comment on the issue. If a decision changes, update `docs/PLAN.md` in the same pull request.
+1. Do one task in each session. A task can be a ticket (a GitHub Issue) or a request with no ticket. Milestone `v1` is complete. Not all work needs a ticket: for new work with no issue, ask the user if it needs one. Open one only if the user says yes.
+2. If the user gives no task, find the next ticket: `gh issue list --state open`. Select the lowest number whose dependencies are closed. A ticket with the `priority` label goes first, if its dependencies are closed.
+3. Read `docs/PLAN.md`. For a ticket, also read the issue and the comments on the issues it depends on.
+4. Make a branch `NN-slug` for a ticket (for example, `05-apply-ops`), or `slug` with no ticket.
+5. Make all acceptance criteria (or the request) pass. Add tests for each criterion that you can test.
+6. Open a pull request. For a ticket, put `Closes #N` in the body.
+7. If your work is different from the plan, write a comment on the issue (with no ticket, tell it in the pull request). If a decision changes, update `docs/PLAN.md` in the same pull request.
 
 ## Rules
 
