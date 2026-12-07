@@ -359,15 +359,43 @@ export const en = {
      * Screen readers do not read them. Repeat an emoji to show it more.
      */
     doneEmoji: [
-      "😃",
-      "😄",
-      "😁",
-      "🤩",
-      "😺",
-      "😸",
-      "🙌",
-      "🎉",
-      "✨",
+      // Fruit.
+      "🍇", // grapes
+      "🍉", // watermelon
+      "🍊", // tangerine
+      "🍋", // lemon
+      "🍍", // pineapple
+      "🥭", // mango
+      "🍎", // red apple
+      "🍏", // green apple
+      "🍐", // pear
+      "🍒", // cherries
+      "🍓", // strawberry
+      "🫐", // blueberries
+      "🍅", // tomato
+      // Vegetables.
+      "🥑", // avocado
+      "🥔", // potato
+      "🥕", // carrot
+      "🌽", // ear of corn
+      "🌶️", // hot pepper
+      "🫑", // bell pepper
+      "🥬", // leafy green
+      "🥦", // broccoli
+      "🧄", // garlic
+      "🌰", // chestnut
+      "🫛", // pea pod
+      "🫜", // root vegetable
+      // Prepared food.
+      "🥐", // croissant
+      "🥖", // baguette bread
+      "🥨", // pretzel
+      "🧀", // cheese wedge
+      // Sweets.
+      "🍩", // doughnut
+      "🍪", // cookie
+      "🧁", // cupcake
+      "🥧", // pie
     ] as readonly string[],
     actions: "List actions",
     notificationsFailed:
