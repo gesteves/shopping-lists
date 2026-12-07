@@ -345,6 +345,13 @@ export async function savePullPage(
       }
       // An old server sends no `summaries`: it makes no skeleton (#143).
       await setMetaIfChanged(db, "summaries", page.summaries === true);
+      // An old server sends no `preferences` (#241): keep the last ones.
+      if (page.preferences) {
+        const old = await getMeta(db, "preferences");
+        if (!old || !sameRecord(old, page.preferences)) {
+          await setMeta(db, "preferences", page.preferences);
+        }
+      }
     },
   );
 }

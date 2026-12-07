@@ -795,6 +795,18 @@ export const en = {
       "Keeps the screen awake while the app is open, so your list stays visible in the store. Only on this device.",
     keepScreenOnUnsupported: "This browser can’t keep the screen on.",
     keepScreenOnFailed: "Couldn’t keep the screen on right now.",
+    /** The emoji shower (#241): on or off for all the devices of the user. */
+    animations: "Animations",
+    emojiShower: "Emoji shower",
+    emojiShowerHint:
+      "Drops emoji over the screen when everything on a list is checked off.",
+    /** The device asks for reduced motion: the shower never shows on it. */
+    emojiShowerReducedMotion:
+      "Your device is set to reduce motion, so emoji won’t fall here.",
+    emojiShowerFailed: (on: boolean) =>
+      on
+        ? "Couldn’t turn on the emoji shower. Try again."
+        : "Couldn’t turn off the emoji shower. Try again.",
     connectedApps: "Connected apps",
     noApps:
       "No apps are connected. Connect an AI assistant to add and check off items for you.",

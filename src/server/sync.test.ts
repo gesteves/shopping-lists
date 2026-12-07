@@ -6,6 +6,7 @@ import { admins } from "@/db/schema";
 import { ALEX, SAM, createTestDb } from "@/test/db";
 import { captureLogs } from "@/test/logs";
 import { setListSummary } from "./ops";
+import { setPreferences } from "./preferences";
 import { purgeTombstones } from "./purge";
 import { handlePull, handlePush } from "./sync";
 
@@ -90,6 +91,17 @@ describe("admins in the pull (#200)", () => {
         expect.objectContaining({ id: ALEX.id, admin: true }),
       ]),
     );
+  });
+});
+
+describe("preferences in the pull (#241)", () => {
+  it("sends the preferences of the user who pulls, and a change", async () => {
+    expect((await pull()).preferences).toEqual({ emojiShower: true });
+    setPreferences(SAM.id, { emojiShower: false }, db);
+    expect((await pull()).preferences).toEqual({ emojiShower: false });
+    // The preferences of another user do not change them.
+    setPreferences(ALEX.id, { emojiShower: true }, db);
+    expect((await pull()).preferences).toEqual({ emojiShower: false });
   });
 });
 

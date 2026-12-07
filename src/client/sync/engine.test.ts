@@ -509,6 +509,28 @@ describe("sync", () => {
     expect(await getMeta(db, "summaries")).toBe(false);
   });
 
+  it("keeps the preferences of the user for offline (#241)", async () => {
+    const page: PullResponse = {
+      reset: false,
+      lists: [],
+      items: [],
+      users: [],
+      hlc: null,
+      cursor: 0,
+      hasMore: false,
+      purgedSeq: 0,
+      summaries: false,
+      now: Date.now(),
+    };
+    await savePullPage(db, { ...page, preferences: { emojiShower: false } });
+    expect(await getMeta(db, "preferences")).toEqual({ emojiShower: false });
+    // An older server sends none: the last ones stay.
+    await savePullPage(db, page);
+    expect(await getMeta(db, "preferences")).toEqual({ emojiShower: false });
+    await savePullPage(db, { ...page, preferences: { emojiShower: true } });
+    expect(await getMeta(db, "preferences")).toEqual({ emojiShower: true });
+  });
+
   it("deletes the server layer on a reset", async () => {
     await seed();
     await savePullPage(db, {

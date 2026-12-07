@@ -11,6 +11,7 @@ import {
   sameProgress,
   showerLifetimeMs,
 } from "@/client/emoji-shower";
+import { usePreferences } from "@/client/preferences";
 import { copy } from "@/copy";
 
 interface Burst {
@@ -130,7 +131,8 @@ function runShower(
 /**
  * Emoji fall over the page when a check makes the list complete (#241).
  * Only for decoration: screen readers do not read it, and taps go through.
- * `perSecond`: the emoji that start each second. 0 stops the shower.
+ * `perSecond`: the emoji that start each second. 0 stops the shower. The
+ * setting "Emoji shower" of the user (Settings → General) stops it too.
  */
 export function EmojiShower({
   progress,
@@ -142,6 +144,8 @@ export function EmojiShower({
   const [before, setBefore] = useState(progress);
   const [burst, setBurst] = useState<Burst | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  // On until the preferences are known: that is the default.
+  const enabled = usePreferences()?.emojiShower ?? true;
 
   // Find the change during the render, not in an effect: thus there is no
   // render with the old burst.
@@ -150,6 +154,7 @@ export function EmojiShower({
     if (
       perSecond > 0 &&
       justCompleted(before, progress) &&
+      enabled &&
       !prefersReducedMotion()
     ) {
       setBurst({

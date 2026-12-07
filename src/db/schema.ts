@@ -732,6 +732,24 @@ export const profiles = sqliteTable("profiles", {
     .default(now),
 });
 
+/**
+ * The preferences of a user, for all their devices (#241). No row gives the
+ * defaults (`DEFAULT_PREFERENCES` in src/shared/preferences.ts). Not list
+ * data: `setPreferences()` (src/server/preferences.ts) writes it.
+ */
+export const preferences = sqliteTable("preferences", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(userRef, { onDelete: "cascade" }),
+  /** The emoji shower when a list is all checked off. */
+  emojiShower: integer("emoji_shower", { mode: "boolean" })
+    .notNull()
+    .default(true),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(now),
+});
+
 /** A user gets no push for a list that they muted. */
 export const listMutes = sqliteTable(
   "list_mutes",

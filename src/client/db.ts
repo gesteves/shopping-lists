@@ -11,6 +11,7 @@
 import { Dexie, type EntityTable } from "dexie";
 import type { InboxResponse } from "@/shared/inbox";
 import { nameKey } from "@/shared/names";
+import type { Preferences } from "@/shared/preferences";
 import type { Op } from "@/shared/ops";
 import type { SectionRecord } from "@/shared/sections";
 import type { ItemRecord, ListRecord, UserRecord } from "@/shared/sync";
@@ -89,6 +90,8 @@ export interface MetaValues {
   viewStale: true;
   /** The last answer of GET /api/inbox (#214), for the bell offline. */
   inbox: InboxResponse;
+  /** The preferences of the user from the last pull (#241), for offline. */
+  preferences: Preferences;
 }
 
 export interface MetaEntry<K extends keyof MetaValues = keyof MetaValues> {

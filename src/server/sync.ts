@@ -13,6 +13,7 @@ import {
 import { readJson } from "./json";
 import { elapsed, log } from "./log";
 import { applyOps, type Actor, type ApplyOptions } from "./ops";
+import { readPreferences } from "./preferences";
 import { readChanges, readSeqState, readUsers } from "./queries";
 import { readSectionRecords, sectionsTag } from "./sections/catalog";
 import { summaryWorkerRunning } from "./summary/worker";
@@ -164,6 +165,7 @@ export function handlePull(
       summaries: options.summaries ?? summaryWorkerRunning(),
       sections: tag === knownTag ? null : sections,
       sectionsTag: tag,
+      preferences: readPreferences(userId, tx),
     };
   });
   // A pull with no changes is routine: each poke and each focus makes one.

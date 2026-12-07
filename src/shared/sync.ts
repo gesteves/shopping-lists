@@ -5,6 +5,7 @@ import { z } from "zod";
 import { NODE_PATTERN } from "./hlc";
 import { opSchema, type Agent, type Via } from "./ops";
 import type { SectionRecord } from "./sections";
+import type { Preferences } from "./preferences";
 
 /** The most ops in one push. The client sends more in a new push. */
 export const MAX_PUSH_OPS = 200;
@@ -218,4 +219,9 @@ export interface PullResponse {
   sections?: SectionRecord[] | null;
   /** The tag of the sections of the server. Send it in the next pull. */
   sectionsTag?: string;
+  /**
+   * The preferences of the user who pulls (#241), in each page. An older
+   * server sends none.
+   */
+  preferences?: Preferences;
 }
