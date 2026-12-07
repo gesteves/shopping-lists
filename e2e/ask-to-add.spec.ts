@@ -95,9 +95,11 @@ test("asks Haley to add items to two shared lists", async ({
   await expect(ask.getByRole("listbox")).toBeHidden();
   await ask.getByRole("button", { name: copy.ask.send, exact: true }).click();
   await expect(ask).toBeHidden();
+  // Find the toast item: the live region of the toasts has the same text
+  // for a short time.
   await expect(
-    page.getByText(copy.ask.sent(HALEY, [costcoName, targetName]), {
-      exact: true,
+    page.locator("wa-toast-item", {
+      hasText: copy.ask.sent(HALEY, [costcoName, targetName]),
     }),
   ).toBeVisible();
 
