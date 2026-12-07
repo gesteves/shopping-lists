@@ -354,6 +354,21 @@ export const en = {
     checkedItems: "Checked items",
     /** The checked items that the server deletes soon (#112). */
     olderItems: "Older items",
+    /**
+     * The emoji that fall when a check makes the list complete (#241).
+     * Screen readers do not read them. Repeat an emoji to show it more.
+     */
+    doneEmoji: [
+      "😃",
+      "😄",
+      "😁",
+      "🤩",
+      "😺",
+      "😸",
+      "🙌",
+      "🎉",
+      "✨",
+    ] as readonly string[],
     actions: "List actions",
     notificationsFailed:
       "Couldn’t update notifications for this list. Try again.",

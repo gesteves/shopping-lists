@@ -22,6 +22,7 @@ import { copy } from "@/copy";
 import { daysLeft, expiresAt } from "@/shared/expiry";
 import type { ItemRecord } from "@/shared/sync";
 import { AddBar } from "./add-bar";
+import { EmojiShower } from "./emoji-shower";
 import { ItemRow } from "./item-row";
 import { ItemSheet } from "./item-sheet";
 import { ListPicker, pickTargets, type PickMode } from "./list-picker";
@@ -95,6 +96,16 @@ export function ListView() {
       canCopy={canCopy}
     />
   );
+  // The counts of this list only: until the query of a new list ID gives
+  // its result, `view` can be the last list.
+  const progress =
+    view && view.list.id === id
+      ? {
+          listId: id,
+          total: view.items.length,
+          checked: view.items.filter((i) => i.checked).length,
+        }
+      : null;
   useReportPresence({
     listId: view ? view.list.id : null,
     editingItemId: current?.id ?? null,
@@ -203,6 +214,7 @@ export function ListView() {
           <AddBar listId={view.list.id} items={view.items} />
           <ItemSheet item={current} onClose={() => setEditing(null)} />
           <ListPicker request={pickRequest} onClose={() => setPicking(null)} />
+          <EmojiShower progress={progress} />
         </>
       )}
     </div>

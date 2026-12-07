@@ -1,0 +1,153 @@
+import { describe, expect, it } from "vitest";
+import { copy } from "@/copy";
+import {
+  type ListProgress,
+  SHOWER_DURATION_MS,
+  SHOWER_FALL_MS,
+  SHOWER_PER_SECOND,
+  createShowerParticles,
+  justCompleted,
+  sameProgress,
+  showerLifetimeMs,
+  showerParticleCount,
+} from "./emoji-shower";
+
+const EMOJI = copy.list.doneEmoji;
+const TOTALS = [undefined, 100, 1000, 7000];
+
+describe("showerParticleCount", () => {
+  it.each(TOTALS)("starts emoji at a constant rate (total %s ms)", (ms) => {
+    const total = ms ?? SHOWER_DURATION_MS;
+    expect(showerParticleCount(ms)).toBe(
+      Math.max(1, Math.round((SHOWER_PER_SECOND * total) / 1000)),
+    );
+  });
+
+  it("drops at least one emoji", () => {
+    expect(showerParticleCount(0)).toBe(1);
+  });
+});
+
+describe("showerLifetimeMs", () => {
+  it.each(TOTALS)(
+    "gives time for the last emoji to fall (total %s ms)",
+    (ms) => {
+      expect(showerLifetimeMs(ms)).toBe(
+        (ms ?? SHOWER_DURATION_MS) + SHOWER_FALL_MS,
+      );
+    },
+  );
+});
+
+describe("createShowerParticles", () => {
+  it.each(TOTALS)(
+    "makes the number of particles for the duration (total %s ms)",
+    (ms) => {
+      expect(createShowerParticles(EMOJI, ms)).toHaveLength(
+        showerParticleCount(ms),
+      );
+    },
+  );
+
+  it.each(TOTALS)(
+    "spreads the start times across the duration (total %s ms)",
+    (ms) => {
+      const total = ms ?? SHOWER_DURATION_MS;
+      for (const value of [0, 0.999999]) {
+        const particles = createShowerParticles(EMOJI, ms, () => value);
+        const slot = total / particles.length;
+        particles.forEach((p, i) => {
+          expect(p.delayMs).toBeGreaterThanOrEqual(i * slot);
+          expect(p.delayMs).toBeLessThan((i + 1) * slot);
+        });
+      }
+    },
+  );
+
+  it("stays in range at the limits of the random source", () => {
+    for (const value of [0, 0.999999]) {
+      for (const p of createShowerParticles(EMOJI, undefined, () => value)) {
+        expect(p.left).toBeGreaterThanOrEqual(0);
+        expect(p.left).toBeLessThanOrEqual(100);
+        expect(p.sizeRem).toBeGreaterThanOrEqual(1.5);
+        expect(p.sizeRem).toBeLessThanOrEqual(3);
+        expect(Math.abs(p.drift)).toBeLessThanOrEqual(40);
+        expect(Math.abs(p.spin)).toBeLessThanOrEqual(360);
+        expect(EMOJI).toContain(p.emoji);
+      }
+    }
+  });
+
+  it("uses only the emoji that it gets", () => {
+    for (const p of createShowerParticles(["🎉"], 15_000)) {
+      expect(p.emoji).toBe("🎉");
+    }
+  });
+
+  it("gives each particle its own id", () => {
+    const ids = createShowerParticles(EMOJI).map((p) => p.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+const at = (total: number, checked: number, listId = "a"): ListProgress => ({
+  listId,
+  total,
+  checked,
+});
+
+describe("justCompleted", () => {
+  it("is true when a check makes the list complete", () => {
+    expect(justCompleted(at(3, 2), at(3, 3))).toBe(true);
+  });
+
+  it("is true for a check of all the items", () => {
+    expect(justCompleted(at(3, 0), at(3, 3))).toBe(true);
+  });
+
+  it("is false while items stay unchecked", () => {
+    expect(justCompleted(at(3, 1), at(3, 2))).toBe(false);
+  });
+
+  it("is false when the list loads complete", () => {
+    expect(justCompleted(null, at(3, 3))).toBe(false);
+  });
+
+  it("is false for a change to another list", () => {
+    expect(justCompleted(at(3, 2, "a"), at(3, 3, "b"))).toBe(false);
+  });
+
+  it("is false when the last unchecked item goes away", () => {
+    // A delete or a move to another list.
+    expect(justCompleted(at(3, 2), at(2, 2))).toBe(false);
+  });
+
+  it("is false for a list that is complete already", () => {
+    expect(justCompleted(at(3, 3), at(4, 4))).toBe(false);
+  });
+
+  it("is false for an empty list", () => {
+    expect(justCompleted(at(1, 0), at(0, 0))).toBe(false);
+    expect(justCompleted(at(0, 0), at(0, 0))).toBe(false);
+  });
+
+  it("is false for an uncheck", () => {
+    expect(justCompleted(at(3, 3), at(3, 2))).toBe(false);
+  });
+});
+
+describe("sameProgress", () => {
+  it("compares the values, not the objects", () => {
+    expect(sameProgress(at(3, 2), at(3, 2))).toBe(true);
+    expect(sameProgress(null, null)).toBe(true);
+    expect(sameProgress(at(3, 2), at(3, 3))).toBe(false);
+    expect(sameProgress(at(3, 2, "a"), at(3, 2, "b"))).toBe(false);
+    expect(sameProgress(null, at(0, 0))).toBe(false);
+  });
+});
+
+describe("the emoji", () => {
+  it("has emoji", () => {
+    expect(EMOJI.length).toBeGreaterThan(0);
+  });
+});

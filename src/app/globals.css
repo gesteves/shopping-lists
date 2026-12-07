@@ -196,6 +196,46 @@ wa-number-input::part(input) {
   }
 }
 
+/* The emoji shower when a check makes the list complete (#241,
+   lists/[id]/emoji-shower.tsx). */
+@keyframes emoji-fall {
+  from {
+    translate: 0 -10vh;
+  }
+  to {
+    translate: var(--drift, 0px) 110vh;
+  }
+}
+
+@keyframes emoji-spin {
+  from {
+    rotate: 0deg;
+  }
+  to {
+    rotate: var(--spin, 0deg);
+  }
+}
+
+.emoji-shower-particle {
+  position: absolute;
+  top: 0;
+  line-height: 1;
+  /* The curve of the fall is distance ∝ time²: a constant acceleration
+     from rest, as with gravity. The spin is a different animation, thus
+     its speed stays constant. */
+  animation-name: emoji-fall, emoji-spin;
+  animation-timing-function: cubic-bezier(0.3333, 0, 0.6667, 0.3333), linear;
+  /* `both` keeps each emoji above the viewport until its delay ends. */
+  animation-fill-mode: both;
+  will-change: translate, rotate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .emoji-shower-particle {
+    display: none;
+  }
+}
+
 /* A label that only assistive technology reads, for a Web Awesome field. */
 .wa-sr-label::part(form-control-label) {
   position: absolute;
