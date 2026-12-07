@@ -5,8 +5,10 @@ import {
   SHOWER_DURATION_MS,
   SHOWER_FALL_MS,
   SHOWER_PER_SECOND,
+  type ShowerParticle,
   createShowerParticles,
   justCompleted,
+  particleAt,
   sameProgress,
   showerLifetimeMs,
   showerParticleCount,
@@ -101,6 +103,49 @@ describe("createShowerParticles", () => {
   it("gives each particle its own id", () => {
     const ids = createShowerParticles(EMOJI).map((p) => p.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("particleAt", () => {
+  const p: ShowerParticle = {
+    id: 0,
+    emoji: "🍎",
+    left: 25,
+    delayMs: 500,
+    sizeRem: 2,
+    drift: 30,
+    spin: 180,
+  };
+  const W = 400;
+  const H = 800;
+
+  it("is null before the fall starts and after it ends", () => {
+    expect(particleAt(p, 499, W, H)).toBeNull();
+    expect(particleAt(p, 500 + SHOWER_FALL_MS + 1, W, H)).toBeNull();
+  });
+
+  it("starts above the viewport, at rest, with no drift or spin", () => {
+    const f = particleAt(p, 500, W, H)!;
+    expect(f.x).toBeCloseTo(100);
+    expect(f.y).toBeCloseTo(-80);
+    expect(f.angle).toBeCloseTo(0);
+  });
+
+  it("ends below the viewport, with all its drift and spin", () => {
+    const f = particleAt(p, 500 + SHOWER_FALL_MS, W, H)!;
+    expect(f.x).toBeCloseTo(130);
+    expect(f.y).toBeCloseTo(880);
+    expect(f.angle).toBeCloseTo(Math.PI);
+  });
+
+  it("falls with a constant acceleration", () => {
+    const ys = [0, 0.25, 0.5, 0.75, 1].map(
+      (k) => particleAt(p, 500 + k * SHOWER_FALL_MS, W, H)!.y,
+    );
+    for (let i = 1; i < ys.length; i++)
+      expect(ys[i]).toBeGreaterThan(ys[i - 1]);
+    // Distance ∝ time²: half the time gives a quarter of the distance.
+    expect(ys[2] - ys[0]).toBeCloseTo((ys[4] - ys[0]) / 4);
   });
 });
 

@@ -83,6 +83,38 @@ export function createShowerParticles(
   }));
 }
 
+/** The place of one emoji in one frame. */
+export interface ParticleFrame {
+  /** The center, in px from the top left of the viewport. */
+  x: number;
+  y: number;
+  /** The rotation, in radians. */
+  angle: number;
+}
+
+/**
+ * The place of `p` at `elapsedMs` from the start of the shower, in a
+ * viewport of `width` × `height` px. Null before its fall starts and after
+ * it ends. The fall goes from -10% to 110% of the height with a constant
+ * acceleration from rest (distance ∝ time²), and the drift uses the same
+ * curve. The spin has a constant speed.
+ */
+export function particleAt(
+  p: ShowerParticle,
+  elapsedMs: number,
+  width: number,
+  height: number,
+): ParticleFrame | null {
+  const k = (elapsedMs - p.delayMs) / SHOWER_FALL_MS;
+  if (k < 0 || k > 1) return null;
+  const fall = k * k;
+  return {
+    x: (p.left / 100) * width + p.drift * fall,
+    y: (-0.1 + 1.2 * fall) * height,
+    angle: ((p.spin * k) / 180) * Math.PI,
+  };
+}
+
 /** The item counts of the open list. */
 export interface ListProgress {
   listId: string;

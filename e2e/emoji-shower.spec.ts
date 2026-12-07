@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "./fixtures";
-import { copy } from "../src/copy";
 import { showerLifetimeMs } from "../src/client/emoji-shower";
 import {
   gotoReady,
@@ -39,9 +38,10 @@ test("a check of the last item shows the shower", async ({ page }) => {
   await check(page, "Eggs");
   await expect(shower(page)).toBeVisible();
   await expect(shower(page)).toHaveAttribute("aria-hidden", "true");
-  const emoji = await shower(page).locator("span").allTextContents();
-  expect(emoji.length).toBeGreaterThan(0);
-  for (const e of emoji) expect(copy.list.doneEmoji).toContain(e);
+  // It draws on a canvas. The unit tests check which emoji it uses.
+  expect(
+    Number(await shower(page).getAttribute("data-particles")),
+  ).toBeGreaterThan(0);
 
   // Taps go through the shower.
   await item(page, "Eggs").click();
