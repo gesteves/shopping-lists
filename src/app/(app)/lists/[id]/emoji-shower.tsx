@@ -27,8 +27,15 @@ function prefersReducedMotion(): boolean {
 /**
  * Emoji fall over the page when a check makes the list complete (#241).
  * Only for decoration: screen readers do not read it, and taps go through.
+ * `perSecond`: the emoji that start each second. 0 stops the shower.
  */
-export function EmojiShower({ progress }: { progress: ListProgress | null }) {
+export function EmojiShower({
+  progress,
+  perSecond,
+}: {
+  progress: ListProgress | null;
+  perSecond: number;
+}) {
   const [before, setBefore] = useState(progress);
   const [burst, setBurst] = useState<Burst | null>(null);
 
@@ -36,10 +43,14 @@ export function EmojiShower({ progress }: { progress: ListProgress | null }) {
   // render with the old burst.
   if (!sameProgress(before, progress)) {
     setBefore(progress);
-    if (justCompleted(before, progress) && !prefersReducedMotion()) {
+    if (
+      perSecond > 0 &&
+      justCompleted(before, progress) &&
+      !prefersReducedMotion()
+    ) {
       setBurst({
         key: (burst?.key ?? 0) + 1,
-        particles: createShowerParticles(copy.list.doneEmoji),
+        particles: createShowerParticles(copy.list.doneEmoji, { perSecond }),
       });
     }
   }

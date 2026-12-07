@@ -29,8 +29,11 @@ import { ListPicker, pickTargets, type PickMode } from "./list-picker";
 import { ListHeader } from "./list-menu";
 import { ListSwitches } from "./list-switches";
 
-/** One list: its items (unchecked first), the add bar, and the item sheet. */
-export function ListView() {
+/**
+ * One list: its items (unchecked first), the add bar, and the item sheet.
+ * `showerPerSecond`: the rate of the emoji shower, from the server env.
+ */
+export function ListView({ showerPerSecond }: { showerPerSecond: number }) {
   // The ID from the URL, not from useParams(): offline, the service worker
   // can give the HTML of the list shell for each list (#103). The pathname
   // follows the URL of the browser.
@@ -214,7 +217,7 @@ export function ListView() {
           <AddBar listId={view.list.id} items={view.items} />
           <ItemSheet item={current} onClose={() => setEditing(null)} />
           <ListPicker request={pickRequest} onClose={() => setPicking(null)} />
-          <EmojiShower progress={progress} />
+          <EmojiShower progress={progress} perSecond={showerPerSecond} />
         </>
       )}
     </div>

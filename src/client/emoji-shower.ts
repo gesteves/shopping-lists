@@ -11,8 +11,11 @@ export const SHOWER_DURATION_MS = 3000;
  */
 export const SHOWER_FALL_MS = 2000;
 
-/** The number of emoji that start to fall each second. */
-export const SHOWER_PER_SECOND = 15;
+/**
+ * The default number of emoji that start to fall each second. The server
+ * env var EMOJI_SHOWER_PER_SECOND changes it (`src/server/emoji-shower.ts`).
+ */
+export const SHOWER_PER_SECOND = 100;
 
 export interface ShowerParticle {
   id: number;
@@ -31,8 +34,9 @@ export interface ShowerParticle {
 /** The number of emoji in a shower of `totalMs`. */
 export function showerParticleCount(
   totalMs: number = SHOWER_DURATION_MS,
+  perSecond: number = SHOWER_PER_SECOND,
 ): number {
-  return Math.max(1, Math.round((SHOWER_PER_SECOND * totalMs) / 1000));
+  return Math.max(1, Math.round((perSecond * totalMs) / 1000));
 }
 
 /**
@@ -46,12 +50,24 @@ export function showerLifetimeMs(totalMs: number = SHOWER_DURATION_MS): number {
 const between = (random: () => number, min: number, max: number) =>
   min + random() * (max - min);
 
+export interface ShowerOptions {
+  /** Default: SHOWER_DURATION_MS. */
+  totalMs?: number;
+  /** Default: SHOWER_PER_SECOND. */
+  perSecond?: number;
+  /** Default: Math.random. */
+  random?: () => number;
+}
+
 export function createShowerParticles(
   emoji: readonly string[],
-  totalMs: number = SHOWER_DURATION_MS,
-  random: () => number = Math.random,
+  {
+    totalMs = SHOWER_DURATION_MS,
+    perSecond = SHOWER_PER_SECOND,
+    random = Math.random,
+  }: ShowerOptions = {},
 ): ShowerParticle[] {
-  const count = showerParticleCount(totalMs);
+  const count = showerParticleCount(totalMs, perSecond);
   // One emoji at a random time in each equal slot of the duration. Thus
   // the rate stays constant, with no gaps and no groups.
   const slotMs = totalMs / count;

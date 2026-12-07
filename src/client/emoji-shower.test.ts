@@ -26,6 +26,11 @@ describe("showerParticleCount", () => {
   it("drops at least one emoji", () => {
     expect(showerParticleCount(0)).toBe(1);
   });
+
+  it("uses the rate that it gets", () => {
+    expect(showerParticleCount(3000, 20)).toBe(60);
+    expect(showerParticleCount(1000, 0.5)).toBe(1);
+  });
 });
 
 describe("showerLifetimeMs", () => {
@@ -43,7 +48,7 @@ describe("createShowerParticles", () => {
   it.each(TOTALS)(
     "makes the number of particles for the duration (total %s ms)",
     (ms) => {
-      expect(createShowerParticles(EMOJI, ms)).toHaveLength(
+      expect(createShowerParticles(EMOJI, { totalMs: ms })).toHaveLength(
         showerParticleCount(ms),
       );
     },
@@ -54,7 +59,10 @@ describe("createShowerParticles", () => {
     (ms) => {
       const total = ms ?? SHOWER_DURATION_MS;
       for (const value of [0, 0.999999]) {
-        const particles = createShowerParticles(EMOJI, ms, () => value);
+        const particles = createShowerParticles(EMOJI, {
+          totalMs: ms,
+          random: () => value,
+        });
         const slot = total / particles.length;
         particles.forEach((p, i) => {
           expect(p.delayMs).toBeGreaterThanOrEqual(i * slot);
@@ -66,7 +74,7 @@ describe("createShowerParticles", () => {
 
   it("stays in range at the limits of the random source", () => {
     for (const value of [0, 0.999999]) {
-      for (const p of createShowerParticles(EMOJI, undefined, () => value)) {
+      for (const p of createShowerParticles(EMOJI, { random: () => value })) {
         expect(p.left).toBeGreaterThanOrEqual(0);
         expect(p.left).toBeLessThanOrEqual(100);
         expect(p.sizeRem).toBeGreaterThanOrEqual(1.5);
@@ -79,9 +87,15 @@ describe("createShowerParticles", () => {
   });
 
   it("uses only the emoji that it gets", () => {
-    for (const p of createShowerParticles(["🎉"], 15_000)) {
+    for (const p of createShowerParticles(["🎉"], { totalMs: 15_000 })) {
       expect(p.emoji).toBe("🎉");
     }
+  });
+
+  it("uses the rate that it gets", () => {
+    expect(createShowerParticles(EMOJI, { perSecond: 20 })).toHaveLength(
+      showerParticleCount(SHOWER_DURATION_MS, 20),
+    );
   });
 
   it("gives each particle its own id", () => {
