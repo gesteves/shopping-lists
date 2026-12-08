@@ -22,7 +22,7 @@ const WORKER_KEY = "summary-worker";
  * Wait this long after the last change of the items, by default. The env
  * var SUMMARY_QUIET_SECONDS changes it (quietMsFromEnv).
  */
-export const QUIET_MS = 15_000;
+export const QUIET_MS = 5_000;
 /** Make a summary at most this long after the first change. */
 export const MAX_WAIT_MS = 3 * 60_000;
 /**

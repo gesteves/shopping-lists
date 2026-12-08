@@ -145,14 +145,14 @@ describe("SummaryWorker", () => {
     await w.tick();
     expect(logs.lines).toEqual([
       `debug [summary] waiting list=${LIST}`,
-      `info [summary] done list=${LIST} items=4 ready=quiet wait=15.0s claude=2.5s total=17.5s result=written`,
+      `info [summary] done list=${LIST} items=4 ready=quiet wait=5.0s claude=2.5s total=7.5s result=written`,
     ]);
     expect(logs.text()).not.toMatch(/JojaMart|Milk/);
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
-  it("waits until the items are quiet for 15 s, then writes the summary", async () => {
+  it("waits until the items are quiet for 5 s, then writes the summary", async () => {
     const w = worker();
     await seed(w);
     now += 30_000;
