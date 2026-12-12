@@ -234,8 +234,16 @@ export interface ViewActions {
   /** Runs a write, then loads the list again. False if it failed. */
   write: (call: ToolCall, context: string) => Promise<boolean>;
   openLink: (url: string) => void;
-  /** Asks Claude to show a list: a message in the chat (#204). */
-  showList: (name: string) => void;
+  /**
+   * Shows a list. Inline, it asks Claude: a message in the chat (#204). In
+   * full screen, it loads the list in this view (drill-in).
+   */
+  showList: (list: ViewListRow) => void;
+  /**
+   * Goes back to the index from a list that showList opened. Undefined if
+   * the list did not come from the index of this view.
+   */
+  back?: () => void;
   /**
    * Asks the host for full screen. False if the host did not give it: the
    * view then shows all the items inline.
@@ -250,6 +258,7 @@ export interface ViewActions {
  * (#222): a tap is a change of the person, as in the app.
  */
 export const calls = {
+  listLists: (): ToolCall => ({ name: "list_lists", arguments: {} }),
   getList: (listId: string): ToolCall => ({
     name: "get_list",
     arguments: { list: listId },

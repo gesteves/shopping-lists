@@ -1,5 +1,6 @@
-// The list index in the view (#204). A tap on a list asks Claude to show
-// it (#204): an inline card has no drill-in (design guidelines).
+// The list index in the view (#204). Inline, a tap on a list asks Claude to
+// show it: an inline card has no drill-in (design guidelines). In full
+// screen (for example from the entry point), the list opens in this view.
 import { copy } from "@/copy";
 import type { ViewActions, ViewListRow } from "./logic";
 
@@ -27,7 +28,7 @@ export function IndexView({
               <button
                 type="button"
                 className="list-row"
-                onClick={() => actions.showList(list.name)}
+                onClick={() => actions.showList(list)}
               >
                 <span className="name">
                   {list.name}
