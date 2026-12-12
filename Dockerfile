@@ -2,7 +2,7 @@
 
 # Dependabot (#25) updates the image tags. Keep the two node tags the same.
 
-FROM litestream/litestream:0.5.18 AS litestream
+FROM litestream/litestream:0.5.20 AS litestream
 
 FROM node:26-trixie-slim AS build
 WORKDIR /app
