@@ -613,8 +613,6 @@ export const en = {
       n === 0 ? "Nothing to get" : `${items(n)} to get`,
     /** A tap on a list in the index: a message in the chat (#204). */
     showList: (name: string) => `Show the ${q(name)} shopping list.`,
-    /** In full screen: back from a list to the index. */
-    backToLists: "All lists",
     messageFailed: (agent: string | null) =>
       agent === null
         ? "Couldn’t send the message. Try again."

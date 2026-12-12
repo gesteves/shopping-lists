@@ -154,14 +154,6 @@ export function ListView({
       {/* inert: no input, and out of the accessibility tree. The note
           stays out of it, thus a screen reader still reads it. */}
       <div className="content" inert={superseded}>
-        {actions.back && actions.fullscreen && (
-          <button type="button" className="ghost back" onClick={actions.back}>
-            <svg viewBox="0 0 10 10" aria-hidden="true">
-              <path d="M6.5 2 3.5 5l3 3" />
-            </svg>
-            {t.backToLists}
-          </button>
-        )}
         <h1 id="list-name">
           {list.name}
           {list.private && <span className="badge">{t.private}</span>}

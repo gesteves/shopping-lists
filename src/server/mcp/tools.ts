@@ -864,12 +864,6 @@ export interface ToolDef<
    */
   view?: true;
   /**
-   * True for the tool that Claude opens from its Artifacts page (the global
-   * entry point, ENTRY_POINT_META). The tool must have `view: true` and
-   * only optional inputs: the host calls it with `{}`.
-   */
-  entryPoint?: true;
-  /**
    * True for a tool that only the list view calls (#204): the host does not
    * show it to Claude (`_meta.ui.visibility`). Its calls log at debug.
    */
@@ -929,13 +923,11 @@ function write(destructive: boolean, idempotent: boolean): Annotations {
 const MODEL_TOOLS = [
   defineTool({
     name: "list_lists",
-    // The title of the tile on the Artifacts page of Claude.
-    title: "All lists",
+    title: "List the shopping lists",
     description:
       "All shopping lists, by name, with the number of items and of unchecked items, and a short line of what to get. It includes the private lists of the user.",
     scope: "lists:read",
     view: true,
-    entryPoint: true,
     annotations: READ,
     input: z.object({}),
     output: z.object({

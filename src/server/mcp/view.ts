@@ -28,16 +28,6 @@ export const VIEW_TOOL_META = {
 };
 
 /**
- * The `_meta` of the global entry point: Claude lists the view on its
- * Artifacts page, and a person opens it there with no chat. The key comes
- * from the OpenAI MCP extensions. Claude reads it too. Add it to a view tool
- * that has only optional inputs.
- */
-export const ENTRY_POINT_META = {
-  "openai/ui": { entrypoints: [{ type: "global" }] },
-};
-
-/**
  * The `_meta` of a tool that only the view calls (#204). The host does not
  * show it to Claude. Another client ignores `_meta`.
  */

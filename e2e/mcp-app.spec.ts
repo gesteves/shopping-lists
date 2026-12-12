@@ -85,7 +85,6 @@ async function showTool(
   args: Record<string, unknown>,
   options: {
     fullscreen?: boolean;
-    startFullscreen?: boolean;
     sameOrigin?: boolean;
     hostName?: string;
     refuseMessages?: boolean;
@@ -230,55 +229,6 @@ test("a tap on a list in the index asks Claude for it (#204)", async ({
   await expect(
     view.getByRole("heading", { level: 1, name: t.heading }),
   ).toBeVisible();
-});
-
-test("in full screen, a tap on a list opens it in the view (entry point)", async ({
-  page,
-  request,
-  baseURL,
-}) => {
-  const name = `Entry ${randomUUID().slice(0, 8)}`;
-  const [listId] = await pushLists(page.request, [
-    { name, items: ["Apples", "Bread"] },
-  ]);
-  const { accessToken } = await connectClient(page, request, baseURL!);
-  await openHost(page, accessToken);
-  // The entry point: list_lists with {}, in full screen.
-  const view = await showTool(
-    page,
-    accessToken,
-    "list_lists",
-    {},
-    { startFullscreen: true },
-  );
-
-  await view.getByRole("button", { name: new RegExp(`^${name}`) }).click();
-  await expect(view.getByRole("heading", { level: 1, name })).toBeVisible();
-  const back = view.getByRole("button", { name: t.backToLists });
-  await expect(back).toBeVisible();
-  await scanView(page, "MCP view, list from the index");
-
-  // A tap writes as in the app.
-  await view.getByRole("checkbox", { name: t.check("Apples") }).click();
-  await expect
-    .poll(
-      async () =>
-        (await pullAll(page.request)).items.find(
-          (i) => i.listId === listId && i.name === "Apples",
-        )?.checked,
-    )
-    .toBe(true);
-
-  // Back to the index, with the new line: only Bread is left to get.
-  await back.click();
-  await expect(
-    view.getByRole("heading", { level: 1, name: t.heading }),
-  ).toBeVisible();
-  await expect(
-    view.getByRole("button", { name: `${name} Bread` }),
-  ).toBeVisible();
-  // No chat message: the navigation stayed in the view.
-  expect(await page.evaluate(() => window.sentMessages)).toEqual([]);
 });
 
 test("the view names a known host, and no assistant for another host (#230)", async ({
