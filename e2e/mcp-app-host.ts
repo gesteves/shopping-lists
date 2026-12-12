@@ -27,8 +27,7 @@ declare global {
     sentMessages: string[];
     /**
      * Shows the view. With `fullscreen`, the host offers full screen and
-     * gives it when the view asks (#204). With `startFullscreen`, the view
-     * starts in full screen, as from the entry point on the web. `hostName` is the name of the
+     * gives it when the view asks (#204). `hostName` is the name of the
      * host (default "e2e-host", #230). With `refuseMessages`, the host
      * refuses each chat message.
      */
@@ -37,7 +36,6 @@ declare global {
       result: ToolResult,
       options?: {
         fullscreen?: boolean;
-        startFullscreen?: boolean;
         tool?: string;
         sameOrigin?: boolean;
         hostName?: string;
@@ -53,11 +51,7 @@ window.sentMessages = [];
 
 let calls = 0;
 
-window.startView = async (html, result, given = {}) => {
-  const options = {
-    ...given,
-    fullscreen: given.fullscreen || given.startFullscreen,
-  };
+window.startView = async (html, result, options = {}) => {
   calls += 1;
   const frame = document.createElement("iframe");
   frame.title = "View";
@@ -74,7 +68,7 @@ window.startView = async (html, result, given = {}) => {
     {
       hostContext: {
         platform: "web",
-        displayMode: options.startFullscreen ? "fullscreen" : "inline",
+        displayMode: "inline",
         ...(options.tool && {
           toolInfo: {
             id: calls,
