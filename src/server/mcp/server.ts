@@ -30,7 +30,12 @@ import {
 } from "./tools";
 import { SERVER_ICON } from "./icon";
 import { portable } from "./portable";
-import { APP_ONLY_TOOL_META, registerView, VIEW_TOOL_META } from "./view";
+import {
+  APP_ONLY_TOOL_META,
+  ENTRY_POINT_META,
+  registerView,
+  VIEW_TOOL_META,
+} from "./view";
 
 export const SERVER_INFO = {
   name: "shopping-lists",
@@ -121,8 +126,16 @@ function register(server: McpServer, ctx: ToolContext, tool: ToolDef) {
       annotations: { ...tool.annotations, openWorldHint: false },
       // 403 insufficient_scope before the tool runs.
       scopeChallenge: requireScopes(tool.scope),
-      // A host that supports MCP Apps shows the list view (#204).
-      ...(tool.view ? { _meta: VIEW_TOOL_META } : {}),
+      // A host that supports MCP Apps shows the list view (#204). The entry
+      // point lets a person open it from the Artifacts page of Claude.
+      ...(tool.view
+        ? {
+            _meta: {
+              ...VIEW_TOOL_META,
+              ...(tool.entryPoint ? ENTRY_POINT_META : {}),
+            },
+          }
+        : {}),
       // A tool for the view only, hidden from Claude (#204).
       ...(tool.appOnly ? { _meta: APP_ONLY_TOOL_META } : {}),
     },

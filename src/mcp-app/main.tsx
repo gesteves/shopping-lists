@@ -19,6 +19,7 @@ import {
   type ToolCall,
   type ViewActions,
   type ViewData,
+  type ViewListRow,
 } from "./logic";
 import { viewKey, watchSupersede } from "./supersede";
 import "./styles.css";
@@ -58,6 +59,8 @@ function View() {
   const [superseded, setSuperseded] = useState(false);
   // The host keeps only the last model context, thus send all the lines.
   const changes = useRef<string[]>([]);
+  // The index rows, when a tap in full screen opened a list in this view.
+  const [backTo, setBackTo] = useState<ViewListRow[] | null>(null);
 
   const { app, error: connectError } = useApp({
     appInfo: { name: "shopping-lists", version: "1.0.0" },
@@ -199,14 +202,21 @@ function View() {
       return true;
     },
     openLink: (url) => void app?.openLink({ url }).catch(() => {}),
-    // Navigation goes through the chat (design guidelines): Claude calls
-    // get_list, and the list shows in a new view. Only after a tap.
-    showList: (name) => {
+    // Inline, navigation goes through the chat (design guidelines): Claude
+    // calls get_list, and the list shows in a new view. Only after a tap.
+    // In full screen, drill-in is allowed: the list opens in this view.
+    showList: (row) => {
       if (!app) return;
+      if (context?.displayMode === "fullscreen" && data?.mode === "index") {
+        setBackTo(data.lists);
+        setSuperseded(false);
+        void load(calls.getList(row.list_id));
+        return;
+      }
       app
         .sendMessage({
           role: "user",
-          content: [{ type: "text", text: t.showList(name) }],
+          content: [{ type: "text", text: t.showList(row.name) }],
         })
         .then((result) => {
           if (result.isError) setError(t.messageFailed(agentName));
@@ -214,6 +224,17 @@ function View() {
         // A timeout: Claude can still get the message. Say nothing.
         .catch(() => {});
     },
+    // Show the old rows at once, then load them again: the summaries can
+    // be new. A failed load keeps the old rows.
+    back: backTo
+      ? () => {
+          setBackTo(null);
+          setSuperseded(false);
+          setError(null);
+          setData({ mode: "index", lists: backTo });
+          void load(calls.listLists(), true);
+        }
+      : undefined,
     expand: async () => {
       if (!app || !context?.availableDisplayModes?.includes("fullscreen")) {
         return false;

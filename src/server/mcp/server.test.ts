@@ -1376,8 +1376,13 @@ describe("MCP Apps view (#204)", () => {
     ]);
     // add_items and create_list show the list too (#206).
     // The deletes show an undo card (#207).
+    // list_lists is the global entry point too.
+    expect(tools.find((t) => t.name === "list_lists")!._meta).toEqual({
+      ui: { resourceUri: VIEW_URI },
+      "ui/resourceUri": VIEW_URI,
+      "openai/ui": { entrypoints: [{ type: "global" }] },
+    });
     for (const name of [
-      "list_lists",
       "get_list",
       "create_list",
       "add_items",
@@ -1399,6 +1404,25 @@ describe("MCP Apps view (#204)", () => {
       expect(tools.find((t) => t.name === name)!._meta, name).toEqual({
         ui: { resourceUri: VIEW_URI, visibility: ["app"] },
       });
+    }
+  });
+
+  it("gives list_lists, and no other tool, the global entry point", async () => {
+    const client = await connect("modern");
+    const { tools } = await client.listTools();
+    const marked = tools.filter((t) => t._meta?.["openai/ui"] !== undefined);
+    expect(marked.map((t) => t.name)).toEqual(["list_lists"]);
+    expect(marked[0].title).toBe("All lists");
+    // The rules of Claude for an entry point: a view that Claude can see,
+    // a call with {}, a short title, and a name that it can open.
+    for (const tool of TOOLS as readonly ToolDef[]) {
+      if (!tool.entryPoint) continue;
+      expect(tool.view, tool.name).toBe(true);
+      expect(tool.appOnly, tool.name).toBeUndefined();
+      expect(tool.input.safeParse({}).success, tool.name).toBe(true);
+      expect(tool.title.length, tool.name).toBeLessThanOrEqual(60);
+      expect(tool.title, tool.name).not.toMatch(/claude|anthropic/i);
+      expect(tool.name, tool.name).not.toMatch(/__|\.\.|\._|_\./);
     }
   });
 
