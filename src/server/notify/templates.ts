@@ -40,11 +40,17 @@ export function renderFallback(
 /**
  * The sentence with `suffix` before its last punctuation mark (#222):
  * "Sam added eggs to the “Costco” list using Claude.". No suffix gives the
- * sentence as it is.
+ * sentence as it is. If the sentence already ends with the suffix (Claude
+ * can write it, although the prompt tells it not to), do not add it again.
  */
 export function withSuffix(body: string, suffix: string | null): string {
   if (!suffix) return body;
   const end = /[.!?…]+$/.exec(body)?.[0] ?? ".";
-  const text = body.endsWith(end) ? body.slice(0, -end.length) : body;
-  return `${text.trimEnd()} ${suffix}${end}`;
+  const text = (
+    body.endsWith(end) ? body.slice(0, -end.length) : body
+  ).trimEnd();
+  if (` ${text}`.toLowerCase().endsWith(` ${suffix.toLowerCase()}`)) {
+    return `${text}${end}`;
+  }
+  return `${text} ${suffix}${end}`;
 }
