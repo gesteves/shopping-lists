@@ -34,8 +34,8 @@ export const MAX_INPUT_CHANGES = 50;
 
 /**
  * The model input: names only, never emails or IDs. `suffix` is the end
- * that `withSuffix` adds after the sentence (#222, #232), thus the model
- * can write a sentence that the end fits.
+ * of the sentence (#222, #232). The model writes it (#246); `withSuffix`
+ * adds it only if the sentence does not have it.
  */
 export function summaryInput(
   events: ActivityEvent[],

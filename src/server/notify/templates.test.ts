@@ -153,25 +153,29 @@ describe("withSuffix (#222)", () => {
     );
   });
 
-  it("does not add the suffix two times", () => {
-    expect(
-      withSuffix(
-        "Claude moved eggs from the “Smith’s” list to the “Target” list for you.",
-        "for you",
-      ),
-    ).toBe(
+  it("gives the sentence as it is when it has the suffix (#246)", () => {
+    for (const body of [
       "Claude moved eggs from the “Smith’s” list to the “Target” list for you.",
-    );
+      "Claude added eggs to the “Costco” list for you and checked off milk.",
+      "Sam added eggs FOR YOU!",
+    ]) {
+      expect(withSuffix(body, "for you")).toBe(body);
+    }
     expect(withSuffix("Sam added eggs using Claude", "using Claude")).toBe(
-      "Sam added eggs using Claude.",
+      "Sam added eggs using Claude",
     );
-    expect(withSuffix("Sam added eggs For You!", "for you")).toBe(
-      "Sam added eggs For You!",
-    );
-    // Only a full word at the end counts.
+  });
+
+  it("adds the suffix when only a part of a word or a list name has it", () => {
     expect(withSuffix("Sam added eggs before you.", "for you")).toBe(
       "Sam added eggs before you for you.",
     );
+    expect(withSuffix("Sam added eggs for yours.", "for you")).toBe(
+      "Sam added eggs for yours for you.",
+    );
+    expect(
+      withSuffix("Claude added eggs to the “Gifts for you” list.", "for you"),
+    ).toBe("Claude added eggs to the “Gifts for you” list for you.");
   });
 
   it("gives the sentence as it is with no suffix", () => {

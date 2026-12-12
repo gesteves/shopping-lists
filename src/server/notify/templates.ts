@@ -38,19 +38,30 @@ export function renderFallback(
 }
 
 /**
- * The sentence with `suffix` before its last punctuation mark (#222):
- * "Sam added eggs to the “Costco” list using Claude.". No suffix gives the
- * sentence as it is. If the sentence already ends with the suffix (Claude
- * can write it, although the prompt tells it not to), do not add it again.
+ * The sentence with `suffix` (#222). Claude writes the suffix in its
+ * sentence (#246). If the sentence does not have it (the fallback, or Claude
+ * did not obey), put it before the last punctuation mark: "Sam added eggs
+ * to the “Costco” list using Claude.". No suffix gives the sentence as it is.
  */
 export function withSuffix(body: string, suffix: string | null): string {
   if (!suffix) return body;
+  if (hasPhrase(body, suffix)) return body;
   const end = /[.!?…]+$/.exec(body)?.[0] ?? ".";
-  const text = (
-    body.endsWith(end) ? body.slice(0, -end.length) : body
-  ).trimEnd();
-  if (` ${text}`.toLowerCase().endsWith(` ${suffix.toLowerCase()}`)) {
-    return `${text}${end}`;
-  }
-  return `${text} ${suffix}${end}`;
+  const text = body.endsWith(end) ? body.slice(0, -end.length) : body;
+  return `${text.trimEnd()} ${suffix}${end}`;
+}
+
+/**
+ * True if `text` has `phrase` as full words, out of the list names in curly
+ * quotes: the “Gifts for you” list does not have "for you".
+ */
+function hasPhrase(text: string, phrase: string): boolean {
+  const words = phrase.trim().split(/\s+/).map(escapeRegExp).join("\\s+");
+  return new RegExp(`(?<![\\p{L}\\p{N}])${words}(?![\\p{L}\\p{N}])`, "iu").test(
+    text.replace(/“[^”]*”/g, "“”"),
+  );
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

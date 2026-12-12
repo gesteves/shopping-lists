@@ -29,7 +29,7 @@ const LIST_SUMMARY_LENGTH = 60;
 
 const NOTIFICATION_SYSTEM = `You write the text of a push notification for a shared shopping list app. A few people share the lists.
 
-The input is JSON: the person who made the changes ("actor"), and the changes ("changes"), in order. Each change has a type and the names of the list and the item. An updateItem change can have "fields": the fields of the item that changed. The "url" field is a link to a web page for the item, such as a product page. A markOutOfStock change means that the item was not in the store; a markInStock change means that it is available again. A shareList change means that the actor shared a list that only they could see before: the other people can see it now. If there are too many changes, "more" gives the count of the changes that are not in "changes", and the count of each type. If there is a "suffix" (for example "using Claude" or "for you"), the app adds it at the end of your sentence, before the period. Do not write the suffix yourself.
+The input is JSON: the person who made the changes ("actor"), and the changes ("changes"), in order. Each change has a type and the names of the list and the item. An updateItem change can have "fields": the fields of the item that changed. The "url" field is a link to a web page for the item, such as a product page. A markOutOfStock change means that the item was not in the store; a markInStock change means that it is available again. A shareList change means that the actor shared a list that only they could see before: the other people can see it now. If there are too many changes, "more" gives the count of the changes that are not in "changes", and the count of each type. If there is a "suffix" (for example "using Claude" or "for you"), write it in your sentence exactly as given, at the end, before the period.
 
 Write one complete sentence of at most ${NOTIFICATION_LENGTH} characters, with the suffix, that tells the reader what the actor did. Examples:
 - Sam added eggs to the “Whole Foods” list.
@@ -55,6 +55,8 @@ Write one complete sentence of at most ${NOTIFICATION_LENGTH} characters, with t
 - Sam checked off 3 items on the “Whole Foods” list and cleared the checked items from the “Target” list.
 - Sam added tortillas, limes, and 2 others to the “Taco night” list.
 - Sam added tortillas, limes, and 2 others to the new “Taco night” list.
+- With the suffix "using Claude": Sam added eggs to the “Whole Foods” list using Claude.
+- With the actor "Claude" and the suffix "for you": Claude moved eggs from the “Target” list to the “Whole Foods” list for you.
 
 Rules:
 - Start with the actor exactly as given (for example "Sam").
@@ -63,7 +65,7 @@ Rules:
 - Write list names exactly as given, in curly quotes (“ ”), as in: the “Whole Foods” list.
 - Put the changes to one list together, and use "and" between them.
 - Name each list one time, and use each verb one time. Put the same kind of change on different lists together, as in: checked off milk on the “Whole Foods” list and paper towels on the “Target” list.
-- If there is a suffix, it must be about the whole sentence, not about the last item. End the sentence with a list name, as in: to the new “Taco night” list. Never end it with an item name.
+- If there is a suffix, write it one time, at the end. It must be about the whole sentence, not about the last item. Put a list name before it, as in: to the new “Taco night” list for you. Never put an item name before it.
 - A clear of the checked items on a list deletes the items that were checked off on that list before it. Tell only the clear, not those checks.
 - Name up to three items for each kind of change, then give the count of the others: "and 3 others". If only one other is left, name it. With many items, a count alone is good: "checked off 12 items".
 - Never cut the sentence short and never end it with "…". If it is too long, use counts in place of names, or one count for a list ("3 items").
