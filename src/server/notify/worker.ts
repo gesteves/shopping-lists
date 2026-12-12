@@ -45,7 +45,7 @@ export interface NotifierOptions {
   summarize?: (
     events: ActivityEvent[],
     actorName: string,
-    /** The end that `withSuffix` adds after the text (#232). */
+    /** The end of the sentence (#232). Claude writes it (#246). */
     suffix?: string | null,
   ) => Promise<string>;
   /** `ALLOWED_EMAILS`. Only these users get pushes. */
@@ -59,7 +59,7 @@ interface Reader {
   events: ActivityEvent[];
   /** The subject of the sentence: the actor, or the MCP client (#222). */
   who: string;
-  /** The end of the sentence (`withSuffix`), or null. */
+  /** The end of the sentence, or null. `withSuffix` adds it if missing. */
   suffix: string | null;
   /** True for the actor (#222). */
   self: boolean;
