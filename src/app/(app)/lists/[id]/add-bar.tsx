@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useEffect,
   useId,
   useMemo,
   useRef,
@@ -14,6 +15,7 @@ import { rankSuggestions } from "@/client/suggest";
 import { copy } from "@/copy";
 import type { OpRequest } from "@/client/sync";
 import { showToast } from "@/client/toasts";
+import { followViewportGap } from "@/client/viewport-gap";
 import { write as writeOps } from "@/client/write";
 import { isBlankName, nameKey } from "@/shared/names";
 import { pastePlan, pastedNames } from "@/shared/paste";
@@ -58,6 +60,18 @@ export function AddBar({
     section: string | null;
   } | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+
+  // Keep the bar at the bottom of the screen when the layout viewport is
+  // above it (iOS 26, after the keyboard closes). Set a CSS variable, not
+  // state: it changes during a scroll.
+  useEffect(
+    () =>
+      followViewportGap((gap) =>
+        form.current?.style.setProperty("--viewport-gap", `${gap}px`),
+      ),
+    [],
+  );
   const ids = {
     name: useId(),
     notes: useId(),
@@ -235,10 +249,13 @@ export function AddBar({
 
   return (
     <form
+      ref={form}
       onSubmit={submit}
       aria-label={copy.addBar.label}
       // -mb-(--main-pb): no gap below the bar (layout.tsx).
-      className="sticky bottom-0 -mx-4 mt-auto -mb-(--main-pb) border-t border-line bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:mx-0 lg:rounded-t-2xl lg:border-x"
+      // --viewport-gap: the bar goes down to the bottom of the screen
+      // (src/client/viewport-gap.ts).
+      className="sticky bottom-[calc(var(--viewport-gap,0px)*-1)] -mx-4 mt-auto -mb-(--main-pb) border-t border-line bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:mx-0 lg:rounded-t-2xl lg:border-x"
     >
       {open && (
         <ul
