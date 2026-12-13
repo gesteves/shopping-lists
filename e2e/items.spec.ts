@@ -364,3 +364,41 @@ test("adds to a list deleted offline give one toast and one new list", async ({
     }),
   ).toHaveCount(1);
 });
+
+test("the add bar stays at the bottom of the screen on a long list", async ({
+  page,
+}) => {
+  await newList(
+    page,
+    Array.from({ length: 30 }, (_, i) => `Long ${i}`),
+  );
+  const bar = page.getByRole("form", { name: copy.addBar.label });
+  const height = await page.evaluate(() => innerHeight);
+  const barBottom = async () => {
+    const box = await bar.boundingBox();
+    return box ? Math.round(box.y + box.height) : null;
+  };
+  await page.evaluate(() => window.scrollTo(0, 400));
+  await expect.poll(barBottom).toBe(height);
+
+  // iOS 26 can keep the offset of the visual viewport after the keyboard
+  // closes: the screen is then below the layout viewport. The bar follows
+  // the screen, not the layout viewport.
+  await page.evaluate(() => {
+    const vv = window.visualViewport!;
+    const state = window as unknown as { fakeTop: number };
+    state.fakeTop = 200;
+    Object.defineProperty(vv, "offsetTop", {
+      configurable: true,
+      get: () => state.fakeTop,
+    });
+    window.dispatchEvent(new Event("scroll"));
+  });
+  await expect.poll(barBottom).toBe(height + 200);
+
+  await page.evaluate(() => {
+    (window as unknown as { fakeTop: number }).fakeTop = 0;
+    window.visualViewport!.dispatchEvent(new Event("resize"));
+  });
+  await expect.poll(barBottom).toBe(height);
+});
