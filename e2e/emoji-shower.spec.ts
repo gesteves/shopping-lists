@@ -152,8 +152,12 @@ test("a failed save of the Emoji shower setting shows a toast", async ({
   await switchControl(page, copy.settings.emojiShower)
     .locator('[part~="control"]')
     .click();
+  // Scope to the toast: for 1 s, wa-toast also puts the text in a hidden
+  // live region, thus getByText found two elements.
   await expect(
-    page.getByText(copy.settings.emojiShowerFailed(false)),
+    page.locator("wa-toast-item", {
+      hasText: copy.settings.emojiShowerFailed(false),
+    }),
   ).toBeVisible();
   // The switch shows the saved value again.
   await expect(setting).toBeChecked();
