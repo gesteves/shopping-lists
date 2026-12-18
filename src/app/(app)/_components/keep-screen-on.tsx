@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import { showToast } from "@/client/toasts";
 import { copy } from "@/copy";
 import {
   WakeLockController,
@@ -16,25 +15,13 @@ import { Switch } from "./wa";
 
 let shared: WakeLockController | undefined;
 
-const TOAST_SHOWN = "shopping-lists.wake-lock-toast";
-
 /**
- * Tell about a refused lock one time in each session. The keeper asks again
- * at each return to the app, and a toast each time is too much (#104).
+ * One controller for the page, thus one lock. When the browser refuses the
+ * lock, the controller turns the setting off, and the switch goes off. There
+ * is no toast: it is too disruptive.
  */
-function toastOncePerSession() {
-  try {
-    if (sessionStorage.getItem(TOAST_SHOWN)) return;
-    sessionStorage.setItem(TOAST_SHOWN, "1");
-  } catch {
-    // No sessionStorage: show the toast.
-  }
-  showToast({ message: copy.settings.keepScreenOnFailed });
-}
-
-/** One controller for the page, thus one lock. */
 function wakeLock(): WakeLockController {
-  shared ??= new WakeLockController(toastOncePerSession);
+  shared ??= new WakeLockController(() => publish(false));
   return shared;
 }
 
@@ -72,8 +59,13 @@ function serverSnapshot(): undefined {
  * private mode can refuse storage.
  */
 function setKeepScreenOn(on: boolean) {
-  saved = on;
+  publish(on);
   void wakeLock().set(on);
+}
+
+/** Keep the setting of this page, and tell the switches. */
+function publish(on: boolean) {
+  saved = on;
   listeners.forEach((listener) => listener());
 }
 

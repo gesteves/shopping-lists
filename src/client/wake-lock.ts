@@ -47,8 +47,9 @@ export function readWakeLockSetting(
 }
 
 /**
- * Keeps the lock while the setting is on. `onError` gets a failed request,
- * for example when the battery is low.
+ * Keeps the lock while the setting is on. When a request fails (for example,
+ * when the battery is low), the controller turns the setting off and calls
+ * `onOff`. Show no message: the switch goes off.
  */
 export class WakeLockController {
   #env: WakeLockEnv;
@@ -56,17 +57,14 @@ export class WakeLockController {
   #on = false;
   /** The open request. A second acquire waits for it. */
   #pending: Promise<void> | null = null;
-  #onError: (error: unknown) => void;
+  #onOff: () => void;
   #onVisibility = () => {
     if (this.#env.document.visibilityState === "visible") void this.#acquire();
   };
 
-  constructor(
-    onError: (error: unknown) => void = () => {},
-    env: WakeLockEnv = browserEnv(),
-  ) {
+  constructor(onOff: () => void = () => {}, env: WakeLockEnv = browserEnv()) {
     this.#env = env;
-    this.#onError = onError;
+    this.#onOff = onOff;
     env.document.addEventListener("visibilitychange", this.#onVisibility);
   }
 
@@ -77,6 +75,12 @@ export class WakeLockController {
 
   /** Turns the setting on or off, saves it, and gets or releases the lock. */
   async set(on: boolean): Promise<void> {
+    this.#save(on);
+    if (on) await this.#acquire();
+    else await this.#release();
+  }
+
+  #save(on: boolean) {
     this.#on = on;
     try {
       if (on) this.#env.storage.setItem(WAKE_LOCK_KEY, "1");
@@ -84,8 +88,6 @@ export class WakeLockController {
     } catch {
       // Private mode can refuse storage. The setting stays for this page.
     }
-    if (on) await this.#acquire();
-    else await this.#release();
   }
 
   /**
@@ -111,8 +113,10 @@ export class WakeLockController {
       sentinel.addEventListener("release", () => {
         if (this.#sentinel === sentinel) this.#sentinel = null;
       });
-    } catch (error) {
-      this.#onError(error);
+    } catch {
+      // The browser refused the lock. Turn the setting off.
+      this.#save(false);
+      this.#onOff();
     }
   }
 

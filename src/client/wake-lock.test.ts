@@ -115,13 +115,19 @@ describe("wake lock", () => {
     expect(sentinels).toHaveLength(1);
   });
 
-  it("reports a refused request", async () => {
-    const onError = vi.fn();
-    const { env, held } = fakeEnv({ fail: true });
-    const c = new WakeLockController(onError, env);
+  it("turns the setting off when the browser refuses the lock", async () => {
+    const onOff = vi.fn();
+    const { env, store, held, hideAndShow } = fakeEnv({ fail: true });
+    const c = new WakeLockController(onOff, env);
     await c.set(true);
-    expect(onError).toHaveBeenCalledOnce();
+    expect(onOff).toHaveBeenCalledOnce();
     expect(held()).toBe(false);
+    expect(store.has(WAKE_LOCK_KEY)).toBe(false);
+    expect(readWakeLockSetting(env)).toBe(false);
+
+    // It does not try again when the page is visible again.
+    await hideAndShow();
+    expect(env.wakeLock!.request).toHaveBeenCalledOnce();
   });
 
   it("releases a lock that arrives after the setting goes off", async () => {
