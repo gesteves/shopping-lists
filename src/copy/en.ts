@@ -794,7 +794,6 @@ export const en = {
     keepScreenOnHint:
       "Keeps the screen awake while the app is open, so your list stays visible in the store. Only on this device.",
     keepScreenOnUnsupported: "This browser can’t keep the screen on.",
-    keepScreenOnFailed: "Couldn’t keep the screen on right now.",
     /** The emoji shower (#241): on or off for all the devices of the user. */
     animations: "Animations",
     emojiShower: "Emoji shower",

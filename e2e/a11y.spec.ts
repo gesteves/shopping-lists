@@ -268,3 +268,38 @@ test("Keep screen on is disabled until its state is known, and without the Wake 
   await expect(switchControl(other, copy.settings.keepScreenOn)).toBeVisible();
   await expect(setting(other)).toBeDisabled();
 });
+
+test("Keep screen on goes off with no toast when the browser refuses the lock", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "wakeLock", {
+      value: {
+        request: () =>
+          Promise.reject(new DOMException("Refused", "NotAllowedError")),
+      },
+    });
+  });
+  const setting = page.getByRole("switch", {
+    name: copy.settings.keepScreenOn,
+  });
+  const saved = () =>
+    page.evaluate(() => localStorage.getItem("keep-screen-on"));
+
+  // A tap on the switch: it goes off again, and the setting is not kept.
+  await gotoReady(page, "/settings");
+  await expect(setting).toBeEnabled();
+  await switchControl(page, copy.settings.keepScreenOn)
+    .locator('[part~="control"]')
+    .click();
+  await expect(setting).not.toBeChecked();
+  expect(await saved()).toBeNull();
+
+  // A saved setting that the browser refuses at load: the switch is off.
+  await page.evaluate(() => localStorage.setItem("keep-screen-on", "1"));
+  await page.reload();
+  await expect(setting).toBeEnabled();
+  await expect(setting).not.toBeChecked();
+  await expect.poll(saved).toBeNull();
+  await expect(page.locator("wa-toast-item")).toHaveCount(0);
+});
