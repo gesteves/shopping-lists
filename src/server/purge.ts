@@ -31,6 +31,7 @@ import { DAY_MS } from "@/shared/expiry";
 import { bus } from "./bus";
 import { getServerClock } from "./clock";
 import { elapsed, log } from "./log";
+import { pruneOAuthClients } from "./oauth-clients";
 import { expireCheckedItems, tombstoneItems } from "./ops";
 import { processSingleton } from "./singleton";
 
@@ -57,6 +58,8 @@ export interface PurgeResult {
   mcpOutputs: number;
   /** The inbox entries older than the purge time (#214). */
   inbox: number;
+  /** The OAuth clients that nobody approved. */
+  oauthClients: number;
   /** The live items of old deleted lists that became tombstones. */
   tombstoned: number;
   /** The new value of server_seq.purged_seq. */
@@ -67,7 +70,8 @@ export interface PurgeResult {
  * Delete the rows of lists and items that the server marked as deleted more
  * than `olderThanDays` ago (`tombstoned_at`, server time). Also delete
  * processed_ops rows and stored MCP outputs older than `keepOpsDays`, and
- * inbox entries older than `olderThanDays` (#214). The activity rows stay:
+ * inbox entries older than `olderThanDays` (#214), and the OAuth clients that
+ * nobody approved (pruneOAuthClients). The activity rows stay:
  * they are the history (#152). startPurger() runs it on a schedule.
  *
  * `deleted_at` is the op time (the client clock), thus a delete that came
@@ -179,6 +183,8 @@ export function purgeTombstones(
       .where(lt(inboxEntries.createdAt, cutoff))
       .run().changes;
 
+    const clientCount = pruneOAuthClients(tx, now);
+
     const row = tx.get<{ purged_seq: number }>(
       sql`INSERT INTO server_seq (id, value, purged_seq) VALUES (1, 0, ${maxSeq})
           ON CONFLICT (id) DO UPDATE SET purged_seq = max(purged_seq, excluded.purged_seq)
@@ -193,6 +199,7 @@ export function purgeTombstones(
         processedOps: opCount,
         mcpOutputs: outputCount,
         inbox: inboxCount,
+        oauthClients: clientCount,
         tombstoned: live.length,
         purgedSeq: row.purged_seq,
       },
@@ -215,6 +222,7 @@ export function runPurge(
       ops: result.processedOps,
       outputs: result.mcpOutputs,
       inbox: result.inbox,
+      clients: result.oauthClients,
       tombstoned: result.tombstoned,
       seq: result.purgedSeq,
       ms: elapsed(started),

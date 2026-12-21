@@ -3,7 +3,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "@/db/client";
-import { activity, items, lists, serverSeq } from "@/db/schema";
+import { activity, inboxEntries, items, lists, serverSeq } from "@/db/schema";
 import { HlcClock, serialize } from "@/shared/hlc";
 import { opSchema, type Op, type OpType } from "@/shared/ops";
 import type { PresenceSnapshot } from "@/shared/presence";
@@ -88,6 +88,24 @@ describe("applyOps", () => {
     const row = db.select().from(lists).where(eq(lists.id, GIFTS)).get()!;
     expect(row.private).toBe(true);
     expect(row.clocks.private).toBeDefined();
+  });
+
+  it("refuses the ID of a purged private list of another person", () => {
+    act(SAM, "createList", { listId: GIFTS, name: "Gifts" });
+    act(SAM, "setListPrivate", { listId: GIFTS, private: true });
+    act(SAM, "addItem", { itemId: ITEM, listId: GIFTS, name: "Lego" });
+    // The purge deletes the rows of the list, but keeps its history.
+    db.delete(lists).where(eq(lists.id, GIFTS)).run();
+
+    const create = { listId: GIFTS, name: "Mine" };
+    expect(act(ALEX, "createList", create)).toMatchObject({
+      status: "rejected",
+      reason: "list_exists",
+    });
+    act(ALEX, "setListPrivate", { listId: GIFTS, private: true });
+    expect(readHistory({ userId: ALEX.id, limit: 50 }, db)).toEqual([]);
+    // The owner can use it again.
+    expect(act(SAM, "createList", create)).toMatchObject({ status: "applied" });
   });
 
   it("refuses each op of another user on a private list as not found", () => {
@@ -409,6 +427,39 @@ describe("notifications", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0].userId).toBe(ALEX.id);
     expect(sent[0].payload.body).toBe("Sam shared the “Gifts” list.");
+  });
+
+  it("drops a list that becomes private while Claude writes the text", async () => {
+    act(SAM, "createList", { listId: GIFTS, name: "Gifts" });
+    act(SAM, "createList", { listId: SHOP, name: "Shop" });
+    later();
+    const texts: string[][] = [];
+    const slow = new Notifier({
+      db,
+      now: () => now,
+      allowlist: `${SAM.email},${ALEX.email}`,
+      send: async (userId, payload) => {
+        sent.push({ userId, payload });
+      },
+      canPush: () => true,
+      summarize: async (events) => {
+        texts.push(events.map((e) => e.snapshot.listName));
+        if (texts.length === 1) {
+          act(SAM, "setListPrivate", { listId: GIFTS, private: true });
+        }
+        return texts.at(-1)!.join();
+      },
+    });
+    await slow.tick();
+    expect(texts).toEqual([["Gifts", "Shop"], ["Shop"]]);
+    expect(sent.map((s) => s.payload.body)).toEqual(["Shop"]);
+    expect(
+      db
+        .select()
+        .from(inboxEntries)
+        .all()
+        .map((e) => e.body),
+    ).toEqual(["Shop"]);
   });
 
   it("sends nothing for a share and a make-private in one burst", async () => {

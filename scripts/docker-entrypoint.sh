@@ -15,9 +15,10 @@ done
 DB_DIR=$(dirname "$DATABASE_PATH")
 mkdir -p "$DB_DIR"
 chown node:node "$DB_DIR"
-# Also the database files. A file that root owns stops the node user.
+# Also the database files. A file that root owns stops the node user. With
+# -h, chown does not follow a symlink: the node user can write in this folder.
 for file in "$DATABASE_PATH" "$DATABASE_PATH-wal" "$DATABASE_PATH-shm"; do
-  if [ -e "$file" ]; then chown node:node "$file"; fi
+  if [ -e "$file" ]; then chown -h node:node "$file"; fi
 done
 
 # Run the rest as the node user.

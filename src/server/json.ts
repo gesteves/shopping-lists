@@ -21,14 +21,14 @@ function fail(error: string, status: number, extra: object = {}) {
 }
 
 /**
- * The body as UTF-8 text, or null if it is larger than `maxBytes`. A chunked
- * body has no content-length, thus stop at the limit: do not read it all.
+ * The body, or null if it is larger than `maxBytes`. A chunked body has no
+ * content-length, thus stop at the limit: do not read it all.
  */
-async function readText(
+async function readBytes(
   request: Request,
   maxBytes: number,
-): Promise<string | null> {
-  if (!request.body) return "";
+): Promise<Buffer<ArrayBuffer> | null> {
+  if (!request.body) return Buffer.alloc(0);
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -42,8 +42,41 @@ async function readText(
     }
     chunks.push(value);
   }
-  // As request.text(): UTF-8, with no BOM.
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return Buffer.concat(chunks);
+}
+
+/**
+ * The same request with its body in memory, or a 413 if the body is larger
+ * than `maxBytes`. For a handler that reads the body with no limit.
+ */
+export async function limitBody(
+  request: Request,
+  maxBytes: number,
+): Promise<ReadResult<Request>> {
+  if (!request.body) return { ok: true, data: request };
+  const route = new URL(request.url).pathname;
+  const length = Number(request.headers.get("content-length") ?? 0);
+  let bytes: Buffer<ArrayBuffer> | null;
+  try {
+    bytes = length > maxBytes ? null : await readBytes(request, maxBytes);
+  } catch {
+    // The client left before the end of the body (#175).
+    log.debug("request", "aborted", { route });
+    return fail("aborted", 400);
+  }
+  if (bytes === null) {
+    log.warn("request", "refused", {
+      route,
+      status: 413,
+      reason: "too_large",
+    });
+    return fail("too_large", 413);
+  }
+  const { url, method, headers, signal } = request;
+  return {
+    ok: true,
+    data: new Request(url, { method, headers, signal, body: bytes }),
+  };
 }
 
 export async function readJson<S extends z.ZodType>(
@@ -76,7 +109,9 @@ export async function readJson<S extends z.ZodType>(
 
   let text: string | null;
   try {
-    text = await readText(request, maxBytes);
+    const bytes = await readBytes(request, maxBytes);
+    // As request.text(): UTF-8, with no BOM.
+    text = bytes && new TextDecoder().decode(bytes);
   } catch {
     // The client left before the end of the body (#175): for example, a
     // page that closes during a push. Nobody gets the response.

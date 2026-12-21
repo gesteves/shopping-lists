@@ -11,6 +11,7 @@ import { jwt } from "better-auth/plugins";
 import { getDb, type Db } from "@/db/client";
 import * as schema from "@/db/schema";
 import { log, scrub } from "@/server/log";
+import { pruneOAuthClients } from "@/server/oauth-clients";
 import { isAllowedEmail } from "./allowlist";
 import { EMAIL_NOT_ALLOWED } from "./auth-errors";
 import { authStub, authStubEnabled } from "./auth-stub";
@@ -62,6 +63,8 @@ export function createAuth(
         }),
       },
     },
+    // The app does not use the Google tokens: do not keep them as plain text.
+    account: { encryptOAuthTokens: true },
     user: {
       // Runs before a user row is made, and again at each Google sign-in.
       validateUserInfo: ({ user, source }) => {
@@ -121,7 +124,7 @@ export function createAuth(
     // The limit is for each IP, and all the e2e requests come from one IP.
     // Parallel tests then get 429. The stub is never on in production.
     ...(authStubEnabled(env) && { rateLimit: { enabled: false } }),
-    hooks: { before: beforeHook(env), after: afterHook },
+    hooks: { before: beforeHook(env), after: afterHook(db) },
     plugins: [
       ...(authStubEnabled(env) ? [authStub(env)] : []),
       // The OAuth server for MCP clients (#18). See "Authorization" in
@@ -329,27 +332,30 @@ function field(body: unknown, key: string): string | undefined {
 /**
  * One line for each token request and client registration of an MCP client
  * (#147). The client ID is a URL (CIMD) or a random ID (DCR). Never the
- * code, the tokens, or the redirect URI.
+ * code, the tokens, or the redirect URI. A registration also deletes the
+ * clients over the limit.
  */
-const afterHook = createAuthMiddleware(async (ctx) => {
-  if (ctx.path !== "/oauth2/token" && ctx.path !== "/oauth2/register") return;
-  const returned = ctx.context.returned;
-  // The status only for an error: a success can be 200 or 201.
-  const status = isAPIError(returned) ? returned.statusCode : undefined;
-  const level = status ? "warn" : "info";
-  if (ctx.path === "/oauth2/token") {
-    log[level]("auth", "token", {
-      grant: field(ctx.body, "grant_type"),
-      client: field(ctx.body, "client_id"),
-      status,
-    });
-  } else {
-    log[level]("auth", "client registered", {
-      client: field(returned, "client_id"),
-      status,
-    });
-  }
-});
+const afterHook = (db: Db) =>
+  createAuthMiddleware(async (ctx) => {
+    if (ctx.path !== "/oauth2/token" && ctx.path !== "/oauth2/register") return;
+    const returned = ctx.context.returned;
+    // The status only for an error: a success can be 200 or 201.
+    const status = isAPIError(returned) ? returned.statusCode : undefined;
+    const level = status ? "warn" : "info";
+    if (ctx.path === "/oauth2/token") {
+      log[level]("auth", "token", {
+        grant: field(ctx.body, "grant_type"),
+        client: field(ctx.body, "client_id"),
+        status,
+      });
+    } else {
+      log[level]("auth", "client registered", {
+        client: field(returned, "client_id"),
+        status,
+      });
+      if (!status) pruneOAuthClients(db);
+    }
+  });
 
 export type Auth = ReturnType<typeof createAuth>;
 
