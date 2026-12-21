@@ -438,25 +438,28 @@ describe("the classifier", () => {
   it("reads the model and thinking from the env", () => {
     expect(configFromEnv({})).toEqual({
       model: MODELS.sonnet,
-      thinking: false,
+      thinking: true,
     });
+    // Sonnet 5.6 cannot turn thinking off.
+    expect(configFromEnv({ SECTIONS_THINKING: "off" }).thinking).toBe(true);
+    expect(configFromEnv({ SECTIONS_MODEL: "haiku" }).thinking).toBe(false);
     expect(
       configFromEnv({ SECTIONS_MODEL: "haiku", SECTIONS_THINKING: "on" }),
     ).toEqual({ model: MODELS.haiku, thinking: true });
-    expect(configFromEnv({ SECTIONS_THINKING: "maybe" }).thinking).toBe(false);
+    expect(
+      configFromEnv({ SECTIONS_MODEL: "haiku", SECTIONS_THINKING: "maybe" })
+        .thinking,
+    ).toBe(false);
     expect(configFromEnv({ SECTIONS_MODEL: "claude-haiku-5-5" }).model).toBe(
       MODELS.haiku,
     );
     expect(configFromEnv({ SECTIONS_MODEL: "gpt" }).model).toBe(MODELS.sonnet);
   });
 
-  it("turns thinking off in the way of each model, and uses fallbacks only on Sonnet", () => {
-    expect(
-      requestParams({ model: MODELS.sonnet, thinking: false }),
-    ).toMatchObject({
-      thinking: { type: "between_tools" },
-      fallbacks: "default",
-    });
+  it("turns thinking off only on Haiku, and uses fallbacks only on Sonnet", () => {
+    const sonnet = requestParams({ model: MODELS.sonnet, thinking: false });
+    expect(sonnet).toMatchObject({ max_tokens: 8000, fallbacks: "default" });
+    expect(sonnet).not.toHaveProperty("thinking");
     const haiku = requestParams({ model: MODELS.haiku, thinking: false });
     expect(haiku).toMatchObject({ thinking: { type: "disabled" } });
     expect(haiku).not.toHaveProperty("fallbacks");
@@ -506,6 +509,23 @@ describe("the classifier", () => {
     const format = JSON.stringify(params.output_config);
     expect(format).toContain('"Baby"');
     expect(format).not.toContain('"baby"');
+  });
+
+  it("gives null when the answer does not match the schema", async () => {
+    // The API can stop with JSON that is complete but wrong: do not use it.
+    const { client } = fakeClaude(() =>
+      claudeMessage(
+        { results: [{ id: 0, section: "Dairy, Cheese & Eggs" }] },
+        "schema_enforcement_failed",
+      ),
+    );
+    const classify = createClassifier({ client })!;
+    expect(
+      await classify(
+        [{ name: "Milk", list: "Whole Foods" }],
+        loadCatalog(db).sections,
+      ),
+    ).toBeNull();
   });
 
   it("gives null when the request fails", async () => {

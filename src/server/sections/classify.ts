@@ -16,7 +16,7 @@ import { log } from "../log";
 import type { Section } from "@/shared/sections";
 
 export const MODELS = {
-  sonnet: "claude-sonnet-5-5",
+  sonnet: "claude-sonnet-5-6",
   haiku: "claude-haiku-5-5",
 } as const;
 export type SectionModel = (typeof MODELS)[keyof typeof MODELS];
@@ -27,26 +27,25 @@ export const MAX_BATCH = 50;
 export interface ClassifierConfig {
   model: SectionModel;
   /**
-   * False turns thinking off: faster, maybe less correct. Sonnet 5.5 uses
-   * `between_tools` for this, Haiku 5.5 uses `disabled`.
+   * False turns thinking off: faster, maybe less correct. Only Haiku 5.5
+   * can do this: thinking is always on for Sonnet 5.6.
    */
   thinking: boolean;
 }
 
 /**
- * Sonnet with thinking off. On 216 sample names, Sonnet was more correct
- * than Haiku, with the same latency; thinking did not change the result,
- * and off costs less.
+ * Sonnet, with thinking (it is always on). On 216 sample names, Sonnet 5.5
+ * was more correct than Haiku 5.5; thinking did not change the result.
  */
 export const DEFAULT_CONFIG: ClassifierConfig = {
   model: MODELS.sonnet,
-  thinking: false,
+  thinking: true,
 };
 
 /**
  * The config from SECTIONS_MODEL ("sonnet", "haiku", or a model ID of
- * MODELS) and SECTIONS_THINKING ("on" or "off"). A bad value gives the
- * default and a warning.
+ * MODELS) and SECTIONS_THINKING ("on" or "off", for Haiku only; the default
+ * is "off"). A bad value gives the default and a warning.
  */
 export function configFromEnv(
   env: Record<string, string | undefined> = process.env,
@@ -61,9 +60,9 @@ export function configFromEnv(
     else log.warn("boot", "bad SECTIONS_MODEL", { model: config.model });
   }
   const thinking = env.SECTIONS_THINKING?.trim().toLowerCase();
-  if (thinking === "on") config.thinking = true;
-  else if (thinking === "off") config.thinking = false;
-  else if (thinking) log.warn("boot", "bad SECTIONS_THINKING", {});
+  if (thinking && thinking !== "on" && thinking !== "off")
+    log.warn("boot", "bad SECTIONS_THINKING", {});
+  config.thinking = config.model === MODELS.sonnet || thinking === "on";
   return config;
 }
 
@@ -120,15 +119,13 @@ function outputSchema(sections: readonly Section[]) {
 /** The request parameters of a config. Exported for the tests. */
 export function requestParams(config: ClassifierConfig) {
   const sonnet = config.model === MODELS.sonnet;
+  // Sonnet 5.6 gives an error for a request that turns thinking off.
+  const thinking = sonnet || config.thinking;
   return {
     model: config.model,
     // Thinking counts toward this limit. 50 results are about 1,500 tokens.
-    max_tokens: config.thinking ? 8000 : 4000,
-    ...(!config.thinking && {
-      thinking: sonnet
-        ? ({ type: "between_tools" } as const)
-        : ({ type: "disabled" } as const),
-    }),
+    max_tokens: thinking ? 8000 : 4000,
+    ...(!thinking && { thinking: { type: "disabled" } as const }),
     // Haiku 5.5 has no server-side refusal fallback.
     ...(sonnet && {
       betas: [FALLBACK_BETA],
@@ -145,7 +142,8 @@ export interface ClassifierOptions extends ClientOptions {
 export function createClassifier(
   options: ClassifierOptions = {},
 ): Classifier | null {
-  const client = claudeClient(options, 15_000);
+  // 50 results after some thinking can take more than 15 s.
+  const client = claudeClient(options, 30_000);
   if (!client) return null;
   const config = options.config ?? configFromEnv();
 
