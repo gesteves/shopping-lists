@@ -45,6 +45,7 @@ export type FieldKey =
   | "duplicate"
   | "rejected"
   | "lists"
+  | "clients"
   | "items"
   | "events"
   | "recipients"
@@ -145,12 +146,26 @@ export function logLevel(value = process.env.LOG_LEVEL): Level {
   return "info";
 }
 
+/**
+ * Control and format characters: for example ESC, and the characters that
+ * change the text direction. A caller can put them in a value (such as a
+ * client ID), and a terminal that shows the logs obeys them.
+ */
+const UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+
 function formatValue(value: Exclude<Value, undefined>): string {
   if (value === null) return "-";
   if (typeof value !== "string") return String(value);
   const cut =
     value.length > MAX_VALUE ? `${value.slice(0, MAX_VALUE - 1)}…` : value;
-  return cut === "" || /[\s="\\]/.test(cut) ? JSON.stringify(cut) : cut;
+  if (cut !== "" && !/[\s="\\\p{Cc}\p{Cf}]/u.test(cut)) return cut;
+  // JSON.stringify escapes only U+0000 to U+001F.
+  return JSON.stringify(cut).replace(UNSAFE, (char) =>
+    char.replace(
+      /[^]/g,
+      (unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    ),
+  );
 }
 
 /** One line, with the keys in the given order. Undefined values are skipped. */

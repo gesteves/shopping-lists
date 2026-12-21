@@ -1,13 +1,38 @@
 import type { NextConfig } from "next";
 
+const dev = process.env.NODE_ENV === "development";
+
+/** The Google avatars. */
+const AVATARS = "https://*.googleusercontent.com";
+
 /**
- * Security headers for all routes (#102). No full CSP yet: `frame-ancestors`
- * only, thus no page (for example, the OAuth consent page) can be framed.
+ * The CSP. The pages are static with holes (Cache Components), thus a nonce
+ * is not possible, and the inline scripts of Next.js need 'unsafe-inline'.
+ * It stops scripts from other hosts, and requests to other hosts.
+ */
+const CSP = [
+  "default-src 'self'",
+  // React needs eval only in development.
+  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  `img-src 'self' data: blob: ${AVATARS}`,
+  // Web Awesome fetches its system icons from data: URLs. The service worker
+  // fetches the avatars.
+  `connect-src 'self' data: ${AVATARS}`,
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+/**
+ * Security headers for all routes (#102). No page (for example, the OAuth
+ * consent page) can be framed.
  * HSTS has no `includeSubDomains`: other hosts use the zone.
  */
 export const SECURITY_HEADERS = [
   { key: "X-Frame-Options", value: "DENY" },
-  { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+  { key: "Content-Security-Policy", value: CSP },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Strict-Transport-Security", value: "max-age=63072000" },

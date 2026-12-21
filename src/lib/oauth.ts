@@ -43,6 +43,27 @@ export function displayHost(uri: string): string {
   }
 }
 
+/** A longer client name is cut: it must not push the hosts off the page. */
+export const MAX_CLIENT_NAME = 80;
+
+/**
+ * The name that a client gave, safe to show, or null. It is the text of an
+ * unknown person: remove the control characters and the characters that
+ * change the text direction, thus it cannot change the text around it.
+ */
+export function clientDisplayName(
+  name: string | null | undefined,
+): string | null {
+  const clean = (name ?? "")
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ")
+    .replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")
+    .trim();
+  const chars = [...clean];
+  return chars.length > MAX_CLIENT_NAME
+    ? `${chars.slice(0, MAX_CLIENT_NAME - 1).join("")}…`
+    : clean || null;
+}
+
 /** True for an http redirect on localhost or a loopback IP. */
 export function isLoopbackRedirect(uri: string): boolean {
   try {

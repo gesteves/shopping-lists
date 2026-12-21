@@ -9,7 +9,7 @@ import {
   oauthConsents,
   oauthRefreshTokens,
 } from "@/db/schema";
-import { displayHost } from "@/lib/oauth";
+import { clientDisplayName, displayHost } from "@/lib/oauth";
 
 export interface ConnectedApp {
   clientId: string;
@@ -62,7 +62,7 @@ export function listConnectedApps(db: Db, userId: string): ConnectedApp[] {
   return rows
     .map((row) => ({
       clientId: row.clientId,
-      name: row.name?.trim() || null,
+      name: clientDisplayName(row.name),
       host: displayHost(
         row.clientId.startsWith("https://")
           ? row.clientId

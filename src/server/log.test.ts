@@ -29,6 +29,15 @@ describe("formatLine", () => {
     ).toBe(String.raw`warn [auth] better-auth msg="a b=c \"d\"\ne" reason=""`);
   });
 
+  it("escapes the control and direction characters", () => {
+    const line = formatLine("info", "auth", "token", {
+      client: "\u001b[2J\u0007\u007f\u009b\u202ex\u2028",
+    });
+    expect(line).toBe(
+      String.raw`info [auth] token client="\u001b[2J\u0007\u007f\u009b\u202ex\u2028"`,
+    );
+  });
+
   it("cuts a long value", () => {
     const line = formatLine("info", "mcp", "call", {
       client: "x".repeat(500),

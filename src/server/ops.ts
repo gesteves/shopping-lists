@@ -20,7 +20,7 @@
 //     deleteSection, restoreSection) are for all lists. They write no
 //     activity row. A delete sets each item of the section back to Auto.
 import "server-only";
-import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, ne, sql } from "drizzle-orm";
 import { getDb, type Db, type Tx } from "@/db/client";
 import {
   activity,
@@ -742,6 +742,17 @@ function isSection(
 function createList(ctx: Ctx, op: OpOf<"createList">): Outcome {
   const { listId, name } = op.args;
   if (getList(ctx, listId)) return reject(op, "list_exists");
+  // The ID of a purged private list of another person. With this ID, the
+  // user could make that history their own (setListPrivate).
+  const taken = ctx.tx
+    .select({ id: activity.id })
+    .from(activity)
+    .where(
+      and(eq(activity.listId, listId), ne(activity.privateTo, ctx.actor.id)),
+    )
+    .limit(1)
+    .get();
+  if (taken) return reject(op, "list_exists");
 
   const time = opTime(op);
   ctx.tx

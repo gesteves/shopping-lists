@@ -28,6 +28,7 @@ const RESULT: PurgeResult = {
   processedOps: 3,
   mcpOutputs: 0,
   inbox: 0,
+  oauthClients: 4,
   tombstoned: 0,
   purgedSeq: 5,
 };
@@ -376,6 +377,7 @@ describe("purgeTombstones", () => {
       processedOps: 0,
       mcpOutputs: 0,
       inbox: 0,
+      oauthClients: 0,
       tombstoned: 0,
       purgedSeq: 0,
     });

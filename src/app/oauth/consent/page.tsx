@@ -4,7 +4,12 @@ import { headers } from "next/headers";
 import { Suspense } from "react";
 import { copy } from "@/copy";
 import { getAuth } from "@/lib/auth";
-import { SCOPES, displayHost, isLoopbackRedirect } from "@/lib/oauth";
+import {
+  SCOPES,
+  clientDisplayName,
+  displayHost,
+  isLoopbackRedirect,
+} from "@/lib/oauth";
 import { requireUser } from "@/lib/session";
 import { ConsentButtons } from "./consent-buttons";
 
@@ -72,7 +77,7 @@ async function Consent({
     return <Problem>{copy.consent.unknownApp}</Problem>;
   }
 
-  const name = client.client_name?.trim() || copy.consent.unnamedApp;
+  const name = clientDisplayName(client.client_name) ?? copy.consent.unnamedApp;
   const scopes = (query.get("scope") ?? "").split(" ").filter(Boolean);
   const clientHost = clientId.startsWith("https://")
     ? displayHost(clientId)

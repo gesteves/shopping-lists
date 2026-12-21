@@ -73,9 +73,17 @@ test(
       const res = await request.get(path, { maxRedirects: 0 });
       const headers = res.headers();
       expect(headers["x-frame-options"], path).toBe("DENY");
-      expect(headers["content-security-policy"], path).toBe(
+      const csp = headers["content-security-policy"];
+      for (const rule of [
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline'",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
         "frame-ancestors 'none'",
-      );
+      ]) {
+        expect(csp.split("; "), path).toContain(rule);
+      }
       expect(headers["x-content-type-options"], path).toBe("nosniff");
       expect(headers["referrer-policy"], path).toBe(
         "strict-origin-when-cross-origin",

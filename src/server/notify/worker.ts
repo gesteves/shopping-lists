@@ -8,7 +8,7 @@
 // through MCP waits ASK_HOLD_MS first, thus a cancel can stop it (#228). See
 // "Notifications" in docs/PLAN.md.
 import "server-only";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { copy } from "@/copy";
 import { getDb, type Db } from "@/db/client";
 import { activity, inboxEntries, listMutes, lists, users } from "@/db/schema";
@@ -287,6 +287,25 @@ export class Notifier {
     bus.emit("inbox", { userId });
   }
 
+  /** The events that are not on a private list of another person now. */
+  #visible(events: ActivityEvent[], userId: string): ActivityEvent[] {
+    const hidden = new Set(
+      this.#db
+        .select({ id: lists.id })
+        .from(lists)
+        .where(
+          and(
+            eq(lists.private, true),
+            ne(lists.createdBy, userId),
+            inArray(lists.id, [...new Set(events.map((e) => e.listId))]),
+          ),
+        )
+        .all()
+        .map((l) => l.id),
+    );
+    return events.filter((e) => !hidden.has(e.listId));
+  }
+
   async #flush(group: ActivityEvent[]): Promise<void> {
     if (group[0].type === "askToAdd") return this.#flushAsk(group);
     const rows = group;
@@ -503,22 +522,31 @@ export class Notifier {
    */
   async #deliver(reader: Reader, burst: Fields): Promise<boolean> {
     const db = this.#db;
-    const group = reader.events;
-    const events = collapse(group);
-    if (events.length === 0) {
-      // The changes cancel out (#180).
-      log.debug("notify", "skipped", {
-        ...burst,
-        user: reader.id,
-        reason: "cancelled",
-      });
+    const skip = (reason: string) => {
+      log.debug("notify", "skipped", { ...burst, user: reader.id, reason });
       return false;
-    }
+    };
     const text = async (evs: ActivityEvent[]) =>
       withSuffix(
         await this.#summarize(evs, reader.who, reader.suffix),
         reader.suffix,
       );
+
+    // Claude can take some seconds, and a list can become private in that
+    // time. Then write the text again, with no change of that list.
+    let group = reader.events;
+    let events: ActivityEvent[];
+    let entry: PushPayload;
+    for (;;) {
+      events = collapse(group);
+      // The changes cancel out (#180).
+      if (events.length === 0) return skip("cancelled");
+      entry = payloadFor(events, await text(events));
+      const visible = this.#visible(group, reader.id);
+      if (visible.length === group.length) break;
+      if (visible.length === 0) return skip("private");
+      group = visible;
+    }
 
     const muted = new Set(
       db
@@ -532,7 +560,6 @@ export class Notifier {
     const allMuted = listIds.every((id) => muted.has(id));
 
     // The inbox gets each change, also on a muted list and with no device.
-    const entry = payloadFor(events, await text(events));
     this.#saveEntry(reader.id, group[0], entry, listIds, allMuted);
     log.info("notify", "inbox", {
       user: reader.id,
@@ -540,28 +567,19 @@ export class Notifier {
       muted: allMuted,
     });
 
-    if (!this.#canPush(reader.id)) {
-      log.debug("notify", "skipped", {
-        ...burst,
-        user: reader.id,
-        reason: "no_device",
-      });
-      return false;
-    }
+    if (!this.#canPush(reader.id)) return skip("no_device");
     const unmuted = group.filter((e) => !muted.has(e.listId));
     let payload = entry;
     if (unmuted.length !== group.length) {
       // Some lists are muted: the push tells only the other changes.
       const pushEvents = collapse(unmuted);
       if (pushEvents.length === 0) {
-        log.debug("notify", "skipped", {
-          ...burst,
-          user: reader.id,
-          reason: unmuted.length === 0 ? "muted" : "cancelled",
-        });
-        return false;
+        return skip(unmuted.length === 0 ? "muted" : "cancelled");
       }
       payload = payloadFor(pushEvents, await text(pushEvents));
+      if (this.#visible(unmuted, reader.id).length !== unmuted.length) {
+        return skip("private");
+      }
     }
     await this.#send(reader.id, payload);
     return true;

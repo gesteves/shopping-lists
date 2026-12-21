@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { captureLogs } from "@/test/logs";
 import { z } from "zod";
-import { readJson } from "./json";
+import { limitBody, readJson } from "./json";
 
 const schema = z.strictObject({ name: z.string() });
 const URL = "http://localhost/api/test";
@@ -106,5 +106,38 @@ describe("readJson", () => {
     expect(
       await status(post("application/json; charset=utf-8", '{"name":"A"}')),
     ).toBe(200);
+  });
+});
+
+describe("limitBody", () => {
+  it("gives the same request when the body is under the limit", async () => {
+    const res = await limitBody(chunked(["a=1", "&b=é"], { count: 0 }), 50);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.data.method).toBe("POST");
+    expect(res.data.url).toBe(URL);
+    expect(res.data.headers.get("content-type")).toBe("application/json");
+    expect(await res.data.text()).toBe("a=1&b=é");
+  });
+
+  it("passes a request with no body", async () => {
+    const request = new Request(URL);
+    expect(await limitBody(request, 1)).toEqual({ ok: true, data: request });
+  });
+
+  it("gives 413 over the limit, and stops reading", async () => {
+    const pulled = { count: 0 };
+    const chunks = Array.from({ length: 100 }, () => "x".repeat(1000));
+    const big = await limitBody(chunked(chunks, pulled), 4000);
+    expect(big.ok || big.response.status).toBe(413);
+    expect(pulled.count).toBeLessThan(10);
+
+    const known = new Request(URL, {
+      method: "POST",
+      headers: { "content-length": "9999" },
+      body: "x",
+    });
+    const res = await limitBody(known, 50);
+    expect(res.ok || res.response.status).toBe(413);
   });
 });

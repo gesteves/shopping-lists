@@ -100,3 +100,21 @@ test("the consent page passes the contrast scan in light and dark", async ({
     expect(scan.violations, colorScheme).toEqual([]);
   }
 });
+
+test(
+  "a registration with a large body gets 413, and is not stored",
+  { tag: "@once" },
+  async ({ request }) => {
+    const register = (client_name: string) =>
+      request.post("/api/auth/oauth2/register", {
+        data: {
+          client_name,
+          redirect_uris: ["http://127.0.0.1:59999/callback"],
+          token_endpoint_auth_method: "none",
+          application_type: "native",
+        },
+      });
+    expect((await register("x".repeat(100_000))).status()).toBe(413);
+    expect((await register("Small")).status()).toBe(201);
+  },
+);
