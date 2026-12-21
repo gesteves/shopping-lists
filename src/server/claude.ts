@@ -13,7 +13,7 @@ import {
 import { elapsed } from "./log";
 
 /** The model of the push text and of the list summary. */
-export const MODEL = "claude-sonnet-5-5";
+export const MODEL = "claude-sonnet-5-6";
 /** A refused request goes again on the model that Anthropic recommends. */
 export const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
@@ -73,11 +73,12 @@ export async function requestStructured<T>(
     logClaudeError(label, ms(), error);
     return { output: null, reason: "error" };
   }
-  // A refusal (also after the fallback model), or a cut answer.
+  // A refusal (also after the fallback model), a cut answer, or an answer
+  // that does not match the schema (`schema_enforcement_failed`).
   if (response.stop_reason !== "end_turn") {
     return { output: null, reason: response.stop_reason ?? "bad_output" };
   }
-  const text = response.content.find((block) => block.type === "text");
+  const text = response.content.findLast((block) => block.type === "text");
   if (!text || text.type !== "text")
     return { output: null, reason: "bad_output" };
   try {

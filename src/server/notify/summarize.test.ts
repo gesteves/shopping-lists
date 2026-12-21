@@ -61,7 +61,7 @@ describe("createSummarizer", () => {
     const { client } = fakeClient(async () => answer("", "refusal"));
     expect(await createSummarizer({ client })(events, "Sam")).toBe(FALLBACK);
     expect(logs.lines.map((l) => l.replace(/ ms=\d+/, " ms=N"))).toEqual([
-      "info [claude] response for=push-text ms=N model=claude-sonnet-5-5 stop=refusal in=10 out=5 request=req_test",
+      "info [claude] response for=push-text ms=N model=claude-sonnet-5-6 stop=refusal in=10 out=5 request=req_test",
       "warn [notify] fallback reason=refusal",
     ]);
   });

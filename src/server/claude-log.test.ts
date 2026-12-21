@@ -7,7 +7,7 @@ afterEach(() => vi.restoreAllMocks());
 
 function response(patch: object = {}) {
   return {
-    model: "claude-sonnet-5-5",
+    model: "claude-sonnet-5-6",
     stop_reason: "end_turn",
     usage: { input_tokens: 120, output_tokens: 40, iterations: null },
     ...patch,
@@ -19,7 +19,7 @@ describe("logClaudeResponse", () => {
     const logs = captureLogs();
     logClaudeResponse("list-summary", 1234, response(), "req_1");
     expect(logs.lines).toEqual([
-      "info [claude] response for=list-summary ms=1234 model=claude-sonnet-5-5 stop=end_turn in=120 out=40 request=req_1",
+      "info [claude] response for=list-summary ms=1234 model=claude-sonnet-5-6 stop=end_turn in=120 out=40 request=req_1",
     ]);
   });
 

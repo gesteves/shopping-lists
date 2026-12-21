@@ -18,7 +18,7 @@ export function fakeClaude(
 /** A message whose text is `json` as JSON (or the string as it is). */
 export function claudeMessage(json: unknown, stop_reason = "end_turn") {
   return {
-    model: "claude-sonnet-5-5",
+    model: "claude-sonnet-5-6",
     stop_reason,
     content: [
       {

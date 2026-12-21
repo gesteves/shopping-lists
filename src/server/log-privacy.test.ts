@@ -222,7 +222,7 @@ describe("the log has no personal data", () => {
     const sections = new SectionWorker({
       db,
       now: () => now,
-      config: { model: "claude-sonnet-5-5", thinking: false },
+      config: { model: "claude-sonnet-5-6", thinking: true },
       classify: async (inputs) =>
         inputs.map((_, i) => (i === 0 ? "deli" : null)),
     });
